@@ -784,6 +784,8 @@ TEST(LayoutPass, LaysOutAChildThatIsAddedToAGroupThatComesLater) {
                         LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
     });
     actor.requestLayout();
+    // Or it would have no layout of its own to do.
+    later.requestLayout();
     measureAndLayout(row, 200, 100);
     ASSERT_TRUE(actor.hasActed());
     EXPECT_GE(row.requests, 1);
