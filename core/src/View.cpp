@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "LayoutPass.h"
 #include "hydroid/view/ViewGroup.h"
 
 namespace hydroid::view {
@@ -19,6 +20,13 @@ LayoutDirection localeDirection = LayoutDirection::Ltr;
 
 uint64_t pack(int32_t high, int32_t low) {
   return static_cast<uint64_t>(static_cast<uint32_t>(high)) << 32 | static_cast<uint32_t>(low);
+}
+
+void forceLayoutOfTree(View& view) {
+  view.forceLayout();
+  if (const auto* group = dynamic_cast<const ViewGroup*>(&view)) {
+    for (int32_t i = 0; i < group->getChildCount(); ++i) forceLayoutOfTree(*group->getChildAt(i));
+  }
 }
 
 }  // namespace
@@ -36,7 +44,7 @@ void View::setLayoutParams(std::shared_ptr<LayoutParams> params) {
   if (parent_ && !parent_->checkLayoutParams(*params)) {
     throw std::invalid_argument("The layout params are not of the kind of the parent");
   }
-  params_ = std::move(params);
+  LayoutPass::keep(std::exchange(params_, std::move(params)));
   params_->resolveLayoutDirection(direction_);
   if (parent_) {
     parent_->onSetLayoutParams(*this);
@@ -127,6 +135,9 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
   if (parent_ || !isLayoutDirectionInherited()) return;
   resetRtlProperties();
   resolveRtlPropertiesIfNeeded();
+  // All of them, as Android does for a change that comes from the platform: a group may have its
+  // children elsewhere now and still be as large.
+  forceLayoutOfTree(*this);
   requestLayout();
 }
 
@@ -166,6 +177,7 @@ bool View::resolveLayoutDirection() {
 }
 
 void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  const LayoutPass pass;
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
   onlyMeasured_ = false;
 
@@ -183,11 +195,20 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
     const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
     if (cached == measureCache_.end()) {
-      onMeasure(widthSpec, heightSpec);
-      measureNeededBeforeLayout_ = false;
-      if (!measuredDimensionSet_) {
-        throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+      try {
+        onMeasure(widthSpec, heightSpec);
+        if (!measuredDimensionSet_) {
+          throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+        }
+      } catch (...) {
+        // Some of the children may have the sizes of these specs already, which the last specs that
+        // did not fail would not tell.
+        forceLayout();
+        // The parents have it as requested too now, and the platform does not know.
+        onlyMeasured_ = true;
+        throw;
       }
+      measureNeededBeforeLayout_ = false;
     } else {
       setMeasuredDimension(static_cast<int32_t>(static_cast<uint32_t>(cached->second >> 32)),
                            static_cast<int32_t>(static_cast<uint32_t>(cached->second)));
@@ -221,6 +242,7 @@ int32_t View::getMeasuredState() const {
 }
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
+  const LayoutPass pass;
   onlyMeasured_ = false;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);

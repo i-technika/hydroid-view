@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
@@ -126,6 +127,38 @@ TEST(View, AsksTheRootAgainAfterAMeasureWithNoLayout) {
   EXPECT_EQ(root.requests, 2);
 }
 
+TEST(View, AsksTheRootAgainAfterAMeasureThatHasFailed) {
+  class Failing : public View {
+   public:
+    bool fails = false;
+
+   protected:
+    void onMeasure(MeasureSpec, MeasureSpec) override {
+      if (fails) throw std::runtime_error("Cannot be measured");
+      setMeasuredDimension(20, 10);
+    }
+  };
+  for (const bool hasLayout : {false, true}) {
+    Root root;
+    FrameLayout group;
+    Failing view;
+    root.addView(&group);
+    group.addView(&view);
+    if (hasLayout) measureAndLayout(root, 100, 100);
+
+    view.fails = true;
+    root.requests = 0;
+    EXPECT_THROW(root.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(50)),
+                 std::runtime_error);
+    EXPECT_EQ(root.requests, 0);
+    view.fails = false;
+    view.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    view.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+  }
+}
+
 TEST(View, ForgetsTheSizesFromBeforeAChangeAfterAMeasureWithNoLayout) {
   Root root;
   FrameLayout groups[2];
@@ -205,6 +238,24 @@ TEST(View, InheritsTheDirection) {
   EXPECT_EQ(inherits.getPaddingLeft(), 1);
 }
 
+TEST(View, MovesWhatIsInItForAnotherDirectionOfThePlatform) {
+  FrameLayout root;
+  FrameLayout group;
+  FrameLayout inner;
+  TestView child(20, 10);
+  root.addView(&group);
+  group.addView(&inner);
+  inner.addView(&child, -1, std::make_shared<LayoutParams>(20, 10));
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(child.getLeft(), 0);
+  for (const auto& [direction, left] :
+       {std::pair{LayoutDirection::Rtl, 80}, std::pair{LayoutDirection::Ltr, 0}}) {
+    root.setInheritedLayoutDirection(direction);
+    measureAndLayout(root, 100, 100);
+    EXPECT_EQ(child.getLeft(), left);
+  }
+}
+
 TEST(View, HasTheDirectionOfTheParentOnceItIsAdded) {
   FrameLayout root;
   root.setLayoutDirection(LayoutDirection::Rtl);
@@ -274,6 +325,47 @@ TEST(ViewGroup, KeepsTheTreeRight) {
   group->addView(&third);
   group.reset();
   EXPECT_EQ(third.getParent(), nullptr);
+}
+
+TEST(ViewGroup, FailsForAViewItIsIn) {
+  FrameLayout outer;
+  FrameLayout middle;
+  FrameLayout inner;
+  outer.addView(&middle);
+  middle.addView(&inner);
+  EXPECT_THROW(outer.addView(&outer), std::logic_error);
+  EXPECT_THROW(inner.addView(&outer), std::logic_error);
+  EXPECT_EQ(inner.getChildCount(), 0);
+  EXPECT_EQ(outer.getParent(), nullptr);
+}
+
+TEST(ViewGroup, FailsForNoParams) {
+  class Picky : public FrameLayout {
+   protected:
+    bool checkLayoutParams(const hydroid::view::LayoutParams&) const override { return false; }
+    std::shared_ptr<hydroid::view::LayoutParams> generateLayoutParams(
+        const std::shared_ptr<hydroid::view::LayoutParams>&) override {
+      return nullptr;
+    }
+  };
+  Picky group;
+  View child;
+  EXPECT_THROW(group.addView(&child), std::invalid_argument);
+  EXPECT_EQ(group.getChildCount(), 0);
+  EXPECT_EQ(child.getParent(), nullptr);
+}
+
+TEST(ViewGroup, AsksOnlyTheRootForALayoutAsAChildIsAdded) {
+  Root root;
+  measureAndLayout(root, 100, 100);
+  root.requests = 0;
+  TestView child(20, 10);
+  measureAndLayout(child, 20, 10);
+  child.rootRequests = 0;
+  root.addView(&child, -1, std::make_shared<LayoutParams>(20, 10));
+  EXPECT_GE(root.requests, 1);
+  EXPECT_EQ(child.rootRequests, 0);
+  EXPECT_TRUE(child.isLayoutRequested());
 }
 
 TEST(ViewGroup, MakesParamsIntoItsOwn) {

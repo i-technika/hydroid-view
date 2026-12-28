@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "LayoutPass.h"
 #include "hydroid/view/Barrier.h"
 #include "hydroid/view/ConstraintHelper.h"
 #include "hydroid/view/ConstraintLayout.h"
@@ -123,6 +124,8 @@ class Hosted final : public hydroid_view, public Base {
   void onMeasure(MeasureSpec width, MeasureSpec height) override {
     if (!callbacks.on_measure) return Base::onMeasure(width, height);
     callbacks.on_measure(context, width.bits(), height.bits());
+    // There are none any more once it is destroyed, which it may be before it has a size.
+    if (!callbacks.on_measure) this->setMeasuredDimension(0, 0);
   }
   void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
     if (!callbacks.on_layout) return Base::onLayout(changed, left, top, right, bottom);
@@ -475,7 +478,17 @@ hydroid_view* hydroid_view_create(hydroid_view_kind kind, const hydroid_view_cal
 
 void hydroid_view_destroy(hydroid_view* view) noexcept {
   view->callbacks = {};
-  delete view;
+  if (!LayoutPass::isRunning()) {
+    delete view;
+    return;
+  }
+  // It may be the one that is being measured, or above that.
+  View& leaving = view->view();
+  if (leaving.getParent()) leaving.getParent()->removeView(&leaving);
+  if (auto* group = dynamic_cast<ViewGroup*>(&leaving)) {
+    while (group->getChildCount() > 0) group->removeView(group->getChildAt(0));
+  }
+  LayoutPass::keep(std::shared_ptr<hydroid_view>(view));
 }
 
 int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexcept {

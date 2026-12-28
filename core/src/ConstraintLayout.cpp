@@ -155,18 +155,43 @@ class ConstraintLayout::Solver final : public constraint::Measurer {
   struct Child {
     // Null where the helper has one.
     std::unique_ptr<ConstraintWidget> ownWidget;
+    std::shared_ptr<ConstraintWidget> helperWidget;
+    // Null, as these two are for a view of another kind, once the child has left.
     ConstraintHelper* helper = nullptr;
     Placeholder* placeholder = nullptr;
     bool isGuideline = false;
     bool attached = false;
 
-    ConstraintWidget& widget() const { return ownWidget ? *ownWidget : *helper->widget_; }
+    ConstraintWidget& widget() const { return ownWidget ? *ownWidget : *helperWidget; }
   };
+  using Children = std::unordered_map<const View*, Child>;
+
+  // While one of these is there, the widgets of children that leave stay in the container.
+  class Running {
+   public:
+    explicit Running(Solver& solver) : solver_(solver) { ++solver_.running_; }
+    ~Running() {
+      if (--solver_.running_ > 0) return;
+      for (Children::node_type& node : solver_.removed_) solver_.forget(node.mapped());
+      solver_.removed_.clear();
+    }
+    Running(const Running&) = delete;
+    Running& operator=(const Running&) = delete;
+
+   private:
+    Solver& solver_;
+  };
+
   using Side = ConstraintAnchor::Type;
 
   static std::unique_ptr<ConstraintWidget> makeWidget(bool guideline) {
     if (guideline) return std::make_unique<constraint::Guideline>();
     return std::make_unique<ConstraintWidget>();
+  }
+
+  void forget(const Child& child) {
+    ConstraintWidget& widget = child.widget();
+    if (widget.parent == &container_) container_.forget(widget);
   }
 
   Child& childOf(const View& view) { return children_.at(&view); }
@@ -195,7 +220,10 @@ class ConstraintLayout::Solver final : public constraint::Measurer {
 
   ConstraintLayout& layout_;
   ConstraintWidgetContainer container_;
-  std::unordered_map<const View*, Child> children_;
+  Children children_;
+  // Those that have left since the solver started. Nodes, as it has references to them.
+  std::vector<Children::node_type> removed_;
+  int running_ = 0;
   std::unordered_map<int32_t, View*> ids_;
   // A child was added or removed since the constraints were made.
   bool changed_ = false;
@@ -215,27 +243,42 @@ void ConstraintLayout::Solver::add(View& view) {
   child.helper = dynamic_cast<ConstraintHelper*>(&view);
   child.placeholder = dynamic_cast<Placeholder*>(&view);
   child.isGuideline = dynamic_cast<Guideline*>(&view) != nullptr;
-  if (!child.helper || !child.helper->widget_) child.ownWidget = makeWidget(child.isGuideline);
+  if (child.helper) child.helperWidget = child.helper->widget_;
+  if (!child.helperWidget) child.ownWidget = makeWidget(child.isGuideline);
   children_[&view] = std::move(child);
   changed_ = true;
 }
 
 void ConstraintLayout::Solver::remove(View& view) {
-  // A view that is being destroyed is none of these any more, and its widget has left by itself.
-  if (const auto* helper = dynamic_cast<ConstraintHelper*>(&view); helper && helper->widget_) {
-    if (helper->widget_->parent == &container_) container_.forget(*helper->widget_);
-  }
+  // A view that is being destroyed is not one any more.
   if (auto* placeholder = dynamic_cast<Placeholder*>(&view)) placeholder->content_ = nullptr;
-  children_.erase(&view);
+  Children::node_type node = children_.extract(&view);
   for (const auto& [other, child] : children_) {
     if (child.placeholder && child.placeholder->content_ == &view) {
       child.placeholder->content_ = nullptr;
     }
   }
   changed_ = true;
+  if (running_ == 0) {
+    forget(node.mapped());
+    return;
+  }
+
+  const auto id = std::find_if(ids_.begin(), ids_.end(),
+                               [&view](const auto& entry) { return entry.second == &view; });
+  if (id != ids_.end()) ids_.erase(id);
+  Child& child = node.mapped();
+  // It may come to another layout, which must not change the widget that is being solved here.
+  auto* helper = dynamic_cast<ConstraintHelper*>(&view);
+  if (helper && helper->widget_) helper->widget_ = helper->widget_->makeSame();
+  child.widget().view = nullptr;
+  child.helper = nullptr;
+  child.placeholder = nullptr;
+  removed_.push_back(std::move(node));
 }
 
 void ConstraintLayout::Solver::solve(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  const Running running(*this);
   forEach([](View&, Child& child) {
     if (std::exchange(child.attached, true)) return;
     if (child.helper) child.helper->onAttached();
@@ -315,7 +358,8 @@ void ConstraintLayout::Solver::preparePlaceholder(Placeholder& placeholder) {
   placeholder.content_ = &content;
   childOf(content).widget().inPlaceholder = true;
   content.setVisibility(Visibility::Visible);
-  placeholder.setVisibility(Visibility::Visible);
+  // Unless that has taken it out.
+  if (children_.count(&placeholder) > 0) placeholder.setVisibility(Visibility::Visible);
 }
 
 void ConstraintLayout::Solver::applyParams(const View& view, const Child& child) {
@@ -490,7 +534,8 @@ MeasureSpec ConstraintLayout::Solver::specOf(const ConstraintWidget& widget, con
 }
 
 void ConstraintLayout::Solver::measure(ConstraintWidget& widget, Measure& measure) {
-  if (widget.visibility == Visibility::Gone && !widget.inPlaceholder) {
+  // One with no view has left since the solver started.
+  if (!widget.view || (widget.visibility == Visibility::Gone && !widget.inPlaceholder)) {
     measure.measuredSize = {};
     measure.measuredBaseline = 0;
     return;
@@ -499,6 +544,8 @@ void ConstraintLayout::Solver::measure(ConstraintWidget& widget, Measure& measur
 
   View& view = *widget.view;
   const Child& child = childOf(view);
+  // The view may leave as it is measured, but is there until that is done.
+  ConstraintHelper* const helper = child.helper;
   PerOrientation<MeasureSpec> specs{specOf(widget, child, view, measure, kHorizontal),
                                     specOf(widget, child, view, measure, kVertical)};
 
@@ -524,8 +571,8 @@ void ConstraintLayout::Solver::measure(ConstraintWidget& widget, Measure& measur
   if (measure.strategy != Measure::Strategy::SelfDimensions || !fillsConstraints(kHorizontal) ||
       !fillsConstraints(kVertical)) {
     const auto measureView = [&] {
-      if (child.helper) {
-        child.helper->measureWidget(specs[kHorizontal], specs[kVertical]);
+      if (helper) {
+        helper->measureWidget(specs[kHorizontal], specs[kVertical]);
       } else {
         view.measure(specs[kHorizontal], specs[kVertical]);
       }
@@ -570,6 +617,7 @@ void ConstraintLayout::Solver::didMeasures() {
 }
 
 void ConstraintLayout::Solver::layoutChildren() {
+  const Running running(*this);
   forEach([](View& view, Child& child) {
     const ConstraintWidget& widget = child.widget();
     if (widget.inPlaceholder) return;
@@ -583,9 +631,9 @@ void ConstraintLayout::Solver::layoutChildren() {
     const Int bottom = top + widget.getHeight();
     view.layout(left, top, right, bottom);
     if (!child.placeholder || !child.placeholder->content_) return;
-    View& content = *child.placeholder->content_;
-    content.setVisibility(Visibility::Visible);
-    content.layout(left, top, right, bottom);
+    child.placeholder->content_->setVisibility(Visibility::Visible);
+    if (!child.placeholder || !child.placeholder->content_) return;
+    child.placeholder->content_->layout(left, top, right, bottom);
   });
   forEach([](View&, Child& child) {
     if (!child.helper || child.helper->widget_) return;

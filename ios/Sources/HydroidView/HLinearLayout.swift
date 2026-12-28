@@ -38,7 +38,8 @@ open class HLinearLayout: HViewGroup {
     set { node[HYDROID_VIEW_LINEAR_BASELINE_ALIGNED] = newValue ? 1 : 0 }
   }
 
-  /// The subview whose baseline is that of the layout, or -1.
+  /// The index of the subview whose baseline is that of the layout, or -1 for none. The subview has
+  /// to be there already.
   public var baselineAlignedChildIndex: Int32 {
     get { node[HYDROID_VIEW_LINEAR_BASELINE_ALIGNED_CHILD_INDEX] }
     set { node[HYDROID_VIEW_LINEAR_BASELINE_ALIGNED_CHILD_INDEX] = newValue }

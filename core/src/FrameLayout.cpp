@@ -4,7 +4,7 @@
 
 #include "hydroid/view/FrameLayout.h"
 
-#include <vector>
+#include <algorithm>
 
 #include "hydroid/view/Gravity.h"
 
@@ -36,11 +36,16 @@ bool FrameLayout::checkLayoutParams(const view::LayoutParams& params) const {
   return dynamic_cast<const LayoutParams*>(&params) != nullptr;
 }
 
+void FrameLayout::onViewRemoved(View& child) {
+  std::replace(matchParentChildren_.begin(), matchParentChildren_.end(), &child,
+               static_cast<View*>(nullptr));
+}
+
 void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   // Those that want the size of a parent which has none yet are measured again when it does.
   const bool measureMatchParentChildren = widthSpec.mode() != MeasureSpec::Mode::Exactly ||
                                           heightSpec.mode() != MeasureSpec::Mode::Exactly;
-  std::vector<View*> matchParentChildren;
+  matchParentChildren_.clear();
 
   Int maxWidth, maxHeight;
   int32_t childState = 0;
@@ -48,13 +53,15 @@ void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     View& child = *getChildAt(i);
     if (!measureAllChildren_ && child.getVisibility() == Visibility::Gone) continue;
     measureChildWithMargins(child, widthSpec, 0, heightSpec, 0);
+    // It may have gone to a parent of another kind, which Android would fail for.
+    if (!checkLayoutParams(*child.getLayoutParams())) continue;
     const LayoutParams& params = paramsOf(child);
     maxWidth = max(maxWidth, child.getMeasuredWidth() + params.leftMargin + params.rightMargin);
     maxHeight = max(maxHeight, child.getMeasuredHeight() + params.topMargin + params.bottomMargin);
     childState |= child.getMeasuredState();
     if (measureMatchParentChildren && (params.width == LayoutParams::kMatchParent ||
                                        params.height == LayoutParams::kMatchParent)) {
-      matchParentChildren.push_back(&child);
+      matchParentChildren_.push_back(&child);
     }
   }
 
@@ -66,8 +73,9 @@ void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
                        resolveSizeAndState(maxHeight, heightSpec, Int(childState) << 16));
 
   // A single one has set the size itself.
-  if (matchParentChildren.size() < 2) return;
-  for (View* child : matchParentChildren) {
+  if (matchParentChildren_.size() < 2) return;
+  for (View* child : matchParentChildren_) {
+    if (!child) continue;
     const LayoutParams& params = paramsOf(*child);
     const Int horizontal = horizontalPadding + params.leftMargin + params.rightMargin;
     const Int vertical = verticalPadding + params.topMargin + params.bottomMargin;

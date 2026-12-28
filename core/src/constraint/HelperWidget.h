@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "ConstraintWidget.h"
@@ -18,6 +19,8 @@ class HelperWidget : public ConstraintWidget {
   }
   // The others are all in `widgets`, and the container is about to be solved.
   virtual void updateConstraints() {}
+  // Another one with what the app has set on this one.
+  virtual std::unique_ptr<HelperWidget> makeSame() const = 0;
 
   // The layout fills it anew before it solves anything after one of these has left it.
   std::vector<ConstraintWidget*> widgets;

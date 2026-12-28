@@ -15,7 +15,9 @@ namespace hydroid::view {
 ConstraintHelper::ConstraintHelper(std::unique_ptr<constraint::HelperWidget> widget)
     : widget_(std::move(widget)) {}
 
-ConstraintHelper::~ConstraintHelper() = default;
+ConstraintHelper::~ConstraintHelper() {
+  if (applying_) *applying_ = false;
+}
 
 void ConstraintHelper::setReferencedIds(const std::vector<int32_t>& ids) {
   ids_.clear();
@@ -47,15 +49,19 @@ void ConstraintHelper::addId(int32_t id) {
 }
 
 void ConstraintHelper::applyVisibility() {
-  const auto* layout = dynamic_cast<const ConstraintLayout*>(getParent());
   // Two groups may be about each other.
-  if (!layout || applying_) return;
-  applying_ = true;
-  for (const int32_t id : ids_) {
-    View* view = layout->getViewById(id);
+  if (applying_) return;
+  bool isThere = true;
+  applying_ = &isThere;
+  // A copy, as a view may change what this is about, or have this leave or be destroyed.
+  const std::vector<int32_t> ids = ids_;
+  for (const int32_t id : ids) {
+    const auto* layout = dynamic_cast<const ConstraintLayout*>(getParent());
+    View* view = layout ? layout->getViewById(id) : nullptr;
     if (view && view != this) view->setVisibility(getVisibility());
+    if (!isThere) return;
   }
-  applying_ = false;
+  applying_ = nullptr;
 }
 
 Group::Group() : ConstraintHelper(nullptr) {}

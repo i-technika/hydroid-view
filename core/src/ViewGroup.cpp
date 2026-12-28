@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "LayoutPass.h"
+
 namespace hydroid::view {
 
 ViewGroup::~ViewGroup() {
@@ -46,13 +48,22 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
         "The specified child already has a parent. You must call removeView() on the child's "
         "parent first.");
   }
+  for (const View* view = this; view; view = view->parent_) {
+    if (view == child) throw std::logic_error("Cannot add a view to itself or to one in it");
+  }
   if (index > getChildCount()) throw std::out_of_range("The index is above the number of children");
 
   requestLayout();
-  if (!checkLayoutParams(*params)) params = generateLayoutParams(params);
-  child->setLayoutParams(std::move(params));
+  if (!checkLayoutParams(*params)) {
+    params = generateLayoutParams(params);
+    if (!params) throw std::invalid_argument("The layout params cannot be null");
+  }
+  LayoutPass::keep(std::exchange(child->params_, std::move(params)));
+  child->params_->resolveLayoutDirection(child->direction_);
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
+  // Now that it has a parent, as it is no root that asks the platform for a layout.
+  child->requestLayout();
   if (child->isLayoutDirectionInherited()) {
     child->resetRtlProperties();
     // Before the child is measured, as its parent reads its params before that, and a view that is
@@ -74,6 +85,7 @@ void ViewGroup::detach(size_t index) {
   View* child = children_[index];
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
+  LayoutPass::keep(child->params_);
   if (child->isLayoutDirectionInherited()) {
     // Until it is in a group again it keeps the direction its params are resolved for, as resolving
     // them for another one in between would change their margins.
@@ -86,7 +98,9 @@ void ViewGroup::detach(size_t index) {
 
 bool ViewGroup::resolveRtlPropertiesIfNeeded() {
   if (!View::resolveRtlPropertiesIfNeeded()) return false;
-  for (View* child : children_) {
+  // By index, here and below, as a child may add or remove others.
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View* child = getChildAt(i);
     if (child->isLayoutDirectionInherited()) child->resolveRtlPropertiesIfNeeded();
   }
   return true;
@@ -94,7 +108,8 @@ bool ViewGroup::resolveRtlPropertiesIfNeeded() {
 
 void ViewGroup::resetRtlProperties() {
   View::resetRtlProperties();
-  for (View* child : children_) {
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View* child = getChildAt(i);
     if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
   }
 }
@@ -120,8 +135,9 @@ MeasureSpec ViewGroup::getChildMeasureSpec(MeasureSpec spec, Int padding, int32_
 }
 
 void ViewGroup::measureChildren(MeasureSpec widthSpec, MeasureSpec heightSpec) {
-  for (View* child : children_) {
-    if (child->getVisibility() != Visibility::Gone) measureChild(*child, widthSpec, heightSpec);
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View& child = *getChildAt(i);
+    if (child.getVisibility() != Visibility::Gone) measureChild(child, widthSpec, heightSpec);
   }
 }
 

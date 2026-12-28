@@ -63,6 +63,7 @@ class TableRow : public LinearLayout {
 
  private:
   static LayoutParams& paramsOf(const View& child);
+  static const LayoutParams* paramsIfOwn(const View& child);
 
   const std::vector<int32_t>& childOfColumn() const;
   Int columnWidth(int32_t column) const;
