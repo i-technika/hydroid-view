@@ -14,8 +14,9 @@ python scripts/pull_golden.py
 
 It needs a JDK (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`) with the platform of
 `app/build.gradle.kts`. The files in `data/` are of an emulator with the `google_apis_playstore`
-image of API 37.0, and of ConstraintLayout 2.2.2. A tree only depends on the name of its file and its
-number, so the same generator gives the same trees.
+image of API 37.0 and a density of 420 dpi, and of ConstraintLayout 2.2.2. A tree only depends on the
+name of its file and its number, and on the density for the default margins of a GridLayout, so the
+same generator gives the same trees on such an emulator.
 
 ## The files
 
@@ -26,11 +27,17 @@ Each line is one of these.
 - `V <depth> <kind> <token>...`: a view, in the last one before it that has a smaller depth by one. The
   kinds are those of `hydroid_view_kind`. Its tokens are to be applied in their order, and then it is
   added to its parent.
-- `S <view> <token>...`: a change to a view, by its index in the tree.
+- `S <view> <token>...`: a change to a view, by its index in the tree. New layout params are set on the
+  view after the last token.
+- `A <parent> <index> <kind> <token>...`: a new view, as the child of a view at this index, or the last
+  one for -1.
+- `R <view>`: a view leaves its parent, with the views in it.
+- `B <view> <parent> <index>`: a view leaves its parent if it has one, and comes into this one with the
+  layout params it has.
 - `M <width spec> <height spec> <width> <height>`: the first view is measured with these specs and laid
   out with the size it wants. The last two are that size, with the state.
 - `F <frame>...`: where each view is then, as `left,top,right,bottom`. `-` is a view that is gone, and
-  `.` one in a view that is gone.
+  `.` one in a view that is gone, or that is not in the first view any more.
 
 A token is a letter and what goes with it. The numbers before a `=` are those of the enums of
 `hydroid_view.h`.
@@ -38,6 +45,7 @@ A token is a letter and what goes with it. The numbers before a `=` are those of
 | Token | What it sets |
 | --- | --- |
 | `L<width>,<height>,<area>,<baseline>` | what a leaf wants. With an area its height depends on its width, as that of a text |
+| `l` | nothing, but the view requests a layout |
 | `i<attr>=<int>`, `f<attr>=<float>` | a `hydroid_view_attr` |
 | `P<left>,<top>,<right>,<bottom>`, `Q<start>,<top>,<end>,<bottom>` | the padding |
 | `D<width>,<height>` | the size of the divider of a LinearLayout |

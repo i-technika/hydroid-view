@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -47,7 +48,9 @@ class LayoutDumpTest {
             for (case in 0 until CASES) {
                 // A case only depends on its number.
                 val random = Random(name.hashCode() * 31 + case)
-                val lines = timed("$name $case") { case(random, root ?: all.random(random), nested, helpers) }
+                val lines = timed("$name $case") { done ->
+                    case(random, root ?: all.random(random), nested, helpers, done)
+                }
                 if (lines[0].startsWith("X")) ++failed
                 out.write("C $case\n")
                 for (line in lines) out.write("$line\n")
@@ -58,25 +61,25 @@ class LayoutDumpTest {
     }
 
     /**
-     * What [work] gives, or why there is nothing: Android does not take all of the trees, as one whose
-     * baseline is that of a view with none, and a ConstraintLayout can be busy with one forever.
+     * The last lines [work] gives, or why there are none: Android does not take all of the trees, as one
+     * whose baseline is that of a view with none, and a ConstraintLayout can be busy with one forever.
      */
-    private fun timed(name: String, work: () -> List<String>): List<String> {
-        var result = listOf("X Timeout")
+    private fun timed(name: String, work: ((List<String>) -> Unit) -> Unit): List<String> {
+        val done = AtomicReference<List<String>>()
+        var problem = "Timeout"
         val thread = thread(isDaemon = true) {
-            result = try {
-                work()
+            try {
+                work(done::set)
             } catch (e: RuntimeException) {
                 Log.w(TAG, name, e)
-                listOf("X ${e.javaClass.simpleName}")
+                problem = e.javaClass.simpleName
             }
         }
         thread.join(TIMEOUT_MILLIS)
         if (thread.isAlive) {
             Log.w(TAG, "$name does not end:\n" + thread.stackTrace.joinToString("\n"))
-            return listOf("X Timeout")
         }
-        return result
+        return done.get() ?: listOf("X $problem")
     }
 
     /**
@@ -91,7 +94,10 @@ class LayoutDumpTest {
         }
     }
 
-    private fun case(random: Random, root: Kind, nested: List<Kind>, helpers: Boolean): List<String> {
+    /** Calls [done] with all lines so far once Android takes the tree, and after each round of changes. */
+    private fun case(
+        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, done: (List<String>) -> Unit,
+    ) {
         val tree = Tree(context, random, root, nested, helpers)
         val lines = tree.lines.mapTo(ArrayList()) { it.toString() }
         solverErrors.any = false
@@ -101,7 +107,7 @@ class LayoutDumpTest {
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
             if (solverErrors.any) throw IllegalStateException("The solver has failed")
             lines += "M $width $height ${view.measuredWidthAndState} ${view.measuredHeightAndState}"
-            lines += tree.nodes.joinToString(" ", "F ") { frame(it.view) }
+            lines += tree.nodes.joinToString(" ", "F ") { frame(it.view, view) }
         }
         fun spec(): Int {
             val size = random.nextInt(50, 420)
@@ -126,17 +132,28 @@ class LayoutDumpTest {
             lines += "S $index L${leaf.wantedWidth},${leaf.wantedHeight},${leaf.area},${leaf.ownBaseline}"
             pass(width, height)
         }
-        return lines
+        done(lines.toList())
+        // Then with other changes, up to the first Android does not take.
+        repeat(2) {
+            repeat(random.nextInt(1, 4)) { lines += tree.change() }
+            if (random.nextBoolean()) pass(width, height) else pass(spec(), spec())
+            done(lines.toList())
+        }
     }
 
-    /** "-" for a view that is gone, and "." for one in such a view, which stay where they were. */
-    private fun frame(view: View): String {
+    /**
+     * "-" for a view that is gone, and "." for one in such a view, which stay where they were, or that is
+     * not in the tree any more.
+     */
+    private fun frame(view: View, root: View): String {
         if (view.visibility == View.GONE) return "-"
         var parent = view.parent as? View
         while (parent != null) {
             if (parent.visibility == View.GONE) return "."
+            if (parent.parent == null && parent !== root) return "."
             parent = parent.parent as? View
         }
+        if (view.parent == null && view !== root) return "."
         return "${view.left},${view.top},${view.right},${view.bottom}"
     }
 

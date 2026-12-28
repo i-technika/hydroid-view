@@ -448,11 +448,17 @@ bool ConstraintLayout::Solver::connect(ConstraintWidget& widget, Side from, int3
 bool ConstraintLayout::Solver::connectBaseline(ConstraintWidget& widget, const LayoutParams& params,
                                                int32_t id, Side to) {
   if (id == LayoutParams::kUnset) return false;
-  const auto found = ids_.find(id);
-  if (found == ids_.end()) return true;
-  ConstraintWidget& target = childOf(*found->second).widget();
-  if (to == Side::Baseline) target.hasBaseline = true;
-  widget.immediateConnect(Side::Baseline, target, to, params.baselineMargin,
+  ConstraintWidget* target = nullptr;
+  if (const auto found = ids_.find(id); found != ids_.end()) {
+    target = &childOf(*found->second).widget();
+    if (to == Side::Baseline) target->hasBaseline = true;
+  } else if (id == layout_.getId() &&
+             std::dynamic_pointer_cast<LayoutParams>(layout_.getLayoutParams())) {
+    // As in Android, only by its own id and in another ConstraintLayout.
+    target = &container_;
+  }
+  if (!target) return true;
+  widget.immediateConnect(Side::Baseline, *target, to, params.baselineMargin,
                           params.goneBaselineMargin);
   widget.hasBaseline = true;
   widget.top.reset();

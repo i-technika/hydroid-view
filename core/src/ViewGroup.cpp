@@ -88,8 +88,22 @@ void ViewGroup::detach(size_t index) {
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
   LayoutPass::keep(child->params_);
-  if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  if (child->isLayoutDirectionInherited()) keepDirection(*child);
   onViewRemoved(*child);
+}
+
+// A view that leaves finds out its direction again, with those in it. Until then they keep the one
+// their params are resolved for, as resolving them for another one in between would change their
+// margins.
+void ViewGroup::keepDirection(View& view) {
+  view.directionResolved_ = false;
+  view.paddingResolved_ = false;
+  // One that is being destroyed is no group any more, and has no children.
+  auto* group = dynamic_cast<ViewGroup*>(&view);
+  if (!group) return;
+  for (View* child : group->children_) {
+    if (child->isLayoutDirectionInherited()) keepDirection(*child);
+  }
 }
 
 bool ViewGroup::resolveRtlPropertiesIfNeeded() {
