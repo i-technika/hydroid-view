@@ -54,6 +54,18 @@ private class Asking: Box {
   }
 }
 
+/// Does something once it has laid out its subviews.
+private class Telling: HFrameLayout {
+  var tell: () -> Void = {}
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    super.onLayout(changed, left, top, right, bottom)
+    tell()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -644,16 +656,6 @@ final class HViewTests: XCTestCase {
   }
 
   func testKeepsARequestFromTheLayoutOfAnotherTree() {
-    class Telling: HFrameLayout {
-      var tell: () -> Void = {}
-
-      override func onLayout(
-        _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
-      ) {
-        super.onLayout(changed, left, top, right, bottom)
-        tell()
-      }
-    }
     for isNested in [false, true] {
       let group = Telling(frame: points(0, 0, 900, 900))
       let other = HFrameLayout(frame: points(0, 0, 900, 900))
@@ -720,6 +722,59 @@ final class HViewTests: XCTestCase {
       assertFrame(box, 0, 0, CGFloat(9 + count), 10)
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
+  }
+
+  func testHearsOfARequestAfterOneFromTheLayoutAround() {
+    let outer = Telling(frame: points(0, 0, 900, 900))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let inner = HFrameLayout()
+    let box = Box(60, 30)
+    inner.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    inner.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(inner)
+    NSLayoutConstraint.activate([
+      inner.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      inner.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      inner.topAnchor.constraint(equalTo: card.topAnchor),
+      inner.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    middle.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    outer.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 30)
+
+    outer.tell = {
+      outer.tell = {}
+      box.wanted.height = 60
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 60)
+    box.wanted.height = 90
+    box.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 90)
+
+    // Also one that comes every time, which then has to wait.
+    var count = 0
+    outer.tell = {
+      count += 1
+      box.wanted.height += 1
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    let first = count
+    XCTAssertGreaterThan(first, 1)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    outer.layoutIfNeeded()
+    XCTAssertGreaterThan(count, first)
+    outer.tell = {}
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, CGFloat(90 + count))
   }
 
   // MARK: - Subviews

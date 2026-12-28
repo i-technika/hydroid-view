@@ -142,7 +142,13 @@ open class HView: UIView {
   private func requestLayoutOfEnclosingGroup() {
     var inner: UIView = self
     while let outer = inner.superview {
-      if outer is HViewGroup { return inner.requestLayout() }
+      if outer is HViewGroup {
+        // As that one is measured it would forget it for the root, but not for the groups in
+        // between. Those would not tell the root of the next one then.
+        let isPlacing = (HNode.root(of: outer) as? HView)?.pass != nil
+        if isPlacing || !HNode.isLayingOut(outer) { inner.requestLayout() }
+        return
+      }
       inner = outer
     }
   }
