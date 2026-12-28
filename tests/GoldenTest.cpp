@@ -9,7 +9,9 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "hydroid_view.h"
@@ -26,7 +28,12 @@ std::vector<std::string> split(const std::string& text, char separator) {
   return parts;
 }
 
-int32_t toInt(const std::string& text) { return static_cast<int32_t>(std::stol(text)); }
+int32_t toInt(const std::string& text) {
+  size_t used = 0;
+  const auto value = static_cast<int32_t>(std::stol(text, &used));
+  if (used != text.size()) throw std::invalid_argument(text + " is not a number");
+  return value;
+}
 
 std::vector<int32_t> toInts(const std::string& text) {
   std::vector<int32_t> values;
@@ -52,11 +59,17 @@ class Node {
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
   ~Node() {
-    if (params) hydroid_view_params_destroy(params);
+    if (params_) hydroid_view_params_destroy(params_);
     hydroid_view_destroy(view);
   }
 
-  void apply(const std::string& token);
+  // Applies the tokens that are left of a line, and gives the view the params of those.
+  void apply(std::istringstream& in) {
+    for (std::string token; in >> token;) apply(token);
+    if (!params_) return;
+    hydroid_view_set_layout_params(view, params_);
+    hydroid_view_params_destroy(std::exchange(params_, nullptr));
+  }
 
   std::string frame() const {
     return std::to_string(get(HYDROID_VIEW_LEFT)) + ',' + std::to_string(get(HYDROID_VIEW_TOP)) +
@@ -68,10 +81,11 @@ class Node {
 
   size_t depth;
   hydroid_view* view;
-  // Until the view is in its parent.
-  hydroid_view_layout_params* params = nullptr;
+  Node* parent = nullptr;
 
  private:
+  void apply(const std::string& token);
+
   void measure(int32_t widthSpec, int32_t heightSpec) {
     const int32_t width = hydroid_view_resolve_size_and_state(
         std::max(width_, get(HYDROID_VIEW_MINIMUM_WIDTH)), widthSpec, 0);
@@ -83,6 +97,8 @@ class Node {
                                             heightSpec, 0));
   }
 
+  // For the tokens after the one that makes them.
+  hydroid_view_layout_params* params_ = nullptr;
   int32_t width_ = 0;
   int32_t height_ = 0;
   int32_t area_ = 0;
@@ -171,7 +187,7 @@ void Node::apply(const std::string& token) {
           params, static_cast<hydroid_view_constraint_attr>(key), toFloat(value));
       return;
     case 'R': hydroid_view_params_set_dimension_ratio(params, rest.c_str()); return;
-    default: FAIL() << "What is " << token << '?';
+    default: throw std::invalid_argument("What is " + token + '?');
   }
 }
 
@@ -186,20 +202,40 @@ class Case {
     while (!nodes_.empty()) nodes_.pop_back();
   }
 
-  // Whether the views still are where Android has them.
+  // Whether the views still are where Android has them. Throws for a line it does not know all of.
   bool run(const std::string& line) {
     std::istringstream in(line);
     std::string what;
     in >> what;
     if (what == "V") {
-      add(in);
+      const auto depth = read<size_t>(in);
+      // The last one before it that is one level up.
+      const auto parent = std::find_if(nodes_.rbegin(), nodes_.rend(), [&](const auto& other) {
+        return other->depth + 1 == depth;
+      });
+      add(in, depth, depth > 0 ? parent->get() : nullptr, -1);
+    } else if (what == "A") {
+      Node& parent = *nodes_.at(read<size_t>(in));
+      const auto index = read<int32_t>(in);
+      add(in, parent.depth + 1, &parent, index);
+    } else if (what == "R") {
+      remove(*nodes_.at(read<size_t>(in)));
+      expectEnd(in);
+    } else if (what == "B") {
+      Node& node = *nodes_.at(read<size_t>(in));
+      Node& parent = *nodes_.at(read<size_t>(in));
+      const auto index = read<int32_t>(in);
+      expectEnd(in);
+      if (node.parent) remove(node);
+      put(node, parent, index);
     } else if (what == "S") {
-      size_t index = 0;
-      in >> index;
-      for (std::string token; in >> token;) nodes_.at(index)->apply(token);
+      nodes_.at(read<size_t>(in))->apply(in);
     } else if (what == "M") {
-      int32_t width = 0, height = 0, wantedWidth = 0, wantedHeight = 0;
-      in >> width >> height >> wantedWidth >> wantedHeight;
+      const auto width = read<int32_t>(in);
+      const auto height = read<int32_t>(in);
+      const auto wantedWidth = read<int32_t>(in);
+      const auto wantedHeight = read<int32_t>(in);
+      expectEnd(in);
       const Node& root = *nodes_.at(0);
       hydroid_view_measure(root.view, width, height);
       const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
@@ -212,6 +248,8 @@ class Case {
       }
     } else if (what == "F") {
       return compare(in);
+    } else {
+      throw std::invalid_argument("What is " + line + '?');
     }
     return true;
   }
@@ -219,34 +257,54 @@ class Case {
   std::string problem;
 
  private:
-  void add(std::istringstream& in) {
-    size_t depth = 0;
-    int kind = 0;
-    in >> depth >> kind;
-    auto node = std::make_unique<Node>(depth, static_cast<hydroid_view_kind>(kind));
-    for (std::string token; in >> token;) node->apply(token);
-    if (depth > 0) {
-      const auto parent = std::find_if(nodes_.rbegin(), nodes_.rend(), [&](const auto& other) {
-        return other->depth == depth - 1;
-      });
-      hydroid_view_set_layout_params(node->view, node->params);
-      hydroid_view_group_add((*parent)->view, node->view, -1);
-    }
-    nodes_.push_back(std::move(node));
+  template <typename T>
+  static T read(std::istringstream& in) {
+    T value{};
+    if (!(in >> value)) throw std::invalid_argument("There is something missing in " + in.str());
+    return value;
+  }
+
+  static void expectEnd(std::istringstream& in) {
+    std::string rest;
+    if (in >> rest) throw std::invalid_argument("What is " + rest + " in " + in.str() + '?');
+  }
+
+  void add(std::istringstream& in, size_t depth, Node* parent, int32_t index) {
+    const auto kind = static_cast<hydroid_view_kind>(read<int>(in));
+    nodes_.push_back(std::make_unique<Node>(depth, kind));
+    nodes_.back()->apply(in);
+    if (parent) put(*nodes_.back(), *parent, index);
+  }
+
+  static void put(Node& node, Node& parent, int32_t index) {
+    hydroid_view_group_add(parent.view, node.view, index);
+    node.parent = &parent;
+  }
+
+  static void remove(Node& node) {
+    hydroid_view_group_remove(node.parent->view, node.view);
+    node.parent = nullptr;
+  }
+
+  static bool isGone(const Node& node) { return node.get(HYDROID_VIEW_VISIBILITY) == kGone; }
+
+  // Not in the first view any more, or in one that is gone.
+  bool isAway(const Node& node) const {
+    if (!node.parent) return &node != nodes_.front().get();
+    return isGone(*node.parent) || isAway(*node.parent);
   }
 
   bool compare(std::istringstream& in) {
     for (size_t index = 0; index < nodes_.size(); ++index) {
-      std::string wanted;
-      in >> wanted;
+      const auto wanted = read<std::string>(in);
       const Node& node = *nodes_[index];
-      const bool gone = node.get(HYDROID_VIEW_VISIBILITY) == kGone;
-      const std::string got = gone ? "-" : wanted == "." ? "." : node.frame();
+      const std::string got = isGone(node) ? "-" : isAway(node) ? "." : node.frame();
       if (got == wanted) continue;
       problem =
           "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + frames();
       return false;
     }
+    expectEnd(in);
     return true;
   }
 
@@ -300,7 +358,8 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
     ADD_FAILURE() << failures[index];
   }
   EXPECT_EQ(failures.size(), 0u) << "of " << cases.size() << " cases";
-  EXPECT_GT(passes, cases.size());
+  // Three layouts of most, and two more after changes.
+  EXPECT_GT(passes, cases.size() * 4);
 }
 
 INSTANTIATE_TEST_SUITE_P(Layouts, Golden,

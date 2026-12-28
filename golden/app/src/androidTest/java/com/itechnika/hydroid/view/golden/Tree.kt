@@ -58,7 +58,11 @@ class Tree(
     /** Whether a ConstraintLayout has guidelines, barriers and so on. */
     private val withHelpers: Boolean,
 ) {
-    class Node(val view: View, private val line: StringBuilder) {
+    class Node(val view: View, var line: StringBuilder) {
+        /** Where the view was at first, and how to make other params for it there. */
+        var home: ViewGroup? = null
+        var params: ((Node) -> ViewGroup.LayoutParams)? = null
+
         fun put(token: String) {
             line.append(' ').append(token)
         }
@@ -69,6 +73,9 @@ class Tree(
     private var nextId = 1
     private val contents = HashMap<Node, Int>()
 
+    /** Whether the views were laid out, and are changed now. */
+    private var changing = false
+
     private fun chance(percent: Int) = random.nextInt(100) < percent
     private fun <T> pick(vararg values: T) = values[random.nextInt(values.size)]
     private fun flag(value: Boolean) = if (value) 1 else 0
@@ -76,7 +83,9 @@ class Tree(
     // ---- Views
 
     /** Makes a view, has [add] put it in its parent, and then makes its children. */
-    private fun make(kind: Kind, depth: Int, add: ((Node) -> Unit)?): Node {
+    private fun make(
+        kind: Kind, depth: Int, start: String = "V $depth", add: ((Node) -> Unit)?,
+    ): Node {
         val view = when (kind) {
             Kind.LEAF -> Leaf(context)
             Kind.FRAME -> FrameLayout(context)
@@ -93,7 +102,7 @@ class Tree(
             Kind.GROUP -> Group(context)
             Kind.FLOW -> Flow(context)
         }
-        val line = StringBuilder("V $depth ${kind.number}")
+        val line = StringBuilder("$start ${kind.number}")
         val node = Node(view, line)
         lines += line
         nodes += node
@@ -140,10 +149,12 @@ class Tree(
             is ConstraintLayout -> setUpConstraint(node, view)
         }
         add?.invoke(node)
+        node.home = view.parent as? ViewGroup
         when (view) {
             is TableRow -> repeat(random.nextInt(1, 5)) { child(depth, view) { rowParams(it) } }
             is TableLayout -> repeat(random.nextInt(1, 5)) {
                 make(if (chance(85)) Kind.TABLE_ROW else Kind.LEAF, depth + 1) { row ->
+                    row.params = ::tableParams
                     view.addView(row.view, tableParams(row))
                 }
             }
@@ -164,6 +175,7 @@ class Tree(
         }
         return make(kind, depth + 1) {
             if (id != 0) it.id(id)
+            it.params = params
             parent.addView(it.view, params(it))
         }
     }
@@ -612,6 +624,7 @@ class Tree(
                 if (direction == 1 && rank > 0 && chance(12)) {
                     constraints.int(pick(12, 12, 13, 14), ranked[random.nextInt(rank)])
                     if (chance(30)) constraints.int(17, random.nextInt(20))
+                    if (changing && chance(40)) constraints.int(24, random.nextInt(30))
                 } else {
                     constraints.connect(direction == 1, targets)
                 }
@@ -737,8 +750,115 @@ class Tree(
         }
     }
 
+    // ---- After the views were laid out
+
+    /** Changes something, and gives the line that says what. */
+    fun change(): String {
+        changing = true
+        while (true) {
+            val line = when (random.nextInt(100)) {
+                in 0..29 -> changeParams()
+                in 30..41 -> remove()
+                in 42..56 -> addLeaf()
+                in 57..69 -> move()
+                in 70..81 -> set(nodes.random(random)) { node ->
+                    node.int(3, random.nextInt(3)) { node.view.layoutDirection = it }
+                }
+                in 82..88 -> set(nodes.drop(1).filter(::hasOwnVisibility).randomOrNull(random)) { node ->
+                    node.int(0, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { node.view.visibility = it }
+                }
+                else -> changeOwn(nodes.random(random))
+            }
+            if (line != null) return line
+        }
+    }
+
+    private fun hasOwnVisibility(node: Node) =
+        node.view is Leaf || node.view is ViewGroup || node.view is Group
+
+    private fun set(node: Node?, change: (Node) -> Unit): String? {
+        node ?: return null
+        val start = "S ${nodes.indexOf(node)}"
+        node.line = StringBuilder(start)
+        change(node)
+        return node.line.toString().takeIf { it != start }
+    }
+
+    private fun changeParams() =
+        set(nodes.filter { it.params != null && it.view.parent === it.home }.randomOrNull(random)) {
+            it.view.layoutParams = it.params!!(it)
+        }
+
+    private fun remove(): String? {
+        val node = nodes.drop(1).filter { it.view.parent != null }.randomOrNull(random) ?: return null
+        (node.view.parent as ViewGroup).removeView(node.view)
+        return "R ${nodes.indexOf(node)}"
+    }
+
+    /** One with params as those of a view that is or was there. */
+    private fun addLeaf(): String? {
+        val like = nodes.filter { it.params != null }.randomOrNull(random) ?: return null
+        val parent = like.home!!
+        val index = random.nextInt(-1, parent.childCount + 1)
+        val start = "A ${nodes.indexOfFirst { it.view === parent }} $index"
+        return make(Kind.LEAF, 3, start) {
+            it.params = like.params
+            parent.addView(it.view, index, like.params!!(it))
+        }.line.toString()
+    }
+
+    /** Also takes back one that was removed. */
+    private fun move(): String? {
+        val node = nodes.drop(1).randomOrNull(random) ?: return null
+        val view = node.view
+        val parent = if (node.params == null || chance(70)) {
+            node.home!!
+        } else {
+            nodes.map { it.view }.filterIsInstance<ViewGroup>().filter { !isIn(it, view) }.random(random)
+        }
+        if (isIn(parent, view)) return null
+        (view.parent as? ViewGroup)?.removeView(view)
+        val index = random.nextInt(-1, parent.childCount + 1)
+        parent.addView(view, index)
+        return "B ${nodes.indexOf(node)} ${nodes.indexOfFirst { it.view === parent }} $index"
+    }
+
+    private fun isIn(view: View, other: View) =
+        generateSequence(view) { it.parent as? View }.any { it === other }
+
+    /** What only some views have. */
+    private fun changeOwn(node: Node) = set(node) {
+        when (val view = node.view) {
+            is Leaf -> {
+                setUp(node, view)
+                view.requestLayout()
+            }
+            is Placeholder -> if (chance(50)) {
+                node.int(801, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { view.emptyVisibility = it }
+            } else {
+                node.int(800, pick(-1, contents.getValue(node))) { view.setContentId(it) }
+            }
+            is Barrier -> node.references(
+                nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view.id })
+            is LinearLayout -> if (chance(70)) {
+                // Android throws for one with no baseline, but not for the first.
+                val children = (0 until view.childCount).filter { it == 0 || view.getChildAt(it).baseline != -1 }
+                if (children.isNotEmpty()) {
+                    node.int(303, children.random(random)) { view.baselineAlignedChildIndex = it }
+                }
+            } else {
+                node.int(301, gravity()) { view.gravity = it }
+            }
+            is ViewGroup -> {
+                val sides = List(4) { random.nextInt(25) }
+                node.put("P${sides.joinToString(",")}")
+                view.setPadding(sides[0], sides[1], sides[2], sides[3])
+            }
+        }
+    }
+
     // Last, as it needs all of the above.
-    val root = make(rootKind, 0, null).view
+    val root = make(rootKind, 0, add = null).view
 
     init {
         for (index in nodes.indices) setUpLater(index)
