@@ -12,6 +12,23 @@
 
 namespace hydroid::view {
 
+namespace {
+
+// Also ends as a view throws. The helper has to be there still for that.
+struct Applying {
+  explicit Applying(bool*& of) : applying(of) { applying = &isThere; }
+  ~Applying() {
+    if (isThere) applying = nullptr;
+  }
+  Applying(const Applying&) = delete;
+  Applying& operator=(const Applying&) = delete;
+
+  bool*& applying;
+  bool isThere = true;
+};
+
+}  // namespace
+
 ConstraintHelper::ConstraintHelper(std::unique_ptr<constraint::HelperWidget> widget)
     : widget_(std::move(widget)) {}
 
@@ -51,17 +68,15 @@ void ConstraintHelper::addId(int32_t id) {
 void ConstraintHelper::applyVisibility() {
   // Two groups may be about each other.
   if (applying_) return;
-  bool isThere = true;
-  applying_ = &isThere;
+  Applying applying(applying_);
   // A copy, as a view may change what this is about, or have this leave or be destroyed.
   const std::vector<int32_t> ids = ids_;
   for (const int32_t id : ids) {
     const auto* layout = dynamic_cast<const ConstraintLayout*>(getParent());
     View* view = layout ? layout->getViewById(id) : nullptr;
     if (view && view != this) view->setVisibility(getVisibility());
-    if (!isThere) return;
+    if (!applying.isThere) return;
   }
-  applying_ = nullptr;
 }
 
 Group::Group() : ConstraintHelper(nullptr) {}

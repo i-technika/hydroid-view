@@ -336,7 +336,7 @@ hydroid_view* hydroid_view_create(hydroid_view_kind kind,
 /* The view leaves its parent and its children, and has no more callbacks. During
  * hydroid_view_measure and hydroid_view_layout a callback may do this to any view, also to the one
  * it is of or to one above that. During other functions it may not do this to the view it is of,
- * nor to the one the function is called on. */
+ * nor to those the function is called with, nor to one above any of these. */
 void hydroid_view_destroy(hydroid_view* view) HYDROID_VIEW_NOEXCEPT;
 
 int32_t hydroid_view_get_int(hydroid_view* view, hydroid_view_attr attr) HYDROID_VIEW_NOEXCEPT;
