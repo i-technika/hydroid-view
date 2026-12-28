@@ -327,6 +327,47 @@ TEST(ViewGroup, KeepsTheTreeRight) {
   EXPECT_EQ(third.getParent(), nullptr);
 }
 
+TEST(ViewGroup, FailsForAViewItIsIn) {
+  FrameLayout outer;
+  FrameLayout middle;
+  FrameLayout inner;
+  outer.addView(&middle);
+  middle.addView(&inner);
+  EXPECT_THROW(outer.addView(&outer), std::logic_error);
+  EXPECT_THROW(inner.addView(&outer), std::logic_error);
+  EXPECT_EQ(inner.getChildCount(), 0);
+  EXPECT_EQ(outer.getParent(), nullptr);
+}
+
+TEST(ViewGroup, FailsForNoParams) {
+  class Picky : public FrameLayout {
+   protected:
+    bool checkLayoutParams(const hydroid::view::LayoutParams&) const override { return false; }
+    std::shared_ptr<hydroid::view::LayoutParams> generateLayoutParams(
+        const std::shared_ptr<hydroid::view::LayoutParams>&) override {
+      return nullptr;
+    }
+  };
+  Picky group;
+  View child;
+  EXPECT_THROW(group.addView(&child), std::invalid_argument);
+  EXPECT_EQ(group.getChildCount(), 0);
+  EXPECT_EQ(child.getParent(), nullptr);
+}
+
+TEST(ViewGroup, AsksOnlyTheRootForALayoutAsAChildIsAdded) {
+  Root root;
+  measureAndLayout(root, 100, 100);
+  root.requests = 0;
+  TestView child(20, 10);
+  measureAndLayout(child, 20, 10);
+  child.rootRequests = 0;
+  root.addView(&child, -1, std::make_shared<LayoutParams>(20, 10));
+  EXPECT_GE(root.requests, 1);
+  EXPECT_EQ(child.rootRequests, 0);
+  EXPECT_TRUE(child.isLayoutRequested());
+}
+
 TEST(ViewGroup, MakesParamsIntoItsOwn) {
   FrameLayout group;
   View view;
