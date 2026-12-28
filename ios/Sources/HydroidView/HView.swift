@@ -133,7 +133,12 @@ open class HView: UIView {
   private func requestLayoutOfEnclosingGroup() {
     var inner: UIView = self
     while let outer = inner.superview {
-      if outer is HViewGroup { return inner.requestLayout() }
+      if outer is HViewGroup {
+        // A layout that is running forgets it for the root, but not for the groups in between.
+        // Those would not tell the root of the next one then.
+        if !HNode.isLayingOut(outer) { inner.requestLayout() }
+        return
+      }
       inner = outer
     }
   }
