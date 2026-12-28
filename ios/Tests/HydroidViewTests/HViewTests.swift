@@ -707,8 +707,19 @@ final class HViewTests: XCTestCase {
     }
     row.preferredMaxLayoutWidth = 300
     XCTAssertLessThan(row.intrinsicContentSize.width, 300)
-    XCTAssertEqual(
-      row.intrinsicContentSize.height, makeLabel("Name").intrinsicContentSize.height, accuracy: 1)
+    let line = makeLabel("Name").intrinsicContentSize.height
+    XCTAssertEqual(row.intrinsicContentSize.height, line, accuracy: 1)
+
+    // And where something else in it does need all of that width.
+    let table = HLinearLayout(.vertical)
+    table.addView(row, HLinearLayout.LayoutParams(width: match, height: wrap))
+    table.addView(HView(), HLinearLayout.LayoutParams(width: match, height: 3))
+    table.preferredMaxLayoutWidth = 300
+    XCTAssertEqual(table.intrinsicContentSize.width, 300)
+    XCTAssertEqual(table.intrinsicContentSize.height, line + 3 / scale, accuracy: 1)
+    table.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    table.layoutIfNeeded()
+    XCTAssertEqual(table.intrinsicContentSize.height, line + 3 / scale, accuracy: 1)
   }
 
   func testSizesTheContentOfAScrollView() {

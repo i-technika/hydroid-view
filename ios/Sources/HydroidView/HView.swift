@@ -214,10 +214,10 @@ open class HView: UIView {
     } else if most > 0 {
       forWidth = most
     }
-    if forWidth != width {
-      let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
-      HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
-    }
+    // Even if that is the width it came to, as what fills it may have been measured before that was
+    // known, and still have the height for less.
+    let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
+    HNode.whileLayingOut { node.measure(exactWidth, .unspecified) }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
     return CGSize(width: intrinsicSide(width) / scale, height: intrinsicSide(height) / scale)
