@@ -98,14 +98,9 @@ class Tree(
         lines += line
         nodes += node
         if (view is Leaf) setUp(node, view)
-        if (depth == 0) {
-            val direction = flag(chance(40))
-            node.int(3, direction) { view.layoutDirection = it }
-        } else if (kind == Kind.LEAF || view is ViewGroup) {
-            if (chance(20)) {
-                node.int(0, pick(View.INVISIBLE, View.GONE)) { view.visibility = it }
-            }
-            if (chance(8)) node.int(3, flag(chance(50))) { view.layoutDirection = it }
+        val inParent = depth > 0 && (kind == Kind.LEAF || view is ViewGroup)
+        if (inParent && chance(20)) {
+            node.int(0, pick(View.INVISIBLE, View.GONE)) { view.visibility = it }
         }
         if (view !is ConstraintHelper && view !is Guideline && chance(12)) {
             node.int(1, random.nextInt(120)) { view.minimumWidth = it }
@@ -121,6 +116,14 @@ class Tree(
                 node.put("Q${sides.joinToString(",")}")
                 view.setPaddingRelative(a, b, c, d)
             }
+        }
+        // After the padding. In the other order Android resolves the relative padding of children for the
+        // wrong direction, if they inherit it: a view whose direction is resolved and whose padding is
+        // not has them resolve theirs, before they know their direction. No layout from XML is that way.
+        if (depth == 0) {
+            node.int(3, flag(chance(40))) { view.layoutDirection = it }
+        } else if (inParent && chance(8)) {
+            node.int(3, flag(chance(50))) { view.layoutDirection = it }
         }
         when (view) {
             is TableRow -> setUpLinear(node, view)

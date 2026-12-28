@@ -243,7 +243,9 @@ class Case {
       const bool gone = node.get(HYDROID_VIEW_VISIBILITY) == kGone;
       const std::string got = gone ? "-" : wanted == "." ? "." : node.frame();
       if (got == wanted) continue;
-      problem = "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted;
+      problem =
+          "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + "\nG";
+      for (const auto& each : nodes_) problem += ' ' + each->frame();
       return false;
     }
     return true;
