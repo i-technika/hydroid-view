@@ -2,6 +2,7 @@ package com.itechnika.hydroid.view.golden
 
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -832,14 +833,15 @@ class Tree(
         for (index in 0 until row.childCount) {
             val child = row.getChildAt(index)
             val old = child.layoutParams as TableRow.LayoutParams
+            if (!Gravity.isHorizontal(old.gravity)) continue
             child.layoutParams = TableRow.LayoutParams(old as ViewGroup.MarginLayoutParams).apply {
                 column = old.column
                 span = old.span
                 weight = old.weight
                 gravity = old.gravity
             }
+            requestLayout(child)
         }
-        findColumns(row)
     }
 
     /** A TableRow only finds out which child is in which column again as children come and go. */
