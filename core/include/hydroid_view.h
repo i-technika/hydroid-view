@@ -62,7 +62,8 @@ typedef enum hydroid_view_params_kind {
   /* These two are LINEAR as well. */
   HYDROID_VIEW_PARAMS_TABLE = 5,
   HYDROID_VIEW_PARAMS_TABLE_ROW = 6,
-  HYDROID_VIEW_PARAMS_GRID = 7
+  HYDROID_VIEW_PARAMS_GRID = 7,
+  HYDROID_VIEW_PARAMS_CONSTRAINT = 8
 } hydroid_view_params_kind;
 
 typedef enum hydroid_view_params_attr {
@@ -129,6 +130,79 @@ void hydroid_view_params_set_grid_spec(hydroid_view_layout_params* params, bool 
 hydroid_view_grid_spec hydroid_view_params_get_grid_spec(const hydroid_view_layout_params* params,
                                                          bool column) HYDROID_VIEW_NOEXCEPT;
 
+/* What CONSTRAINT params have, with the names of ConstraintLayout.LayoutParams. */
+typedef enum hydroid_view_constraint_attr {
+  /* The id of another child, 0 for the layout, or -1 for none. */
+  HYDROID_VIEW_CONSTRAINT_LEFT_TO_LEFT = 0,
+  HYDROID_VIEW_CONSTRAINT_LEFT_TO_RIGHT = 1,
+  HYDROID_VIEW_CONSTRAINT_RIGHT_TO_LEFT = 2,
+  HYDROID_VIEW_CONSTRAINT_RIGHT_TO_RIGHT = 3,
+  HYDROID_VIEW_CONSTRAINT_START_TO_START = 4,
+  HYDROID_VIEW_CONSTRAINT_START_TO_END = 5,
+  HYDROID_VIEW_CONSTRAINT_END_TO_START = 6,
+  HYDROID_VIEW_CONSTRAINT_END_TO_END = 7,
+  HYDROID_VIEW_CONSTRAINT_TOP_TO_TOP = 8,
+  HYDROID_VIEW_CONSTRAINT_TOP_TO_BOTTOM = 9,
+  HYDROID_VIEW_CONSTRAINT_BOTTOM_TO_TOP = 10,
+  HYDROID_VIEW_CONSTRAINT_BOTTOM_TO_BOTTOM = 11,
+  HYDROID_VIEW_CONSTRAINT_BASELINE_TO_BASELINE = 12,
+  HYDROID_VIEW_CONSTRAINT_BASELINE_TO_TOP = 13,
+  HYDROID_VIEW_CONSTRAINT_BASELINE_TO_BOTTOM = 14,
+  HYDROID_VIEW_CONSTRAINT_CIRCLE = 15,
+  /* In pixels. INT32_MIN is a gone margin that is not set. */
+  HYDROID_VIEW_CONSTRAINT_CIRCLE_RADIUS = 16,
+  HYDROID_VIEW_CONSTRAINT_BASELINE_MARGIN = 17,
+  HYDROID_VIEW_CONSTRAINT_GONE_LEFT_MARGIN = 18,
+  HYDROID_VIEW_CONSTRAINT_GONE_TOP_MARGIN = 19,
+  HYDROID_VIEW_CONSTRAINT_GONE_RIGHT_MARGIN = 20,
+  HYDROID_VIEW_CONSTRAINT_GONE_BOTTOM_MARGIN = 21,
+  HYDROID_VIEW_CONSTRAINT_GONE_START_MARGIN = 22,
+  HYDROID_VIEW_CONSTRAINT_GONE_END_MARGIN = 23,
+  HYDROID_VIEW_CONSTRAINT_GONE_BASELINE_MARGIN = 24,
+  /* With the values of Android. Those that are on or off are 0 or 1. */
+  HYDROID_VIEW_CONSTRAINT_HORIZONTAL_CHAIN_STYLE = 40,
+  HYDROID_VIEW_CONSTRAINT_VERTICAL_CHAIN_STYLE = 41,
+  HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_WIDTH = 42,
+  HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_HEIGHT = 43,
+  HYDROID_VIEW_CONSTRAINT_MATCH_MIN_WIDTH = 44,
+  HYDROID_VIEW_CONSTRAINT_MATCH_MIN_HEIGHT = 45,
+  HYDROID_VIEW_CONSTRAINT_MATCH_MAX_WIDTH = 46,
+  HYDROID_VIEW_CONSTRAINT_MATCH_MAX_HEIGHT = 47,
+  HYDROID_VIEW_CONSTRAINT_CONSTRAINED_WIDTH = 48,
+  HYDROID_VIEW_CONSTRAINT_CONSTRAINED_HEIGHT = 49,
+  HYDROID_VIEW_CONSTRAINT_WRAP_BEHAVIOR_IN_PARENT = 50,
+  HYDROID_VIEW_CONSTRAINT_ORIENTATION = 51,
+  HYDROID_VIEW_CONSTRAINT_GUIDE_BEGIN = 52,
+  HYDROID_VIEW_CONSTRAINT_GUIDE_END = 53,
+  HYDROID_VIEW_CONSTRAINT_GUIDELINE_USE_RTL = 54,
+  /* Floats. */
+  HYDROID_VIEW_CONSTRAINT_CIRCLE_ANGLE = 80,
+  HYDROID_VIEW_CONSTRAINT_HORIZONTAL_BIAS = 81,
+  HYDROID_VIEW_CONSTRAINT_VERTICAL_BIAS = 82,
+  HYDROID_VIEW_CONSTRAINT_HORIZONTAL_WEIGHT = 83,
+  HYDROID_VIEW_CONSTRAINT_VERTICAL_WEIGHT = 84,
+  HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_WIDTH = 85,
+  HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_HEIGHT = 86,
+  HYDROID_VIEW_CONSTRAINT_GUIDE_PERCENT = 87
+} hydroid_view_constraint_attr;
+
+int32_t hydroid_view_params_get_constraint(const hydroid_view_layout_params* params,
+                                           hydroid_view_constraint_attr attr) HYDROID_VIEW_NOEXCEPT;
+void hydroid_view_params_set_constraint(hydroid_view_layout_params* params,
+                                        hydroid_view_constraint_attr attr,
+                                        int32_t value) HYDROID_VIEW_NOEXCEPT;
+float hydroid_view_params_get_constraint_float(const hydroid_view_layout_params* params,
+                                               hydroid_view_constraint_attr attr)
+    HYDROID_VIEW_NOEXCEPT;
+void hydroid_view_params_set_constraint_float(hydroid_view_layout_params* params,
+                                              hydroid_view_constraint_attr attr,
+                                              float value) HYDROID_VIEW_NOEXCEPT;
+/* As "16:9", or "" for none. What it gives back is there until the ratio is set again. */
+const char* hydroid_view_params_get_dimension_ratio(const hydroid_view_layout_params* params)
+    HYDROID_VIEW_NOEXCEPT;
+void hydroid_view_params_set_dimension_ratio(hydroid_view_layout_params* params,
+                                             const char* ratio) HYDROID_VIEW_NOEXCEPT;
+
 /* ---- Views ----
  *
  * The size and position of a view of the platform, which owns this and keeps the tree of these the
@@ -148,7 +222,15 @@ typedef enum hydroid_view_kind {
   HYDROID_VIEW_KIND_GRID_LAYOUT = 7,
   /* No groups. */
   HYDROID_VIEW_KIND_SPACE = 8,
-  HYDROID_VIEW_KIND_VIEW_STUB = 9
+  HYDROID_VIEW_KIND_VIEW_STUB = 9,
+  /* A group. The rest are for the children of one, and no groups. */
+  HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT = 10,
+  HYDROID_VIEW_KIND_GUIDELINE = 11,
+  HYDROID_VIEW_KIND_PLACEHOLDER = 12,
+  /* These are helpers. */
+  HYDROID_VIEW_KIND_BARRIER = 13,
+  HYDROID_VIEW_KIND_CONSTRAINT_GROUP = 14,
+  HYDROID_VIEW_KIND_FLOW = 15
 } hydroid_view_kind;
 
 /* What a view of the platform overrides, with the names of android.view.View. Each may be null, for
@@ -227,7 +309,22 @@ typedef enum hydroid_view_attr {
   HYDROID_VIEW_GRID_DEFAULT_GAP = 604,
   HYDROID_VIEW_GRID_ALIGNMENT_MODE = 605,
   HYDROID_VIEW_GRID_ROW_ORDER_PRESERVED = 606,
-  HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED = 607
+  HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED = 607,
+
+  /* CONSTRAINT_LAYOUT. */
+  HYDROID_VIEW_CONSTRAINT_MIN_WIDTH = 700,
+  HYDROID_VIEW_CONSTRAINT_MIN_HEIGHT = 701,
+  HYDROID_VIEW_CONSTRAINT_MAX_WIDTH = 702,
+  HYDROID_VIEW_CONSTRAINT_MAX_HEIGHT = 703,
+
+  /* PLACEHOLDER. The first is the id of a child, or -1. */
+  HYDROID_VIEW_PLACEHOLDER_CONTENT_ID = 800,
+  HYDROID_VIEW_PLACEHOLDER_EMPTY_VISIBILITY = 801,
+
+  /* BARRIER. */
+  HYDROID_VIEW_BARRIER_TYPE = 900,
+  HYDROID_VIEW_BARRIER_ALLOWS_GONE_WIDGET = 901,
+  HYDROID_VIEW_BARRIER_MARGIN = 902
 } hydroid_view_attr;
 
 /* `context` is what the callbacks get. */
@@ -262,6 +359,42 @@ void hydroid_view_table_set_column(hydroid_view* view, hydroid_view_table_column
                                    int32_t column, bool value) HYDROID_VIEW_NOEXCEPT;
 bool hydroid_view_table_get_column(hydroid_view* view, hydroid_view_table_column what,
                                    int32_t column) HYDROID_VIEW_NOEXCEPT;
+
+/* What a FLOW does, with the names and the values of androidx.constraintlayout.helper.widget.Flow.
+ */
+typedef enum hydroid_view_flow_attr {
+  HYDROID_VIEW_FLOW_ORIENTATION = 0,
+  HYDROID_VIEW_FLOW_WRAP_MODE = 1,
+  HYDROID_VIEW_FLOW_HORIZONTAL_ALIGN = 2,
+  HYDROID_VIEW_FLOW_VERTICAL_ALIGN = 3,
+  HYDROID_VIEW_FLOW_HORIZONTAL_GAP = 4,
+  HYDROID_VIEW_FLOW_VERTICAL_GAP = 5,
+  HYDROID_VIEW_FLOW_MAX_ELEMENTS_WRAP = 6,
+  HYDROID_VIEW_FLOW_HORIZONTAL_STYLE = 7,
+  HYDROID_VIEW_FLOW_VERTICAL_STYLE = 8,
+  /* -1 for the style of the other lines. */
+  HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_STYLE = 9,
+  HYDROID_VIEW_FLOW_FIRST_VERTICAL_STYLE = 10,
+  HYDROID_VIEW_FLOW_LAST_HORIZONTAL_STYLE = 11,
+  HYDROID_VIEW_FLOW_LAST_VERTICAL_STYLE = 12,
+  /* Floats. */
+  HYDROID_VIEW_FLOW_HORIZONTAL_BIAS = 20,
+  HYDROID_VIEW_FLOW_VERTICAL_BIAS = 21,
+  HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_BIAS = 22,
+  HYDROID_VIEW_FLOW_FIRST_VERTICAL_BIAS = 23,
+  HYDROID_VIEW_FLOW_LAST_HORIZONTAL_BIAS = 24,
+  HYDROID_VIEW_FLOW_LAST_VERTICAL_BIAS = 25
+} hydroid_view_flow_attr;
+
+void hydroid_view_flow_set_int(hydroid_view* view, hydroid_view_flow_attr attr,
+                               int32_t value) HYDROID_VIEW_NOEXCEPT;
+void hydroid_view_flow_set_float(hydroid_view* view, hydroid_view_flow_attr attr,
+                                 float value) HYDROID_VIEW_NOEXCEPT;
+
+/* The children of the CONSTRAINT_LAYOUT that a helper is about. `ids` may be null for none. */
+void hydroid_view_helper_set_referenced_ids(hydroid_view* view,
+                                            const int32_t* HYDROID_VIEW_NULLABLE ids,
+                                            int32_t count) HYDROID_VIEW_NOEXCEPT;
 
 /* What a view with no parent here inherits, and what View.LAYOUT_DIRECTION_LOCALE is. */
 void hydroid_view_set_inherited_layout_direction(hydroid_view* view,

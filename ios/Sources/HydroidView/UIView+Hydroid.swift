@@ -29,8 +29,8 @@ extension UIView {
       let stub = self as? HViewStub
       if let stub = stub, stub.passOn(newValue) { return }
       hydroidNode[HYDROID_VIEW_VISIBILITY] = newValue.rawValue
-      // The app may have set this one on its own.
-      isHidden = newValue != .visible
+      // The app may have set this one on its own, and an HGuideline is gone whatever is set.
+      isHidden = visibility != .visible
       if let stub = stub, newValue != .gone { stub.inflate() }
     }
   }

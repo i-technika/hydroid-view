@@ -191,6 +191,7 @@ open class HViewGroup: HView {
       case HYDROID_VIEW_PARAMS_TABLE: return HTableLayout.LayoutParams(owned: params)
       case HYDROID_VIEW_PARAMS_TABLE_ROW: return HTableRow.LayoutParams(owned: params)
       case HYDROID_VIEW_PARAMS_GRID: return HGridLayout.LayoutParams(owned: params)
+      case HYDROID_VIEW_PARAMS_CONSTRAINT: return HConstraintLayout.LayoutParams(owned: params)
       case HYDROID_VIEW_PARAMS_MARGIN: return MarginLayoutParams(owned: params)
       default: return LayoutParams(owned: params)
       }

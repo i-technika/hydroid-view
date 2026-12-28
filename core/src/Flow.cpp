@@ -11,6 +11,15 @@ namespace hydroid::view {
 using constraint::kHorizontal;
 using constraint::kVertical;
 
+namespace {
+
+std::optional<constraint::ChainStyle> widgetStyle(std::optional<Flow::ChainStyle> style) {
+  if (!style) return std::nullopt;
+  return static_cast<constraint::ChainStyle>(*style);
+}
+
+}  // namespace
+
 Flow::Flow() : ConstraintHelper(std::make_unique<constraint::Flow>()) {}
 
 constraint::Flow& Flow::flow() const { return static_cast<constraint::Flow&>(*widget_); }
@@ -28,12 +37,6 @@ void Flow::measureWidget(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   flow().measure(widthSpec, heightSpec);
   setMeasuredDimension(flow().getMeasuredWidth(), flow().getMeasuredHeight());
 }
-
-Flow::Orientation Flow::getOrientation() const {
-  return flow().orientation == kHorizontal ? Orientation::Horizontal : Orientation::Vertical;
-}
-
-Flow::WrapMode Flow::getWrapMode() const { return static_cast<WrapMode>(flow().wrapMode); }
 
 void Flow::setOrientation(Orientation orientation) {
   flow().orientation = orientation == Orientation::Vertical ? kVertical : kHorizontal;
@@ -55,23 +58,23 @@ void Flow::setVerticalStyle(ChainStyle style) {
   requestLayout();
 }
 
-void Flow::setFirstHorizontalStyle(ChainStyle style) {
-  flow().firstStyle[kHorizontal] = static_cast<constraint::ChainStyle>(style);
+void Flow::setFirstHorizontalStyle(std::optional<ChainStyle> style) {
+  flow().firstStyle[kHorizontal] = widgetStyle(style);
   requestLayout();
 }
 
-void Flow::setFirstVerticalStyle(ChainStyle style) {
-  flow().firstStyle[kVertical] = static_cast<constraint::ChainStyle>(style);
+void Flow::setFirstVerticalStyle(std::optional<ChainStyle> style) {
+  flow().firstStyle[kVertical] = widgetStyle(style);
   requestLayout();
 }
 
-void Flow::setLastHorizontalStyle(ChainStyle style) {
-  flow().lastStyle[kHorizontal] = static_cast<constraint::ChainStyle>(style);
+void Flow::setLastHorizontalStyle(std::optional<ChainStyle> style) {
+  flow().lastStyle[kHorizontal] = widgetStyle(style);
   requestLayout();
 }
 
-void Flow::setLastVerticalStyle(ChainStyle style) {
-  flow().lastStyle[kVertical] = static_cast<constraint::ChainStyle>(style);
+void Flow::setLastVerticalStyle(std::optional<ChainStyle> style) {
+  flow().lastStyle[kVertical] = widgetStyle(style);
   requestLayout();
 }
 

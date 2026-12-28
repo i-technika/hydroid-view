@@ -101,9 +101,14 @@ TEST(ConstraintLayout, LimitsAWrappedSizeWhereAskedTo) {
   TestView wide(200, 10);
   TestView limited(200, 10);
   TestView narrow(30, 10);
+  Guideline edge;
+  add(layout, edge, 4, params(kWrap, kWrap, [](Params& p) {
+        p.orientation = ConstraintLayout::LayoutParams::kVertical;
+        p.guideBegin = 60;
+      }));
   const auto between = [](Params& p) {
     p.leftToLeft = kParent;
-    p.rightToRight = kParent;
+    p.rightToLeft = 4;
     p.topToTop = kParent;
   };
   add(layout, wide, 1, params(kWrap, kWrap, between));
@@ -116,9 +121,10 @@ TEST(ConstraintLayout, LimitsAWrappedSizeWhereAskedTo) {
         p.matchConstraintDefaultWidth = ConstraintLayout::MatchConstraint::Wrap;
       }));
   measureAndLayout(layout, 100, 100);
-  EXPECT_EQ(wide.getWidth(), 200);
-  EXPECT_EQ(frameOf(limited), (Frame{0, 0, 100, 10}));
-  EXPECT_EQ(frameOf(narrow), (Frame{35, 0, 65, 10}));
+  // Only the layout limits it, not what it is connected to.
+  EXPECT_EQ(frameOf(wide), (Frame{-20, 0, 80, 10}));
+  EXPECT_EQ(frameOf(limited), (Frame{0, 0, 60, 10}));
+  EXPECT_EQ(frameOf(narrow), (Frame{15, 0, 45, 10}));
 }
 
 TEST(ConstraintLayout, AlignsBaselines) {

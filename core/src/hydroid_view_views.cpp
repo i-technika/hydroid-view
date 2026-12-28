@@ -1,13 +1,21 @@
 // The views and layout params of the C API.
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
+#include "hydroid/view/Barrier.h"
+#include "hydroid/view/ConstraintHelper.h"
+#include "hydroid/view/ConstraintLayout.h"
+#include "hydroid/view/Flow.h"
 #include "hydroid/view/FrameLayout.h"
 #include "hydroid/view/GridLayout.h"
+#include "hydroid/view/Guideline.h"
 #include "hydroid/view/LinearLayout.h"
+#include "hydroid/view/Placeholder.h"
 #include "hydroid/view/RelativeLayout.h"
 #include "hydroid/view/Space.h"
 #include "hydroid/view/TableLayout.h"
@@ -149,6 +157,12 @@ std::unique_ptr<hydroid_view> makeView(hydroid_view_kind kind) {
     case HYDROID_VIEW_KIND_GRID_LAYOUT: return std::make_unique<Hosted<GridLayout>>();
     case HYDROID_VIEW_KIND_SPACE: return std::make_unique<Hosted<Space>>();
     case HYDROID_VIEW_KIND_VIEW_STUB: return std::make_unique<Hosted<ViewStub>>();
+    case HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT: return std::make_unique<Hosted<ConstraintLayout>>();
+    case HYDROID_VIEW_KIND_GUIDELINE: return std::make_unique<Hosted<Guideline>>();
+    case HYDROID_VIEW_KIND_PLACEHOLDER: return std::make_unique<Hosted<Placeholder>>();
+    case HYDROID_VIEW_KIND_BARRIER: return std::make_unique<Hosted<Barrier>>();
+    case HYDROID_VIEW_KIND_CONSTRAINT_GROUP: return std::make_unique<Hosted<Group>>();
+    case HYDROID_VIEW_KIND_FLOW: return std::make_unique<Hosted<Flow>>();
   }
   failNoKind();
 }
@@ -176,6 +190,81 @@ RelativeLayout::Rule ruleOf(int32_t rule) {
   if (rule >= 0 && rule < RelativeLayout::kRuleCount)
     return static_cast<RelativeLayout::Rule>(rule);
   throw std::invalid_argument("There is no such rule");
+}
+
+// Calls `function` with the field of the params that is not a float.
+template <class Function>
+void withConstraint(ConstraintLayout::LayoutParams& params, hydroid_view_constraint_attr attr,
+                    Function function) {
+  switch (attr) {
+    case HYDROID_VIEW_CONSTRAINT_LEFT_TO_LEFT: return function(params.leftToLeft);
+    case HYDROID_VIEW_CONSTRAINT_LEFT_TO_RIGHT: return function(params.leftToRight);
+    case HYDROID_VIEW_CONSTRAINT_RIGHT_TO_LEFT: return function(params.rightToLeft);
+    case HYDROID_VIEW_CONSTRAINT_RIGHT_TO_RIGHT: return function(params.rightToRight);
+    case HYDROID_VIEW_CONSTRAINT_START_TO_START: return function(params.startToStart);
+    case HYDROID_VIEW_CONSTRAINT_START_TO_END: return function(params.startToEnd);
+    case HYDROID_VIEW_CONSTRAINT_END_TO_START: return function(params.endToStart);
+    case HYDROID_VIEW_CONSTRAINT_END_TO_END: return function(params.endToEnd);
+    case HYDROID_VIEW_CONSTRAINT_TOP_TO_TOP: return function(params.topToTop);
+    case HYDROID_VIEW_CONSTRAINT_TOP_TO_BOTTOM: return function(params.topToBottom);
+    case HYDROID_VIEW_CONSTRAINT_BOTTOM_TO_TOP: return function(params.bottomToTop);
+    case HYDROID_VIEW_CONSTRAINT_BOTTOM_TO_BOTTOM: return function(params.bottomToBottom);
+    case HYDROID_VIEW_CONSTRAINT_BASELINE_TO_BASELINE: return function(params.baselineToBaseline);
+    case HYDROID_VIEW_CONSTRAINT_BASELINE_TO_TOP: return function(params.baselineToTop);
+    case HYDROID_VIEW_CONSTRAINT_BASELINE_TO_BOTTOM: return function(params.baselineToBottom);
+    case HYDROID_VIEW_CONSTRAINT_CIRCLE: return function(params.circleConstraint);
+    case HYDROID_VIEW_CONSTRAINT_CIRCLE_RADIUS: return function(params.circleRadius);
+    case HYDROID_VIEW_CONSTRAINT_BASELINE_MARGIN: return function(params.baselineMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_LEFT_MARGIN: return function(params.goneLeftMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_TOP_MARGIN: return function(params.goneTopMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_RIGHT_MARGIN: return function(params.goneRightMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_BOTTOM_MARGIN: return function(params.goneBottomMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_START_MARGIN: return function(params.goneStartMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_END_MARGIN: return function(params.goneEndMargin);
+    case HYDROID_VIEW_CONSTRAINT_GONE_BASELINE_MARGIN: return function(params.goneBaselineMargin);
+    case HYDROID_VIEW_CONSTRAINT_HORIZONTAL_CHAIN_STYLE:
+      return function(params.horizontalChainStyle);
+    case HYDROID_VIEW_CONSTRAINT_VERTICAL_CHAIN_STYLE: return function(params.verticalChainStyle);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_WIDTH:
+      return function(params.matchConstraintDefaultWidth);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_HEIGHT:
+      return function(params.matchConstraintDefaultHeight);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_MIN_WIDTH: return function(params.matchConstraintMinWidth);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_MIN_HEIGHT: return function(params.matchConstraintMinHeight);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_MAX_WIDTH: return function(params.matchConstraintMaxWidth);
+    case HYDROID_VIEW_CONSTRAINT_MATCH_MAX_HEIGHT: return function(params.matchConstraintMaxHeight);
+    case HYDROID_VIEW_CONSTRAINT_CONSTRAINED_WIDTH: return function(params.constrainedWidth);
+    case HYDROID_VIEW_CONSTRAINT_CONSTRAINED_HEIGHT: return function(params.constrainedHeight);
+    case HYDROID_VIEW_CONSTRAINT_WRAP_BEHAVIOR_IN_PARENT:
+      return function(params.wrapBehaviorInParent);
+    case HYDROID_VIEW_CONSTRAINT_ORIENTATION: return function(params.orientation);
+    case HYDROID_VIEW_CONSTRAINT_GUIDE_BEGIN: return function(params.guideBegin);
+    case HYDROID_VIEW_CONSTRAINT_GUIDE_END: return function(params.guideEnd);
+    case HYDROID_VIEW_CONSTRAINT_GUIDELINE_USE_RTL: return function(params.guidelineUseRtl);
+    case HYDROID_VIEW_CONSTRAINT_CIRCLE_ANGLE:
+    case HYDROID_VIEW_CONSTRAINT_HORIZONTAL_BIAS:
+    case HYDROID_VIEW_CONSTRAINT_VERTICAL_BIAS:
+    case HYDROID_VIEW_CONSTRAINT_HORIZONTAL_WEIGHT:
+    case HYDROID_VIEW_CONSTRAINT_VERTICAL_WEIGHT:
+    case HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_WIDTH:
+    case HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_HEIGHT:
+    case HYDROID_VIEW_CONSTRAINT_GUIDE_PERCENT: break;
+  }
+  failNoAttribute();
+}
+
+float& constraintFloat(ConstraintLayout::LayoutParams& params, hydroid_view_constraint_attr attr) {
+  if (attr == HYDROID_VIEW_CONSTRAINT_CIRCLE_ANGLE) return params.circleAngle;
+  if (attr == HYDROID_VIEW_CONSTRAINT_HORIZONTAL_BIAS) return params.horizontalBias;
+  if (attr == HYDROID_VIEW_CONSTRAINT_VERTICAL_BIAS) return params.verticalBias;
+  if (attr == HYDROID_VIEW_CONSTRAINT_HORIZONTAL_WEIGHT) return params.horizontalWeight;
+  if (attr == HYDROID_VIEW_CONSTRAINT_VERTICAL_WEIGHT) return params.verticalWeight;
+  if (attr == HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_WIDTH)
+    return params.matchConstraintPercentWidth;
+  if (attr == HYDROID_VIEW_CONSTRAINT_MATCH_PERCENT_HEIGHT)
+    return params.matchConstraintPercentHeight;
+  if (attr == HYDROID_VIEW_CONSTRAINT_GUIDE_PERCENT) return params.guidePercent;
+  failNoAttribute();
 }
 
 ViewGroup& groupOf(hydroid_view* view) {
@@ -214,6 +303,8 @@ hydroid_view_layout_params* hydroid_view_params_convert(
       return handleOf(std::make_shared<TableRow::LayoutParams>(from));
     case HYDROID_VIEW_PARAMS_GRID:
       return handleOf(std::make_shared<GridLayout::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_CONSTRAINT:
+      return handleOf(std::make_shared<ConstraintLayout::LayoutParams>(from));
   }
   failNoKind();
 }
@@ -229,6 +320,8 @@ hydroid_view_params_kind hydroid_view_params_get_kind(
   if (dynamic_cast<const RelativeLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_RELATIVE;
   if (dynamic_cast<const GridLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_GRID;
   if (dynamic_cast<const FrameLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_FRAME;
+  if (dynamic_cast<const ConstraintLayout::LayoutParams*>(value))
+    return HYDROID_VIEW_PARAMS_CONSTRAINT;
   return value->asMargin() ? HYDROID_VIEW_PARAMS_MARGIN : HYDROID_VIEW_PARAMS_PLAIN;
 }
 
@@ -331,6 +424,47 @@ hydroid_view_grid_spec hydroid_view_params_get_grid_spec(const hydroid_view_layo
           spec.getSpan().size(), static_cast<int32_t>(spec.getAlignment()), spec.getWeight()};
 }
 
+int32_t hydroid_view_params_get_constraint(const hydroid_view_layout_params* params,
+                                           hydroid_view_constraint_attr attr) noexcept {
+  int32_t result = 0;
+  withConstraint(as<ConstraintLayout::LayoutParams>(*params->value), attr,
+                 [&](const auto& field) { result = static_cast<int32_t>(field); });
+  return result;
+}
+
+void hydroid_view_params_set_constraint(hydroid_view_layout_params* params,
+                                        hydroid_view_constraint_attr attr, int32_t value) noexcept {
+  withConstraint(as<ConstraintLayout::LayoutParams>(*params->value), attr, [&](auto& field) {
+    using Field = std::remove_reference_t<decltype(field)>;
+    if constexpr (std::is_same_v<Field, bool>) {
+      field = value != 0;
+    } else {
+      field = static_cast<Field>(value);
+    }
+  });
+}
+
+float hydroid_view_params_get_constraint_float(const hydroid_view_layout_params* params,
+                                               hydroid_view_constraint_attr attr) noexcept {
+  return constraintFloat(as<ConstraintLayout::LayoutParams>(*params->value), attr);
+}
+
+void hydroid_view_params_set_constraint_float(hydroid_view_layout_params* params,
+                                              hydroid_view_constraint_attr attr,
+                                              float value) noexcept {
+  constraintFloat(as<ConstraintLayout::LayoutParams>(*params->value), attr) = value;
+}
+
+const char* hydroid_view_params_get_dimension_ratio(
+    const hydroid_view_layout_params* params) noexcept {
+  return as<ConstraintLayout::LayoutParams>(*params->value).dimensionRatio.c_str();
+}
+
+void hydroid_view_params_set_dimension_ratio(hydroid_view_layout_params* params,
+                                             const char* ratio) noexcept {
+  as<ConstraintLayout::LayoutParams>(*params->value).dimensionRatio = ratio;
+}
+
 hydroid_view* hydroid_view_create(hydroid_view_kind kind, const hydroid_view_callbacks* callbacks,
                                   void* context) noexcept {
   std::unique_ptr<hydroid_view> result = makeView(kind);
@@ -392,6 +526,16 @@ int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexc
     case HYDROID_VIEW_GRID_ROW_ORDER_PRESERVED: return as<GridLayout>(view).isRowOrderPreserved();
     case HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED:
       return as<GridLayout>(view).isColumnOrderPreserved();
+    case HYDROID_VIEW_CONSTRAINT_MIN_WIDTH: return as<ConstraintLayout>(view).getMinWidth();
+    case HYDROID_VIEW_CONSTRAINT_MIN_HEIGHT: return as<ConstraintLayout>(view).getMinHeight();
+    case HYDROID_VIEW_CONSTRAINT_MAX_WIDTH: return as<ConstraintLayout>(view).getMaxWidth();
+    case HYDROID_VIEW_CONSTRAINT_MAX_HEIGHT: return as<ConstraintLayout>(view).getMaxHeight();
+    case HYDROID_VIEW_PLACEHOLDER_CONTENT_ID: return as<Placeholder>(view).getContentId();
+    case HYDROID_VIEW_PLACEHOLDER_EMPTY_VISIBILITY:
+      return static_cast<int32_t>(as<Placeholder>(view).getEmptyVisibility());
+    case HYDROID_VIEW_BARRIER_TYPE: return static_cast<int32_t>(as<Barrier>(view).getType());
+    case HYDROID_VIEW_BARRIER_ALLOWS_GONE_WIDGET: return as<Barrier>(view).getAllowsGoneWidget();
+    case HYDROID_VIEW_BARRIER_MARGIN: return as<Barrier>(view).getMargin();
     case HYDROID_VIEW_LINEAR_WEIGHT_SUM: break;
   }
   failNoAttribute();
@@ -452,6 +596,21 @@ void hydroid_view_set_int(hydroid_view* handle, hydroid_view_attr attr, int32_t 
     case HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED:
       as<GridLayout>(view).setColumnOrderPreserved(value != 0);
       return;
+    case HYDROID_VIEW_CONSTRAINT_MIN_WIDTH: as<ConstraintLayout>(view).setMinWidth(value); return;
+    case HYDROID_VIEW_CONSTRAINT_MIN_HEIGHT: as<ConstraintLayout>(view).setMinHeight(value); return;
+    case HYDROID_VIEW_CONSTRAINT_MAX_WIDTH: as<ConstraintLayout>(view).setMaxWidth(value); return;
+    case HYDROID_VIEW_CONSTRAINT_MAX_HEIGHT: as<ConstraintLayout>(view).setMaxHeight(value); return;
+    case HYDROID_VIEW_PLACEHOLDER_CONTENT_ID: as<Placeholder>(view).setContentId(value); return;
+    case HYDROID_VIEW_PLACEHOLDER_EMPTY_VISIBILITY:
+      as<Placeholder>(view).setEmptyVisibility(static_cast<Visibility>(value));
+      return;
+    case HYDROID_VIEW_BARRIER_TYPE:
+      as<Barrier>(view).setType(static_cast<Barrier::Type>(value));
+      return;
+    case HYDROID_VIEW_BARRIER_ALLOWS_GONE_WIDGET:
+      as<Barrier>(view).setAllowsGoneWidget(value != 0);
+      return;
+    case HYDROID_VIEW_BARRIER_MARGIN: as<Barrier>(view).setMargin(value); return;
     case HYDROID_VIEW_LAYOUT_DIRECTION:
     case HYDROID_VIEW_PADDING_LEFT:
     case HYDROID_VIEW_PADDING_TOP:
@@ -515,6 +674,58 @@ bool hydroid_view_table_get_column(hydroid_view* view, hydroid_view_table_column
     case HYDROID_VIEW_TABLE_STRETCHABLE: return table.isColumnStretchable(column);
   }
   failNoAttribute();
+}
+
+void hydroid_view_flow_set_int(hydroid_view* view, hydroid_view_flow_attr attr,
+                               int32_t value) noexcept {
+  auto& flow = as<Flow>(view->view());
+  std::optional<Flow::ChainStyle> style;
+  if (value != -1) style = static_cast<Flow::ChainStyle>(value);
+  switch (attr) {
+    case HYDROID_VIEW_FLOW_ORIENTATION:
+      return flow.setOrientation(static_cast<Flow::Orientation>(value));
+    case HYDROID_VIEW_FLOW_WRAP_MODE: return flow.setWrapMode(static_cast<Flow::WrapMode>(value));
+    case HYDROID_VIEW_FLOW_HORIZONTAL_ALIGN:
+      return flow.setHorizontalAlign(static_cast<Flow::HorizontalAlign>(value));
+    case HYDROID_VIEW_FLOW_VERTICAL_ALIGN:
+      return flow.setVerticalAlign(static_cast<Flow::VerticalAlign>(value));
+    case HYDROID_VIEW_FLOW_HORIZONTAL_GAP: return flow.setHorizontalGap(value);
+    case HYDROID_VIEW_FLOW_VERTICAL_GAP: return flow.setVerticalGap(value);
+    case HYDROID_VIEW_FLOW_MAX_ELEMENTS_WRAP: return flow.setMaxElementsWrap(value);
+    case HYDROID_VIEW_FLOW_HORIZONTAL_STYLE:
+      return flow.setHorizontalStyle(static_cast<Flow::ChainStyle>(value));
+    case HYDROID_VIEW_FLOW_VERTICAL_STYLE:
+      return flow.setVerticalStyle(static_cast<Flow::ChainStyle>(value));
+    case HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_STYLE: return flow.setFirstHorizontalStyle(style);
+    case HYDROID_VIEW_FLOW_FIRST_VERTICAL_STYLE: return flow.setFirstVerticalStyle(style);
+    case HYDROID_VIEW_FLOW_LAST_HORIZONTAL_STYLE: return flow.setLastHorizontalStyle(style);
+    case HYDROID_VIEW_FLOW_LAST_VERTICAL_STYLE: return flow.setLastVerticalStyle(style);
+    case HYDROID_VIEW_FLOW_HORIZONTAL_BIAS:
+    case HYDROID_VIEW_FLOW_VERTICAL_BIAS:
+    case HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_BIAS:
+    case HYDROID_VIEW_FLOW_FIRST_VERTICAL_BIAS:
+    case HYDROID_VIEW_FLOW_LAST_HORIZONTAL_BIAS:
+    case HYDROID_VIEW_FLOW_LAST_VERTICAL_BIAS: break;
+  }
+  failNoAttribute();
+}
+
+void hydroid_view_flow_set_float(hydroid_view* view, hydroid_view_flow_attr attr,
+                                 float value) noexcept {
+  auto& flow = as<Flow>(view->view());
+  if (attr == HYDROID_VIEW_FLOW_HORIZONTAL_BIAS) return flow.setHorizontalBias(value);
+  if (attr == HYDROID_VIEW_FLOW_VERTICAL_BIAS) return flow.setVerticalBias(value);
+  if (attr == HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_BIAS) return flow.setFirstHorizontalBias(value);
+  if (attr == HYDROID_VIEW_FLOW_FIRST_VERTICAL_BIAS) return flow.setFirstVerticalBias(value);
+  if (attr == HYDROID_VIEW_FLOW_LAST_HORIZONTAL_BIAS) return flow.setLastHorizontalBias(value);
+  if (attr == HYDROID_VIEW_FLOW_LAST_VERTICAL_BIAS) return flow.setLastVerticalBias(value);
+  failNoAttribute();
+}
+
+void hydroid_view_helper_set_referenced_ids(hydroid_view* view, const int32_t* ids,
+                                            int32_t count) noexcept {
+  auto& helper = as<ConstraintHelper>(view->view());
+  helper.setReferencedIds(ids ? std::vector<int32_t>(ids, ids + count) : std::vector<int32_t>());
 }
 
 void hydroid_view_set_inherited_layout_direction(hydroid_view* view, bool rtl) noexcept {

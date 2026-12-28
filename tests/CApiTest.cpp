@@ -287,3 +287,140 @@ TEST(CApi, LaysOutAGrid) {
   EXPECT_EQ(spec.start, INT32_MIN);
   hydroid_view_params_destroy(params);
 }
+
+namespace {
+
+hydroid_view_layout_params* constraintParams(int32_t width, int32_t height) {
+  return hydroid_view_params_create(HYDROID_VIEW_PARAMS_CONSTRAINT, width, height);
+}
+
+void addWithId(Host& group, Host& child, int32_t id, hydroid_view_layout_params* params) {
+  hydroid_view_set_int(child.view, HYDROID_VIEW_ID, id);
+  hydroid_view_set_layout_params(child.view, params);
+  hydroid_view_group_add(group.view, child.view, -1);
+  hydroid_view_params_destroy(params);
+}
+
+}  // namespace
+
+TEST(CApi, GivesBackTheConstraintsSet) {
+  hydroid_view_layout_params* params = constraintParams(1, 2);
+  EXPECT_EQ(hydroid_view_params_get_kind(params), HYDROID_VIEW_PARAMS_CONSTRAINT);
+  const auto has = [&](int first, int last, int32_t value) {
+    for (int attr = first; attr <= last; ++attr) {
+      const auto constraint = static_cast<hydroid_view_constraint_attr>(attr);
+      if (value != INT32_MAX) {
+        EXPECT_EQ(hydroid_view_params_get_constraint(params, constraint), value) << attr;
+      }
+      hydroid_view_params_set_constraint(params, constraint, 1);
+      EXPECT_EQ(hydroid_view_params_get_constraint(params, constraint), 1) << attr;
+    }
+  };
+  has(HYDROID_VIEW_CONSTRAINT_LEFT_TO_LEFT, HYDROID_VIEW_CONSTRAINT_CIRCLE, -1);
+  has(HYDROID_VIEW_CONSTRAINT_CIRCLE_RADIUS, HYDROID_VIEW_CONSTRAINT_BASELINE_MARGIN, 0);
+  has(HYDROID_VIEW_CONSTRAINT_GONE_LEFT_MARGIN, HYDROID_VIEW_CONSTRAINT_GONE_BASELINE_MARGIN,
+      INT32_MIN);
+  has(HYDROID_VIEW_CONSTRAINT_HORIZONTAL_CHAIN_STYLE, HYDROID_VIEW_CONSTRAINT_GUIDELINE_USE_RTL,
+      INT32_MAX);
+  for (int attr = HYDROID_VIEW_CONSTRAINT_CIRCLE_ANGLE;
+       attr <= HYDROID_VIEW_CONSTRAINT_GUIDE_PERCENT; ++attr) {
+    const auto constraint = static_cast<hydroid_view_constraint_attr>(attr);
+    const float value = static_cast<float>(attr) + 0.25f;
+    hydroid_view_params_set_constraint_float(params, constraint, value);
+    EXPECT_EQ(hydroid_view_params_get_constraint_float(params, constraint), value) << attr;
+  }
+  EXPECT_STREQ(hydroid_view_params_get_dimension_ratio(params), "");
+  hydroid_view_params_set_dimension_ratio(params, "16:9");
+  EXPECT_STREQ(hydroid_view_params_get_dimension_ratio(params), "16:9");
+  hydroid_view_params_destroy(params);
+
+  Host layout(HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT);
+  Host placeholder(HYDROID_VIEW_KIND_PLACEHOLDER);
+  Host barrier(HYDROID_VIEW_KIND_BARRIER);
+  for (const auto& [view, attr] :
+       {std::pair(layout.view, HYDROID_VIEW_CONSTRAINT_MIN_WIDTH),
+        std::pair(layout.view, HYDROID_VIEW_CONSTRAINT_MIN_HEIGHT),
+        std::pair(layout.view, HYDROID_VIEW_CONSTRAINT_MAX_WIDTH),
+        std::pair(layout.view, HYDROID_VIEW_CONSTRAINT_MAX_HEIGHT),
+        std::pair(placeholder.view, HYDROID_VIEW_PLACEHOLDER_CONTENT_ID),
+        std::pair(placeholder.view, HYDROID_VIEW_PLACEHOLDER_EMPTY_VISIBILITY),
+        std::pair(barrier.view, HYDROID_VIEW_BARRIER_TYPE),
+        std::pair(barrier.view, HYDROID_VIEW_BARRIER_ALLOWS_GONE_WIDGET),
+        std::pair(barrier.view, HYDROID_VIEW_BARRIER_MARGIN)}) {
+    const int32_t value = hydroid_view_get_int(view, attr) == 0 ? 1 : 0;
+    hydroid_view_set_int(view, attr, value);
+    EXPECT_EQ(hydroid_view_get_int(view, attr), value) << attr;
+  }
+}
+
+TEST(CApi, LaysOutByConstraints) {
+  Host layout(HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT);
+  Host guideline(HYDROID_VIEW_KIND_GUIDELINE);
+  Host barrier(HYDROID_VIEW_KIND_BARRIER);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  Host b(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = b.wantedWidth = 10;
+  a.wantedHeight = b.wantedHeight = 20;
+
+  hydroid_view_layout_params* params = constraintParams(-2, -2);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_ORIENTATION, 1);
+  hydroid_view_params_set_constraint_float(params, HYDROID_VIEW_CONSTRAINT_GUIDE_PERCENT, 0.5f);
+  addWithId(layout, guideline, 1, params);
+  params = constraintParams(-2, -2);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_LEFT_TO_LEFT, 1);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_TOP_TO_TOP, 0);
+  addWithId(layout, a, 2, params);
+  addWithId(layout, barrier, 3, constraintParams(-2, -2));
+  hydroid_view_set_int(barrier.view, HYDROID_VIEW_BARRIER_TYPE, 1);
+  const int32_t ids[] = {2};
+  hydroid_view_helper_set_referenced_ids(barrier.view, ids, 1);
+  params = constraintParams(-2, -2);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_LEFT_TO_RIGHT, 3);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_TOP_TO_BOTTOM, 2);
+  addWithId(layout, b, 4, params);
+
+  hydroid_view_measure(layout.view, exactly(100), exactly(100));
+  hydroid_view_layout(layout.view, 0, 0, 100, 100);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_LEFT), 50);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_LEFT), 60);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_TOP), 20);
+
+  hydroid_view_helper_set_referenced_ids(barrier.view, nullptr, 0);
+  EXPECT_EQ(hydroid_view_get_int(layout.view, HYDROID_VIEW_LAYOUT_REQUESTED), 1);
+}
+
+TEST(CApi, PutsViewsInAFlow) {
+  Host layout(HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT);
+  Host flow(HYDROID_VIEW_KIND_FLOW);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  Host b(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = b.wantedWidth = 10;
+  a.wantedHeight = b.wantedHeight = 20;
+  addWithId(layout, a, 1, constraintParams(-2, -2));
+  addWithId(layout, b, 2, constraintParams(-2, -2));
+  hydroid_view_layout_params* params = constraintParams(-2, -2);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_LEFT_TO_LEFT, 0);
+  hydroid_view_params_set_constraint(params, HYDROID_VIEW_CONSTRAINT_TOP_TO_TOP, 0);
+  addWithId(layout, flow, 3, params);
+  const int32_t ids[] = {1, 2};
+  hydroid_view_helper_set_referenced_ids(flow.view, ids, 2);
+  for (int attr = HYDROID_VIEW_FLOW_ORIENTATION; attr <= HYDROID_VIEW_FLOW_LAST_VERTICAL_STYLE;
+       ++attr) {
+    hydroid_view_flow_set_int(flow.view, static_cast<hydroid_view_flow_attr>(attr), 0);
+  }
+  for (int attr = HYDROID_VIEW_FLOW_LAST_HORIZONTAL_STYLE;
+       attr <= HYDROID_VIEW_FLOW_LAST_VERTICAL_STYLE; ++attr) {
+    hydroid_view_flow_set_int(flow.view, static_cast<hydroid_view_flow_attr>(attr), -1);
+  }
+  for (int attr = HYDROID_VIEW_FLOW_HORIZONTAL_BIAS; attr <= HYDROID_VIEW_FLOW_LAST_VERTICAL_BIAS;
+       ++attr) {
+    hydroid_view_flow_set_float(flow.view, static_cast<hydroid_view_flow_attr>(attr), 0.5f);
+  }
+  hydroid_view_flow_set_int(flow.view, HYDROID_VIEW_FLOW_HORIZONTAL_GAP, 5);
+
+  hydroid_view_measure(layout.view, exactly(100), exactly(100));
+  hydroid_view_layout(layout.view, 0, 0, 100, 100);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_LEFT), 0);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_LEFT), 15);
+  EXPECT_EQ(hydroid_view_get_int(flow.view, HYDROID_VIEW_RIGHT), 25);
+}

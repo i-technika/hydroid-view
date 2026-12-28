@@ -238,4 +238,176 @@ final class HLayoutsTests: XCTestCase {
     plain.inflate()
     XCTAssertEqual(host.subviews.firstIndex(of: other), 0)
   }
+
+  // MARK: - HConstraintLayout
+
+  private typealias Constraint = HConstraintLayout.LayoutParams
+
+  private func constraint(
+    _ width: Int32 = wrap, _ height: Int32 = wrap, _ setUp: (Constraint) -> Void = { _ in }
+  ) -> Constraint {
+    let params = Constraint(width: width, height: height)
+    setUp(params)
+    return params
+  }
+
+  private func constraintLayout(_ width: CGFloat, _ height: CGFloat) -> HConstraintLayout {
+    let layout = HConstraintLayout()
+    layout.layoutDirection = .ltr
+    setSize(layout, width, height)
+    return layout
+  }
+
+  func testLaysOutByConstraints() {
+    let layout = constraintLayout(300, 200)
+    let icon = box(40, 40)
+    let title = box(10, 20)
+    icon.viewId = HView.generateViewId()
+    layout.addView(
+      icon,
+      constraint {
+        $0.startToStart = Constraint.parentId
+        $0.topToTop = Constraint.parentId
+        $0.bottomToBottom = Constraint.parentId
+      })
+    layout.addView(
+      title,
+      constraint(Constraint.matchConstraint) {
+        $0.startToEnd = icon.viewId
+        $0.endToEnd = Constraint.parentId
+        $0.topToTop = icon.viewId
+        $0.marginStart = 10
+      })
+    layout.layoutIfNeeded()
+    assertFrame(icon, 0, 80, 40, 40)
+    assertFrame(title, 50, 80, 250, 20)
+
+    let params = title.layoutParams as? Constraint
+    XCTAssertEqual(params?.startToEnd, icon.viewId)
+    params?.dimensionRatio = "5:1"
+    params?.height = Constraint.matchConstraint
+    title.layoutParams = params
+    layout.layoutIfNeeded()
+    assertFrame(title, 50, 80, 250, 50)
+  }
+
+  func testKeepsTheConstraints() {
+    let params = constraint()
+    XCTAssertEqual(params.leftToLeft, HView.noId)
+    XCTAssertNil(params.goneStartMargin)
+    XCTAssertNil(params.horizontalWeight)
+    XCTAssertNil(params.guideBegin)
+    XCTAssertNil(params.guidePercent)
+    XCTAssertNil(params.orientation)
+    XCTAssertNil(params.dimensionRatio)
+    XCTAssertEqual(params.horizontalBias, 0.5)
+    params.goneStartMargin = 0
+    params.horizontalWeight = 2
+    params.verticalChainStyle = .packed
+    params.matchConstraintDefaultWidth = .percent
+    params.constrainedHeight = true
+    params.wrapBehaviorInParent = .skipped
+    params.dimensionRatio = "1:2"
+    let copy = Constraint(params)
+    XCTAssertEqual(copy.goneStartMargin, 0)
+    XCTAssertEqual(copy.horizontalWeight, 2)
+    XCTAssertEqual(copy.verticalChainStyle, .packed)
+    XCTAssertEqual(copy.matchConstraintDefaultWidth, .percent)
+    XCTAssertTrue(copy.constrainedHeight)
+    XCTAssertEqual(copy.wrapBehaviorInParent, .skipped)
+    XCTAssertEqual(copy.dimensionRatio, "1:2")
+    copy.goneStartMargin = nil
+    XCTAssertNil(copy.goneStartMargin)
+  }
+
+  func testConnectsToGuidelinesAndBarriers() {
+    let layout = constraintLayout(200, 100)
+    let guideline = HGuideline(.vertical)
+    guideline.viewId = HView.generateViewId()
+    guideline.guidePercent = 0.25
+    layout.addView(guideline)
+    let first = box(30, 10)
+    layout.addView(first, constraint { $0.leftToLeft = guideline.viewId })
+    let barrier = HBarrier()
+    barrier.viewId = HView.generateViewId()
+    barrier.side = .end
+    barrier.margin = 5
+    barrier.addView(first)
+    layout.addView(barrier)
+    let second = box(10, 10)
+    layout.addView(second, constraint { $0.leftToRight = barrier.viewId })
+    layout.layoutIfNeeded()
+    assertFrame(first, 50, 0, 30, 10)
+    assertFrame(second, 85, 0, 10, 10)
+
+    guideline.guidePercent = nil
+    guideline.guideBegin = 10
+    guideline.visibility = .visible
+    XCTAssertEqual(guideline.visibility, .gone)
+    XCTAssertTrue(guideline.isHidden)
+    XCTAssertTrue(barrier.isHidden)
+    layout.layoutIfNeeded()
+    assertFrame(first, 10, 0, 30, 10)
+    assertFrame(second, 45, 0, 10, 10)
+  }
+
+  func testHidesAGroup() {
+    let layout = constraintLayout(100, 100)
+    let view = box(10, 10)
+    let group = HGroup()
+    group.addView(view)
+    layout.addView(view)
+    layout.addView(group)
+    group.visibility = .gone
+    layout.layoutIfNeeded()
+    XCTAssertTrue(view.isHidden)
+    group.visibility = .visible
+    layout.layoutIfNeeded()
+    XCTAssertFalse(view.isHidden)
+  }
+
+  func testMovesAViewToAPlaceholder() {
+    let layout = constraintLayout(100, 100)
+    let view = box(20, 10)
+    view.viewId = HView.generateViewId()
+    layout.addView(view, constraint { $0.leftToLeft = Constraint.parentId })
+    let placeholder = HPlaceholder()
+    XCTAssertTrue(placeholder.isHidden)
+    layout.addView(
+      placeholder,
+      constraint {
+        $0.rightToRight = Constraint.parentId
+        $0.bottomToBottom = Constraint.parentId
+      })
+    placeholder.contentId = view.viewId
+    layout.layoutIfNeeded()
+    assertFrame(view, 80, 90, 20, 10)
+    XCTAssertFalse(view.isHidden)
+  }
+
+  func testPutsViewsInAFlow() {
+    let layout = constraintLayout(100, 100)
+    let views = (0..<3).map { _ in box(40, 10) }
+    let flow = HFlow()
+    flow.wrapMode = .chain
+    flow.horizontalStyle = .packed
+    flow.horizontalBias = 0
+    flow.horizontalGap = 4
+    flow.verticalGap = 6
+    for view in views {
+      layout.addView(view)
+      flow.addView(view)
+    }
+    layout.addView(
+      flow,
+      constraint(Constraint.matchConstraint) {
+        $0.leftToLeft = Constraint.parentId
+        $0.rightToRight = Constraint.parentId
+        $0.topToTop = Constraint.parentId
+      })
+    layout.layoutIfNeeded()
+    assertFrame(views[0], 0, 0, 40, 10)
+    assertFrame(views[1], 44, 0, 40, 10)
+    assertFrame(views[2], 0, 16, 40, 10)
+  }
 }

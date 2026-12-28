@@ -4,6 +4,9 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
+
 #include "hydroid/view/ConstraintHelper.h"
 #include "hydroid/view/ConstraintLayout.h"
 
@@ -31,16 +34,14 @@ class Flow : public ConstraintHelper {
   void setVisibility(Visibility visibility) override;
 
   void setOrientation(Orientation orientation);
-  Orientation getOrientation() const;
   void setWrapMode(WrapMode mode);
-  WrapMode getWrapMode() const;
   // Of the chains. Those of the first and the last line are the same unless they are set.
   void setHorizontalStyle(ChainStyle style);
   void setVerticalStyle(ChainStyle style);
-  void setFirstHorizontalStyle(ChainStyle style);
-  void setFirstVerticalStyle(ChainStyle style);
-  void setLastHorizontalStyle(ChainStyle style);
-  void setLastVerticalStyle(ChainStyle style);
+  void setFirstHorizontalStyle(std::optional<ChainStyle> style);
+  void setFirstVerticalStyle(std::optional<ChainStyle> style);
+  void setLastHorizontalStyle(std::optional<ChainStyle> style);
+  void setLastVerticalStyle(std::optional<ChainStyle> style);
   void setHorizontalBias(float bias);
   void setVerticalBias(float bias);
   // With the style of the same line.
