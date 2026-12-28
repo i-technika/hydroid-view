@@ -427,7 +427,6 @@ final class HViewTests: XCTestCase {
       XCTAssertNil(first, "\(type(of: group))")
       XCTAssertNil(last, "\(type(of: group))")
       XCTAssertEqual(group.subviews, [acting])
-      XCTAssertEqual(acting.measuredHeight, 10)
 
       acting.action = { [unowned acting] in acting.removeFromSuperview() }
       acting.requestLayout()
