@@ -83,7 +83,9 @@ GridLayout::LayoutParams::LayoutParams(const Spec& rowSpec, const Spec& columnSp
 }
 
 GridLayout::LayoutParams::LayoutParams(int32_t w, int32_t h) : MarginLayoutParams(w, h) {
-  setMargins(kUndefined, kUndefined, kUndefined, kUndefined);
+  // The class of the margins has a private constant of this name.
+  constexpr int32_t kUnset = GridLayout::kUndefined;
+  setMargins(kUnset, kUnset, kUnset, kUnset);
 }
 
 GridLayout::LayoutParams::LayoutParams(const view::LayoutParams& source)
