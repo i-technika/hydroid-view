@@ -705,12 +705,15 @@ final class HViewTests: XCTestCase {
     let asking = Asking(10, 10)
     row.addView(box)
     row.addView(asking)
+    // A row asks for another layout by itself in the first one, as it gets its direction.
+    row.layoutIfNeeded()
     var count = 0
     asking.action = {
       count += 1
       box.wanted.width += 1
       box.requestLayout()
     }
+    asking.requestLayout()
     for times in 1...3 {
       row.layoutIfNeeded()
       XCTAssertEqual(count, 2 * times)
