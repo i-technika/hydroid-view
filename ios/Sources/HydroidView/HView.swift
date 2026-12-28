@@ -125,12 +125,13 @@ open class HView: UIView {
   public var preferredMaxLayoutWidth: CGFloat = 0 {
     didSet {
       guard preferredMaxLayoutWidth != oldValue else { return }
-      hasWidth = false
+      hasWidth = preferredMaxLayoutWidth <= 0
       requestLayout()
     }
   }
 
-  /// Whether the view was laid out for a width since `preferredMaxLayoutWidth` was set.
+  /// Whether the width the view has counts for its height, and not `preferredMaxLayoutWidth`: there
+  /// is none, or the view was laid out since it was set.
   private var hasWidth = true
 
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
@@ -159,7 +160,8 @@ open class HView: UIView {
     var outer = superview
     while let view = outer {
       if view is UITableViewCell || view is UICollectionViewCell {
-        return view.invalidateIntrinsicContentSize()
+        // The cell of a collection view would be seen to grow otherwise.
+        return UIView.performWithoutAnimation { view.invalidateIntrinsicContentSize() }
       }
       outer = view.superview
     }
@@ -208,6 +210,10 @@ open class HView: UIView {
     var forWidth = width
     if hasWidth && bounds.width > 0 {
       forWidth = Int32((bounds.width * scale).rounded())
+    } else if most > 0 {
+      forWidth = most
+    }
+    if forWidth != width {
       let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
       HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
     }

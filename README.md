@@ -40,7 +40,7 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   know its width, and has the height of lines that do not wrap. It corrects that at once, also in a
   `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: before iOS 16,
-  in a header or footer of a table, or for `systemLayoutSizeFitting`.
+  in a header or footer of a table or a collection view, or for `systemLayoutSizeFitting`.
 - `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
   invisible one does in Android.
 

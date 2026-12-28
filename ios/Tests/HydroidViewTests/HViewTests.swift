@@ -85,17 +85,39 @@ private class Rows: NSObject, UITableViewDataSource {
 
   func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
     let cell = UITableViewCell()
-    let content = makeContent()
-    content.translatesAutoresizingMaskIntoConstraints = false
-    cell.contentView.addSubview(content)
-    NSLayoutConstraint.activate([
-      content.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
-      content.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-      content.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
-      content.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
-    ])
+    fill(cell.contentView, with: makeContent())
     return cell
   }
+}
+
+/// The same in a collection view, each as wide as that.
+@MainActor
+private class Items: NSObject, UICollectionViewDataSource {
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 3 }
+
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    let cell = view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+    fill(cell.contentView, with: makeContent())
+    return cell
+  }
+}
+
+@MainActor
+private func fill(_ view: UIView, with content: UIView) {
+  content.translatesAutoresizingMaskIntoConstraints = false
+  view.addSubview(content)
+  NSLayoutConstraint.activate([
+    content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+    content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+    content.topAnchor.constraint(equalTo: view.topAnchor),
+    content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+  ])
 }
 
 @MainActor
@@ -305,6 +327,37 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testSizesACellOfACollectionViewWithNoAnimation() {
+    let text = String(repeating: "many words ", count: 20)
+    func heights(_ makeContent: @escaping () -> UIView) -> [CGFloat] {
+      let items = Items(makeContent)
+      let size = NSCollectionLayoutSize(
+        widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
+      let group = NSCollectionLayoutGroup.vertical(
+        layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+      let view = UICollectionView(
+        frame: window.bounds,
+        collectionViewLayout: UICollectionViewCompositionalLayout(
+          section: NSCollectionLayoutSection(group: group)))
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = items
+      window.addSubview(view)
+      window.isHidden = false
+      view.layoutIfNeeded()
+      for cell in view.visibleCells { XCTAssertNil(cell.layer.animationKeys()) }
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+      view.layoutIfNeeded()
+      return (0..<3).map {
+        view.cellForItem(at: IndexPath(item: $0, section: 0))?.frame.height ?? 0
+      }
+    }
+    let expected = heights { self.makeLabel(text) }
+    XCTAssertGreaterThan(expected[0], 100)
+    let columns = heights { self.makeColumn(text) }
+    for item in 0..<3 { XCTAssertEqual(columns[item], expected[item], accuracy: 1) }
+  }
+
   func testHasTheHeightForThePreferredWidth() {
     let text = String(repeating: "many words ", count: 20)
     let expected = makeLabel(text).sizeThatFits(
@@ -319,8 +372,23 @@ final class HViewTests: XCTestCase {
     column.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
     column.layoutIfNeeded()
     XCTAssertLessThan(column.intrinsicContentSize.height, expected.height)
+    let height = column.intrinsicContentSize.height
     column.preferredMaxLayoutWidth = 100
     XCTAssertGreaterThan(column.intrinsicContentSize.height, expected.height)
+    column.preferredMaxLayoutWidth = 0
+    XCTAssertEqual(column.intrinsicContentSize.height, height)
+
+    // Also where it does not need all of that width, but shares it out.
+    let row = HLinearLayout(.horizontal)
+    for text in ["Name", "sixteen letters"] {
+      let params = HLinearLayout.LayoutParams(width: 0, height: wrap)
+      params.weight = 1
+      row.addView(makeLabel(text), params)
+    }
+    row.preferredMaxLayoutWidth = 300
+    XCTAssertLessThan(row.intrinsicContentSize.width, 300)
+    XCTAssertEqual(
+      row.intrinsicContentSize.height, makeLabel("Name").intrinsicContentSize.height, accuracy: 1)
   }
 
   func testSizesTheContentOfAScrollView() {
