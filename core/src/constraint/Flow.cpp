@@ -35,7 +35,12 @@ ConstraintAnchor& endOf(ConstraintWidget& widget, size_t orientation) {
 
 void Flow::updateConstraints() {
   VirtualLayout::updateConstraints();
-  // Android keeps what the last measure() found, even of widgets that are not there any more.
+  // The solver may run before the next measure(), with the lines of the last one. Android has them
+  // even of widgets that are not there any more.
+  const bool areAllThere = std::all_of(shown_.begin(), shown_.end(), [this](auto* widget) {
+    return std::find(widgets.begin(), widgets.end(), widget) != widgets.end();
+  });
+  if (areAllThere) return;
   shown_.clear();
   lines_.clear();
   biggestOfColumns_.clear();
@@ -308,6 +313,17 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
     }
   }
 
+  // Some may be gone since they were measured. In a vertical line for right to left Android counts
+  // these from the wrong end.
+  std::optional<size_t> firstVisible;
+  std::optional<size_t> lastVisible;
+  for (size_t i = 0; i < line.count; i++) {
+    const size_t at = line.start + (isRtl ? line.count - 1 - i : i);
+    if (shown_[at]->visibility != Visibility::Visible) continue;
+    if (!firstVisible) firstVisible = i;
+    lastVisible = i;
+  }
+
   ConstraintWidget* previous = nullptr;
   for (size_t i = 0; i < line.count; i++) {
     ConstraintWidget& widget = widgetAt(i);
@@ -333,8 +349,12 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
                      line.toPadding[orientation]);
     }
     if (previous) {
-      beginOf(widget, orientation).connect(&endOf(*previous, orientation), gap[orientation]);
-      endOf(*previous, orientation).connect(&beginOf(widget, orientation), 0);
+      ConstraintAnchor& begin = beginOf(widget, orientation);
+      ConstraintAnchor& end = endOf(*previous, orientation);
+      begin.connect(&end, gap[orientation]);
+      if (firstVisible == i) begin.goneMargin = line.fromPadding[orientation];
+      end.connect(&begin, 0);
+      if (lastVisible && *lastVisible + 1 == i) end.goneMargin = line.toPadding[orientation];
     }
     if (&widget != line.biggest) {
       alignInLine(line, widget, *baselineWidget, isLast && index == 0, mirrored);
@@ -404,14 +424,15 @@ void Flow::connectAligned(bool isRtl) {
   const PerOrientation<ConstraintAnchor*> to{&right, &bottom};
   const PerOrientation<Int> fromPadding{paddingLeft_, paddingTop_};
   const PerOrientation<Int> toPadding{paddingRight_, paddingBottom_};
+  // Android goes on with the last one of the columns where there is none in the first row.
+  ConstraintWidget* previous = nullptr;
   for (const size_t each : {kHorizontal, kVertical}) {
     const bool reversed = isRtl && each == kHorizontal;
     const std::vector<ConstraintWidget*>& biggest =
         each == kHorizontal ? biggestOfColumns_ : biggestOfRows_;
-    ConstraintWidget* previous = nullptr;
     for (size_t i = 0; i < biggest.size(); i++) {
       ConstraintWidget* const widget = biggest[reversed ? biggest.size() - 1 - i : i];
-      if (!widget) continue;
+      if (!widget || widget->visibility == Visibility::Gone) continue;
       if (i == 0) {
         widget->connect(beginOf(*widget, each), *from[each], fromPadding[each]);
         widget->chainStyle[each] = style[each];
@@ -420,7 +441,7 @@ void Flow::connectAligned(bool isRtl) {
       if (i == biggest.size() - 1) {
         widget->connect(endOf(*widget, each), *to[each], toPadding[each]);
       }
-      if (previous) {
+      if (i > 0 && previous) {
         widget->connect(beginOf(*widget, each), endOf(*previous, each), gap[each]);
         previous->connect(endOf(*previous, each), beginOf(*widget, each), 0);
       }
@@ -433,6 +454,7 @@ void Flow::connectAligned(bool isRtl) {
       const size_t index = alignedIndex(column, row);
       if (index >= shown_.size()) continue;
       ConstraintWidget& widget = *shown_[index];
+      if (widget.visibility == Visibility::Gone) continue;
       for (const size_t each : {kHorizontal, kVertical}) {
         ConstraintWidget& biggest =
             each == kHorizontal ? *biggestOfColumns_[column] : *biggestOfRows_[row];
