@@ -393,13 +393,16 @@ TEST(LayoutPass, LetsAChildChangeTheGroupThatHidesIt) {
 
 // The layout around is not done with the helper yet as the one in it takes it.
 TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
-  for (int variant = 0; variant < 24; ++variant) {
+  for (int variant = 0; variant < 48; ++variant) {
     const bool isFlow = variant % 2 == 0;
     const bool fills = variant / 2 % 2 == 0;
     const int32_t index = variant / 4 % 2 == 0 ? 0 : -1;
-    const int call = variant / 8 + 1;
+    // One that is in the flow is measured by it, others as the layout goes through its children.
+    const bool hasActor = variant / 8 % 2 == 0;
+    const int call = variant / 16 + 1;
     SCOPED_TRACE(std::to_string(call) + ", at " + std::to_string(index) +
-                 (isFlow ? ", flow" : ", barrier") + (fills ? ", fills" : ""));
+                 (isFlow ? ", flow" : ", barrier") + (fills ? ", fills" : "") +
+                 (hasActor ? ", with the actor" : ""));
     Tree<ConstraintLayout> tree({1, 2, 3});
     Tree<ConstraintLayout> inner({8, 9});
     inner.root.setId(7);
@@ -418,8 +421,10 @@ TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
     barrier.setMargin(7);
     ConstraintHelper& helper = isFlow ? static_cast<ConstraintHelper&>(flow) : barrier;
     helper.setId(5);
-    helper.setReferencedIds({1, 2, 3, 8});
-    if (isFlow) helper.setReferencedIds({1, 2, 3, 8, 9});
+    std::vector<int32_t> ids{1, 3, 8};
+    if (hasActor) ids.push_back(2);
+    if (isFlow) ids.push_back(9);
+    helper.setReferencedIds(ids);
     const auto own = paramsFor<ConstraintLayout>(1);
     own->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
     own->width = own->height = fills ? 0 : LayoutParams::kWrapContent;

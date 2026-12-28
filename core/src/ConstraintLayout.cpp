@@ -269,9 +269,8 @@ void ConstraintLayout::Solver::remove(View& view) {
   if (id != ids_.end()) ids_.erase(id);
   Child& child = node.mapped();
   // It may come to another layout, which must not change the widget that is being solved here.
-  if (child.helper && child.helper->widget_) {
-    child.helper->widget_ = child.helper->widget_->makeSame();
-  }
+  auto* helper = dynamic_cast<ConstraintHelper*>(&view);
+  if (helper && helper->widget_) helper->widget_ = helper->widget_->makeSame();
   child.widget().view = nullptr;
   child.helper = nullptr;
   child.placeholder = nullptr;
