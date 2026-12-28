@@ -291,9 +291,9 @@ TEST(ViewGroup, FailsForAViewItIsIn) {
 TEST(ViewGroup, FailsForNoParams) {
   class Picky : public FrameLayout {
    protected:
-    bool checkLayoutParams(const LayoutParams&) const override { return false; }
-    std::shared_ptr<LayoutParams> generateLayoutParams(
-        const std::shared_ptr<LayoutParams>&) override {
+    bool checkLayoutParams(const hydroid::view::LayoutParams&) const override { return false; }
+    std::shared_ptr<hydroid::view::LayoutParams> generateLayoutParams(
+        const std::shared_ptr<hydroid::view::LayoutParams>&) override {
       return nullptr;
     }
   };
