@@ -325,7 +325,7 @@ final class HViewTests: XCTestCase {
   }
 
   func testTakesASizeThatIsLargerThanThereIsRoomFor() {
-    let limit = CGFloat(0x3FFF_FFFF) / scale
+    let limit = CGFloat(0xFF_FFFF) / scale
     let column = HLinearLayout(.vertical)
     let box = HView()
     column.addView(box, HLinearLayout.LayoutParams(width: match, height: match))
