@@ -155,14 +155,14 @@ open class HView: UIView {
 
     // The height was for another width, which matters to what wraps its lines.
     if let last = intrinsic, last.forWidth != width {
-      HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
       }
     }
-    HNode.whileLayingOut {
+    node.whileLayingOut {
       node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
       node.layout(0, 0, width, height)
     }
@@ -172,13 +172,13 @@ open class HView: UIView {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     updateInheritedDirection()
     let scale = pixelScale
-    HNode.whileLayingOut { node.measure(.unspecified, .unspecified) }
+    node.whileLayingOut { node.measure(.unspecified, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
     if bounds.width > 0 {
       forWidth = bounds.width.nearestPixels(scale)
       let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
-      HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
@@ -201,7 +201,7 @@ open class HView: UIView {
       return pixels > 0 && pixels < 0x3FFF_FFFF
         ? HMeasureSpec(size: Int32(pixels), mode: .atMost) : .unspecified
     }
-    HNode.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
+    node.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
     return CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
   }

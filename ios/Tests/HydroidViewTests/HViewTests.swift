@@ -632,6 +632,43 @@ final class HViewTests: XCTestCase {
     assertFrame(card, 0, 0, 90, 45)
   }
 
+  func testKeepsARequestFromTheLayoutOfAnotherTree() {
+    class Telling: HFrameLayout {
+      var tell: () -> Void = {}
+
+      override func onLayout(
+        _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+      ) {
+        super.onLayout(changed, left, top, right, bottom)
+        tell()
+      }
+    }
+    for isNested in [false, true] {
+      let group = Telling(frame: points(0, 0, 900, 900))
+      let other = HFrameLayout(frame: points(0, 0, 900, 900))
+      let label = makeLabel("a")
+      other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      if isNested {
+        let card = UIView()
+        card.addSubview(other)
+        group.addView(card, HFrameLayout.LayoutParams(width: match, height: match))
+        group.layoutIfNeeded()
+      }
+      other.layoutIfNeeded()
+      let width = label.frame.width
+
+      group.tell = {
+        group.tell = {}
+        label.text = "a longer text"
+        other.setNeedsLayout()
+      }
+      group.requestLayout()
+      group.layoutIfNeeded()
+      other.layoutIfNeeded()
+      XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
+    }
+  }
+
   // MARK: - Subviews
 
   func testKeepsTheOrderOfTheSubviews() {
