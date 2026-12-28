@@ -64,6 +64,10 @@ final class HNode {
       (HNode.from(context)?.view as? HView)?.onSizeChanged(width, height, oldWidth, oldHeight)
     },
     get_baseline: { context in HNode.from(context)?.baseline ?? -1 },
+    on_visibility_changed: { context in
+      guard let node = HNode.from(context) else { return }
+      node.view?.isHidden = node[HYDROID_VIEW_VISIBILITY] != HVisibility.visible.rawValue
+    },
     on_frame_changed: { context in HNode.from(context)?.applyFrame() },
     on_root_layout_requested: { context in
       (HNode.from(context)?.view as? HView)?.onRootLayoutRequested()

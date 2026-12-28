@@ -4,11 +4,13 @@ add_executable(hydroid-view-tests
   CApiTest.cpp
   FrameLayoutTest.cpp
   GravityTest.cpp
+  GridLayoutTest.cpp
   IntTest.cpp
   LayoutParamsTest.cpp
   LinearLayoutTest.cpp
   MeasureSpecTest.cpp
   RelativeLayoutTest.cpp
+  TableLayoutTest.cpp
   ViewTest.cpp)
 target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest_main)
 target_compile_definitions(hydroid-view-tests PRIVATE

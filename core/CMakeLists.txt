@@ -2,10 +2,13 @@
 add_library(hydroid-view-core
   src/FrameLayout.cpp
   src/Gravity.cpp
+  src/GridLayout.cpp
   src/LayoutParams.cpp
   src/LinearLayout.cpp
   src/MeasureSpec.cpp
   src/RelativeLayout.cpp
+  src/TableLayout.cpp
+  src/TableRow.cpp
   src/View.cpp
   src/ViewGroup.cpp
   src/hydroid_view.cpp

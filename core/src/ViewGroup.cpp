@@ -54,6 +54,7 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
   if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  onViewAdded(*child);
 }
 
 void ViewGroup::removeView(View* child) {
@@ -68,6 +69,7 @@ void ViewGroup::detach(size_t index) {
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
   if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  onViewRemoved(*child);
 }
 
 bool ViewGroup::resolveRtlPropertiesIfNeeded() {

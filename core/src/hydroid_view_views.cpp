@@ -6,8 +6,14 @@
 #include <utility>
 
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/GridLayout.h"
 #include "hydroid/view/LinearLayout.h"
+#include "hydroid/view/RelativeLayout.h"
+#include "hydroid/view/Space.h"
+#include "hydroid/view/TableLayout.h"
+#include "hydroid/view/TableRow.h"
 #include "hydroid/view/ViewGroup.h"
+#include "hydroid/view/ViewStub.h"
 #include "hydroid_view.h"
 
 using namespace hydroid::view;
@@ -120,6 +126,9 @@ class Hosted final : public hydroid_view, public Base {
       callbacks.on_size_changed(context, width, height, oldWidth, oldHeight);
     }
   }
+  void onVisibilityChanged() override {
+    if (callbacks.on_visibility_changed) callbacks.on_visibility_changed(context);
+  }
   void onFrameChanged() override {
     if (callbacks.on_frame_changed) callbacks.on_frame_changed(context);
   }
@@ -134,6 +143,12 @@ std::unique_ptr<hydroid_view> makeView(hydroid_view_kind kind) {
     case HYDROID_VIEW_KIND_GROUP: return std::make_unique<Hosted<ViewGroup>>();
     case HYDROID_VIEW_KIND_FRAME_LAYOUT: return std::make_unique<Hosted<FrameLayout>>();
     case HYDROID_VIEW_KIND_LINEAR_LAYOUT: return std::make_unique<Hosted<LinearLayout>>();
+    case HYDROID_VIEW_KIND_RELATIVE_LAYOUT: return std::make_unique<Hosted<RelativeLayout>>();
+    case HYDROID_VIEW_KIND_TABLE_LAYOUT: return std::make_unique<Hosted<TableLayout>>();
+    case HYDROID_VIEW_KIND_TABLE_ROW: return std::make_unique<Hosted<TableRow>>();
+    case HYDROID_VIEW_KIND_GRID_LAYOUT: return std::make_unique<Hosted<GridLayout>>();
+    case HYDROID_VIEW_KIND_SPACE: return std::make_unique<Hosted<Space>>();
+    case HYDROID_VIEW_KIND_VIEW_STUB: return std::make_unique<Hosted<ViewStub>>();
   }
   failNoKind();
 }
@@ -157,6 +172,12 @@ MeasureSpec specOf(int32_t bits) { return MeasureSpec::fromBits(bits); }
 
 LayoutDirection directionOf(bool rtl) { return rtl ? LayoutDirection::Rtl : LayoutDirection::Ltr; }
 
+RelativeLayout::Rule ruleOf(int32_t rule) {
+  if (rule >= 0 && rule < RelativeLayout::kRuleCount)
+    return static_cast<RelativeLayout::Rule>(rule);
+  throw std::invalid_argument("There is no such rule");
+}
+
 ViewGroup& groupOf(hydroid_view* view) {
   if (auto* group = dynamic_cast<ViewGroup*>(&view->view())) return *group;
   failNotAGroup();
@@ -166,6 +187,10 @@ ViewGroup& groupOf(hydroid_view* view) {
 
 hydroid_view_layout_params* hydroid_view_params_create(hydroid_view_params_kind kind, int32_t width,
                                                        int32_t height) noexcept {
+  // Its margins are not the 0 of params that have none.
+  if (kind == HYDROID_VIEW_PARAMS_GRID) {
+    return handleOf(std::make_shared<GridLayout::LayoutParams>(width, height));
+  }
   const hydroid_view_layout_params size{std::make_shared<LayoutParams>(width, height)};
   return hydroid_view_params_convert(kind, &size);
 }
@@ -181,6 +206,14 @@ hydroid_view_layout_params* hydroid_view_params_convert(
       return handleOf(std::make_shared<FrameLayout::LayoutParams>(from));
     case HYDROID_VIEW_PARAMS_LINEAR:
       return handleOf(std::make_shared<LinearLayout::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_RELATIVE:
+      return handleOf(std::make_shared<RelativeLayout::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_TABLE:
+      return handleOf(std::make_shared<TableLayout::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_TABLE_ROW:
+      return handleOf(std::make_shared<TableRow::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_GRID:
+      return handleOf(std::make_shared<GridLayout::LayoutParams>(from));
   }
   failNoKind();
 }
@@ -190,7 +223,11 @@ void hydroid_view_params_destroy(hydroid_view_layout_params* params) noexcept { 
 hydroid_view_params_kind hydroid_view_params_get_kind(
     const hydroid_view_layout_params* params) noexcept {
   const LayoutParams* value = params->value.get();
+  if (dynamic_cast<const TableLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_TABLE;
+  if (dynamic_cast<const TableRow::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_TABLE_ROW;
   if (dynamic_cast<const LinearLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_LINEAR;
+  if (dynamic_cast<const RelativeLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_RELATIVE;
+  if (dynamic_cast<const GridLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_GRID;
   if (dynamic_cast<const FrameLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_FRAME;
   return value->asMargin() ? HYDROID_VIEW_PARAMS_MARGIN : HYDROID_VIEW_PARAMS_PLAIN;
 }
@@ -217,6 +254,10 @@ int32_t hydroid_view_params_get_int(const hydroid_view_layout_params* params,
         return frame->gravity;
       }
       return as<LinearLayout::LayoutParams>(value).gravity;
+    case HYDROID_VIEW_PARAMS_COLUMN: return as<TableRow::LayoutParams>(value).column;
+    case HYDROID_VIEW_PARAMS_SPAN: return as<TableRow::LayoutParams>(value).span;
+    case HYDROID_VIEW_PARAMS_ALIGN_WITH_PARENT:
+      return as<RelativeLayout::LayoutParams>(value).alignWithParent;
     case HYDROID_VIEW_PARAMS_WEIGHT: break;
   }
   failNoAttribute();
@@ -237,9 +278,16 @@ void hydroid_view_params_set_int(hydroid_view_layout_params* params, hydroid_vie
     case HYDROID_VIEW_PARAMS_GRAVITY:
       if (auto* frame = dynamic_cast<FrameLayout::LayoutParams*>(&to)) {
         frame->gravity = value;
+      } else if (auto* grid = dynamic_cast<GridLayout::LayoutParams*>(&to)) {
+        grid->setGravity(value);
       } else {
         as<LinearLayout::LayoutParams>(to).gravity = value;
       }
+      return;
+    case HYDROID_VIEW_PARAMS_COLUMN: as<TableRow::LayoutParams>(to).column = value; return;
+    case HYDROID_VIEW_PARAMS_SPAN: as<TableRow::LayoutParams>(to).span = value; return;
+    case HYDROID_VIEW_PARAMS_ALIGN_WITH_PARENT:
+      as<RelativeLayout::LayoutParams>(to).alignWithParent = value != 0;
       return;
     case HYDROID_VIEW_PARAMS_WEIGHT: break;
   }
@@ -256,6 +304,31 @@ void hydroid_view_params_set_float(hydroid_view_layout_params* params,
                                    hydroid_view_params_attr attr, float value) noexcept {
   if (attr != HYDROID_VIEW_PARAMS_WEIGHT) failNoAttribute();
   as<LinearLayout::LayoutParams>(*params->value).weight = value;
+}
+
+void hydroid_view_params_set_rule(hydroid_view_layout_params* params, int32_t rule,
+                                  int32_t subject) noexcept {
+  as<RelativeLayout::LayoutParams>(*params->value).addRule(ruleOf(rule), subject);
+}
+
+int32_t hydroid_view_params_get_rule(const hydroid_view_layout_params* params,
+                                     int32_t rule) noexcept {
+  return as<RelativeLayout::LayoutParams>(*params->value).getRule(ruleOf(rule));
+}
+
+void hydroid_view_params_set_grid_spec(hydroid_view_layout_params* params, bool column,
+                                       hydroid_view_grid_spec spec) noexcept {
+  auto& to = as<GridLayout::LayoutParams>(*params->value);
+  (column ? to.column : to.row) = GridLayout::Spec(
+      spec.start, spec.size, static_cast<GridLayout::Alignment>(spec.alignment), spec.weight);
+}
+
+hydroid_view_grid_spec hydroid_view_params_get_grid_spec(const hydroid_view_layout_params* params,
+                                                         bool column) noexcept {
+  const auto& from = as<GridLayout::LayoutParams>(*params->value);
+  const GridLayout::Spec& spec = column ? from.column : from.row;
+  return {spec.isStartDefined() ? int32_t{spec.getSpan().min} : GridLayout::kUndefined,
+          spec.getSpan().size(), static_cast<int32_t>(spec.getAlignment()), spec.getWeight()};
 }
 
 hydroid_view* hydroid_view_create(hydroid_view_kind kind, const hydroid_view_callbacks* callbacks,
@@ -279,6 +352,7 @@ int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexc
     case HYDROID_VIEW_MINIMUM_HEIGHT: return view.getMinimumHeight();
     case HYDROID_VIEW_RAW_LAYOUT_DIRECTION:
       return static_cast<int32_t>(view.getRawLayoutDirection());
+    case HYDROID_VIEW_ID: return view.getId();
     case HYDROID_VIEW_LAYOUT_DIRECTION: return static_cast<int32_t>(view.getLayoutDirection());
     case HYDROID_VIEW_PADDING_LEFT: return view.getPaddingLeft();
     case HYDROID_VIEW_PADDING_TOP: return view.getPaddingTop();
@@ -303,6 +377,21 @@ int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexc
     case HYDROID_VIEW_LINEAR_MEASURE_WITH_LARGEST_CHILD:
       return as<LinearLayout>(view).isMeasureWithLargestChildEnabled();
     case HYDROID_VIEW_LINEAR_SHOW_DIVIDERS: return as<LinearLayout>(view).getShowDividers();
+    case HYDROID_VIEW_RELATIVE_GRAVITY: return as<RelativeLayout>(view).getGravity();
+    case HYDROID_VIEW_RELATIVE_IGNORE_GRAVITY: return as<RelativeLayout>(view).getIgnoreGravity();
+    case HYDROID_VIEW_TABLE_SHRINK_ALL: return as<TableLayout>(view).isShrinkAllColumns();
+    case HYDROID_VIEW_TABLE_STRETCH_ALL: return as<TableLayout>(view).isStretchAllColumns();
+    case HYDROID_VIEW_GRID_ORIENTATION:
+      return static_cast<int32_t>(as<GridLayout>(view).getOrientation());
+    case HYDROID_VIEW_GRID_ROW_COUNT: return as<GridLayout>(view).getRowCount();
+    case HYDROID_VIEW_GRID_COLUMN_COUNT: return as<GridLayout>(view).getColumnCount();
+    case HYDROID_VIEW_GRID_USE_DEFAULT_MARGINS: return as<GridLayout>(view).getUseDefaultMargins();
+    case HYDROID_VIEW_GRID_DEFAULT_GAP: return as<GridLayout>(view).getDefaultGap();
+    case HYDROID_VIEW_GRID_ALIGNMENT_MODE:
+      return static_cast<int32_t>(as<GridLayout>(view).getAlignmentMode());
+    case HYDROID_VIEW_GRID_ROW_ORDER_PRESERVED: return as<GridLayout>(view).isRowOrderPreserved();
+    case HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED:
+      return as<GridLayout>(view).isColumnOrderPreserved();
     case HYDROID_VIEW_LINEAR_WEIGHT_SUM: break;
   }
   failNoAttribute();
@@ -317,6 +406,7 @@ void hydroid_view_set_int(hydroid_view* handle, hydroid_view_attr attr, int32_t 
     case HYDROID_VIEW_RAW_LAYOUT_DIRECTION:
       view.setLayoutDirection(static_cast<LayoutDirection>(value));
       return;
+    case HYDROID_VIEW_ID: view.setId(value); return;
     case HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN:
       as<FrameLayout>(view).setMeasureAllChildren(value != 0);
       return;
@@ -334,6 +424,34 @@ void hydroid_view_set_int(hydroid_view* handle, hydroid_view_attr attr, int32_t 
       as<LinearLayout>(view).setMeasureWithLargestChildEnabled(value != 0);
       return;
     case HYDROID_VIEW_LINEAR_SHOW_DIVIDERS: as<LinearLayout>(view).setShowDividers(value); return;
+    case HYDROID_VIEW_RELATIVE_GRAVITY: as<RelativeLayout>(view).setGravity(value); return;
+    case HYDROID_VIEW_RELATIVE_IGNORE_GRAVITY:
+      as<RelativeLayout>(view).setIgnoreGravity(value);
+      return;
+    case HYDROID_VIEW_TABLE_SHRINK_ALL:
+      as<TableLayout>(view).setShrinkAllColumns(value != 0);
+      return;
+    case HYDROID_VIEW_TABLE_STRETCH_ALL:
+      as<TableLayout>(view).setStretchAllColumns(value != 0);
+      return;
+    case HYDROID_VIEW_GRID_ORIENTATION:
+      as<GridLayout>(view).setOrientation(static_cast<GridLayout::Orientation>(value));
+      return;
+    case HYDROID_VIEW_GRID_ROW_COUNT: as<GridLayout>(view).setRowCount(value); return;
+    case HYDROID_VIEW_GRID_COLUMN_COUNT: as<GridLayout>(view).setColumnCount(value); return;
+    case HYDROID_VIEW_GRID_USE_DEFAULT_MARGINS:
+      as<GridLayout>(view).setUseDefaultMargins(value != 0);
+      return;
+    case HYDROID_VIEW_GRID_DEFAULT_GAP: as<GridLayout>(view).setDefaultGap(value); return;
+    case HYDROID_VIEW_GRID_ALIGNMENT_MODE:
+      as<GridLayout>(view).setAlignmentMode(static_cast<GridLayout::AlignmentMode>(value));
+      return;
+    case HYDROID_VIEW_GRID_ROW_ORDER_PRESERVED:
+      as<GridLayout>(view).setRowOrderPreserved(value != 0);
+      return;
+    case HYDROID_VIEW_GRID_COLUMN_ORDER_PRESERVED:
+      as<GridLayout>(view).setColumnOrderPreserved(value != 0);
+      return;
     case HYDROID_VIEW_LAYOUT_DIRECTION:
     case HYDROID_VIEW_PADDING_LEFT:
     case HYDROID_VIEW_PADDING_TOP:
@@ -375,6 +493,28 @@ void hydroid_view_set_padding_relative(hydroid_view* view, int32_t start, int32_
 void hydroid_view_linear_set_divider_size(hydroid_view* view, int32_t width,
                                           int32_t height) noexcept {
   as<LinearLayout>(view->view()).setDividerSize(width, height);
+}
+
+void hydroid_view_table_set_column(hydroid_view* view, hydroid_view_table_column what,
+                                   int32_t column, bool value) noexcept {
+  auto& table = as<TableLayout>(view->view());
+  switch (what) {
+    case HYDROID_VIEW_TABLE_COLLAPSED: return table.setColumnCollapsed(column, value);
+    case HYDROID_VIEW_TABLE_SHRINKABLE: return table.setColumnShrinkable(column, value);
+    case HYDROID_VIEW_TABLE_STRETCHABLE: return table.setColumnStretchable(column, value);
+  }
+  failNoAttribute();
+}
+
+bool hydroid_view_table_get_column(hydroid_view* view, hydroid_view_table_column what,
+                                   int32_t column) noexcept {
+  const auto& table = as<TableLayout>(view->view());
+  switch (what) {
+    case HYDROID_VIEW_TABLE_COLLAPSED: return table.isColumnCollapsed(column);
+    case HYDROID_VIEW_TABLE_SHRINKABLE: return table.isColumnShrinkable(column);
+    case HYDROID_VIEW_TABLE_STRETCHABLE: return table.isColumnStretchable(column);
+  }
+  failNoAttribute();
 }
 
 void hydroid_view_set_inherited_layout_direction(hydroid_view* view, bool rtl) noexcept {

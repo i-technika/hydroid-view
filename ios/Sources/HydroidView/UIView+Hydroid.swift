@@ -26,9 +26,29 @@ extension UIView {
   public var visibility: HVisibility {
     get { HVisibility(rawValue: hydroidNode[HYDROID_VIEW_VISIBILITY]) ?? .visible }
     set {
-      isHidden = newValue != .visible
+      let stub = self as? HViewStub
+      if let stub = stub, stub.passOn(newValue) { return }
       hydroidNode[HYDROID_VIEW_VISIBILITY] = newValue.rawValue
+      // The app may have set this one on its own.
+      isHidden = newValue != .visible
+      if let stub = stub, newValue != .gone { stub.inflate() }
     }
+  }
+
+  /// The number other views know this one by, or `HView.noId`. `tag` is not used for it.
+  public var viewId: Int32 {
+    get { existingNode?[HYDROID_VIEW_ID] ?? HView.noId }
+    set { hydroidNode[HYDROID_VIEW_ID] = newValue }
+  }
+
+  /// The view with this `viewId`: this one, or the first in it.
+  public func findViewById(_ id: Int32) -> UIView? {
+    if id == HView.noId { return nil }
+    if viewId == id { return self }
+    for subview in subviews {
+      if let found = subview.findViewById(id) { return found }
+    }
+    return nil
   }
 
   /// Has the view measured and laid out again. An `HView` calls it by itself. For another view in an
@@ -57,9 +77,13 @@ extension UIView {
     hydroidNode.layout(left, top, right, bottom)
   }
 
-  var hydroidNode: HNode {
+  private var existingNode: HNode? {
     if let view = self as? HView { return view.node }
-    if let node = objc_getAssociatedObject(self, &nodeKey) as? HNode { return node }
+    return objc_getAssociatedObject(self, &nodeKey) as? HNode
+  }
+
+  var hydroidNode: HNode {
+    if let node = existingNode { return node }
     let node = HNode(view: self, kind: HYDROID_VIEW_KIND_VIEW)
     objc_setAssociatedObject(self, &nodeKey, node, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     return node

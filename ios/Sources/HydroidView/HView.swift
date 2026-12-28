@@ -28,6 +28,17 @@ open class HView: UIView {
     _ = node
   }
 
+  /// The `viewId` of a view that has none.
+  public static let noId: Int32 = -1
+
+  private static var lastGeneratedId: Int32 = 0
+
+  /// A `viewId` this has not given out before.
+  public static func generateViewId() -> Int32 {
+    lastGeneratedId += 1
+    return lastGeneratedId
+  }
+
   // MARK: - Attributes
 
   /// The least width the view wants.

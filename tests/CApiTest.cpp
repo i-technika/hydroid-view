@@ -53,6 +53,9 @@ struct Host {
       auto& host = *static_cast<Host*>(self);
       return host.baseline < 0 ? hydroid_view_base_get_baseline(host.view) : host.baseline;
     };
+    callbacks.on_visibility_changed = [](void* self) {
+      ++static_cast<Host*>(self)->visibilityChanges;
+    };
     callbacks.on_frame_changed = [](void* self) { ++static_cast<Host*>(self)->frames; };
     callbacks.on_root_layout_requested = [](void* self) { ++static_cast<Host*>(self)->requests; };
     view = hydroid_view_create(kind, &callbacks, this);
@@ -69,6 +72,7 @@ struct Host {
   int layouts = 0;
   int frames = 0;
   int requests = 0;
+  int visibilityChanges = 0;
   std::pair<int32_t, int32_t> size;
 };
 
@@ -202,4 +206,84 @@ TEST(CApi, MeasuresTheChildrenOfAGroupOfThePlatform) {
             33 | hydroid::view::kMeasuredStateTooSmall);
   EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE), 32);
   EXPECT_EQ(hydroid_view_group_child_measure_spec(exactly(50), 5, -1), exactly(45));
+}
+
+TEST(CApi, LaysOutATable) {
+  Host table(HYDROID_VIEW_KIND_TABLE_LAYOUT);
+  Host row(HYDROID_VIEW_KIND_TABLE_ROW);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  Host b(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = b.wantedWidth = 10;
+  a.wantedHeight = b.wantedHeight = 20;
+  hydroid_view_layout_params* params =
+      hydroid_view_params_create(HYDROID_VIEW_PARAMS_TABLE_ROW, -2, -2);
+  hydroid_view_params_set_int(params, HYDROID_VIEW_PARAMS_COLUMN, 2);
+  hydroid_view_params_set_int(params, HYDROID_VIEW_PARAMS_SPAN, 1);
+  EXPECT_EQ(hydroid_view_params_get_kind(params), HYDROID_VIEW_PARAMS_TABLE_ROW);
+  EXPECT_EQ(hydroid_view_params_get_int(params, HYDROID_VIEW_PARAMS_COLUMN), 2);
+  hydroid_view_set_layout_params(b.view, params);
+  hydroid_view_params_destroy(params);
+  hydroid_view_group_add(row.view, a.view, -1);
+  hydroid_view_group_add(row.view, b.view, -1);
+  hydroid_view_group_add(table.view, row.view, -1);
+
+  hydroid_view_table_set_column(table.view, HYDROID_VIEW_TABLE_STRETCHABLE, 1, true);
+  EXPECT_TRUE(hydroid_view_table_get_column(table.view, HYDROID_VIEW_TABLE_STRETCHABLE, 1));
+  EXPECT_FALSE(hydroid_view_table_get_column(table.view, HYDROID_VIEW_TABLE_SHRINKABLE, 1));
+  hydroid_view_measure(table.view, exactly(100), exactly(50));
+  hydroid_view_layout(table.view, 0, 0, 100, 50);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_LEFT), 90);
+
+  hydroid_view_table_set_column(table.view, HYDROID_VIEW_TABLE_COLLAPSED, 2, true);
+  EXPECT_EQ(b.visibilityChanges, 1);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_VISIBILITY), 8);
+}
+
+TEST(CApi, LaysOutByRules) {
+  Host layout(HYDROID_VIEW_KIND_RELATIVE_LAYOUT);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  Host b(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = b.wantedWidth = 10;
+  a.wantedHeight = b.wantedHeight = 20;
+  hydroid_view_set_int(a.view, HYDROID_VIEW_ID, 5);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_ID), 5);
+  hydroid_view_layout_params* params =
+      hydroid_view_params_create(HYDROID_VIEW_PARAMS_RELATIVE, -2, -2);
+  constexpr int32_t kBelow = 3;
+  hydroid_view_params_set_rule(params, kBelow, 5);
+  EXPECT_EQ(hydroid_view_params_get_rule(params, kBelow), 5);
+  EXPECT_EQ(hydroid_view_params_get_kind(params), HYDROID_VIEW_PARAMS_RELATIVE);
+  hydroid_view_set_layout_params(b.view, params);
+  hydroid_view_params_destroy(params);
+  hydroid_view_group_add(layout.view, a.view, -1);
+  hydroid_view_group_add(layout.view, b.view, -1);
+  hydroid_view_measure(layout.view, exactly(100), exactly(50));
+  hydroid_view_layout(layout.view, 0, 0, 100, 50);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_TOP), 20);
+}
+
+TEST(CApi, LaysOutAGrid) {
+  Host grid(HYDROID_VIEW_KIND_GRID_LAYOUT);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = a.wantedHeight = 10;
+  hydroid_view_set_int(grid.view, HYDROID_VIEW_GRID_COLUMN_COUNT, 3);
+  hydroid_view_set_int(grid.view, HYDROID_VIEW_GRID_DEFAULT_GAP, 8);
+  hydroid_view_set_int(grid.view, HYDROID_VIEW_GRID_USE_DEFAULT_MARGINS, 1);
+  hydroid_view_layout_params* params = hydroid_view_params_create(HYDROID_VIEW_PARAMS_GRID, -2, -2);
+  hydroid_view_params_set_grid_spec(params, true, {1, 2, 0, 0.5f});
+  hydroid_view_grid_spec spec = hydroid_view_params_get_grid_spec(params, true);
+  EXPECT_EQ(spec.start, 1);
+  EXPECT_EQ(spec.size, 2);
+  EXPECT_EQ(spec.weight, 0.5f);
+  hydroid_view_set_layout_params(a.view, params);
+  hydroid_view_group_add(grid.view, a.view, -1);
+  hydroid_view_measure(grid.view, exactly(100), exactly(50));
+  hydroid_view_layout(grid.view, 0, 0, 100, 50);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_LEFT), 4);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_RIGHT), 96);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_TOP), 4);
+  // Not the row it was put in.
+  spec = hydroid_view_params_get_grid_spec(params, false);
+  EXPECT_EQ(spec.start, INT32_MIN);
+  hydroid_view_params_destroy(params);
 }

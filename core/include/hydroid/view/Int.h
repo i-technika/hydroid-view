@@ -32,6 +32,9 @@ class Int {
   friend constexpr Int operator-(Int a, Int b) { return a -= b; }
   friend constexpr Int operator-(Int a, int32_t b) { return a -= b; }
   friend constexpr Int operator-(int32_t a, Int b) { return Int(a) -= b; }
+  friend constexpr Int operator*(Int a, Int b) { return wrap(a.bits() * b.bits()); }
+  friend constexpr Int operator*(Int a, int32_t b) { return a * Int(b); }
+  friend constexpr Int operator*(int32_t a, Int b) { return Int(a) * b; }
   friend constexpr Int operator<<(Int a, int32_t shift) { return wrap(a.bits() << shift); }
 
  private:

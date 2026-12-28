@@ -109,6 +109,8 @@ class View {
                         Int /*bottom*/) {}
   virtual void onSizeChanged(Int /*width*/, Int /*height*/, Int /*oldWidth*/, Int /*oldHeight*/) {}
   virtual void onRtlPropertiesChanged(LayoutDirection) {}
+  // For the platform to show or hide its own view, as a group may do this to its children.
+  virtual void onVisibilityChanged() {}
   // The view has a new position or size, for the platform to give its own view.
   virtual void onFrameChanged() {}
   // requestLayout() has come to this view and it has no parent here, so the platform has to see to

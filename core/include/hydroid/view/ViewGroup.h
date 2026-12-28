@@ -43,6 +43,14 @@ class ViewGroup : public View {
       const std::shared_ptr<LayoutParams>& source);
   virtual bool checkLayoutParams(const LayoutParams&) const { return true; }
 
+  // For a group that keeps something it has found out about its children.
+  virtual void onViewAdded(View& /*child*/) {}
+  // The child may be on its way to be destroyed, and is no more than a View then.
+  virtual void onViewRemoved(View& /*child*/) {}
+  // A child has other params, or the same after a change to them.
+  virtual void onSetLayoutParams(View& /*child*/) {}
+  virtual void onChildVisibilityChanged(View& /*child*/) {}
+
   void measureChildren(MeasureSpec widthSpec, MeasureSpec heightSpec);
   void measureChild(View& child, MeasureSpec widthSpec, MeasureSpec heightSpec);
   void measureChildWithMargins(View& child, MeasureSpec widthSpec, Int widthUsed,

@@ -74,15 +74,17 @@ class LinearLayout : public ViewGroup {
   virtual Int getLocationOffset(const View& /*child*/) { return 0; }
   virtual Int getNextLocationOffset(const View& /*child*/) { return 0; }
 
+  // For a table and its rows, which have one way to go whatever the orientation is.
+  void measureVertical(MeasureSpec widthSpec, MeasureSpec heightSpec);
+  void measureHorizontal(MeasureSpec widthSpec, MeasureSpec heightSpec);
+  void layoutVertical(Int width, Int height);
+  void layoutHorizontal(Int width, Int height);
+
  private:
   static LayoutParams& paramsOf(const View& child);
 
-  void measureVertical(MeasureSpec widthSpec, MeasureSpec heightSpec);
-  void measureHorizontal(MeasureSpec widthSpec, MeasureSpec heightSpec);
   void forceUniformWidth(MeasureSpec heightSpec);
   void forceUniformHeight(MeasureSpec widthSpec);
-  void layoutVertical(Int width, Int height);
-  void layoutHorizontal(Int width, Int height);
 
   bool hasDividerBeforeChildAt(int32_t index) const;
   bool hasDividerAfterChildAt(int32_t index) const;

@@ -121,7 +121,7 @@ final class HViewTests: XCTestCase {
     let text = label.sizeThatFits(
       CGSize(width: 260 / scale, height: CGFloat.greatestFiniteMagnitude))
     let height = CGFloat(text.height.pixels(scale))
-    assertFrame(label, 10, 20, CGFloat(text.width.pixels(scale)), height)
+    assertFrame(label, 10, 20, 260, height)
     assertFrame(box, 10, 20 + height, 50, 600 - 60 - 2 - height)
     assertFrame(line, 10, 558, 260, 2)
     XCTAssertEqual(box.sizeChanges, 1)
@@ -196,6 +196,10 @@ final class HViewTests: XCTestCase {
 
   func testHasASizeForConstraints() {
     let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    // Outside of a window UIKit only gives a view its new size at the layout after the next.
+    let window = UIWindow(frame: host.frame)
+    window.addSubview(host)
+    window.isHidden = false
     let column = HLinearLayout(.vertical)
     let box = Box(60, 30)
     column.addSubview(box)

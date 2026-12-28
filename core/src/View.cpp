@@ -38,7 +38,10 @@ void View::setLayoutParams(std::shared_ptr<LayoutParams> params) {
   }
   params_ = std::move(params);
   params_->resolveLayoutDirection(direction_);
-  if (parent_) parent_->requestLayout();
+  if (parent_) {
+    parent_->onSetLayoutParams(*this);
+    parent_->requestLayout();
+  }
   requestLayout();
 }
 
@@ -46,7 +49,9 @@ void View::setVisibility(Visibility visibility) {
   if (visibility == visibility_) return;
   const bool goneChanged = visibility == Visibility::Gone || visibility_ == Visibility::Gone;
   visibility_ = visibility;
+  onVisibilityChanged();
   if (goneChanged) requestLayout();
+  if (parent_) parent_->onChildVisibilityChanged(*this);
 }
 
 void View::setMinimumWidth(int32_t width) {

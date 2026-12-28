@@ -187,6 +187,10 @@ open class HViewGroup: HView {
       switch hydroid_view_params_get_kind(params) {
       case HYDROID_VIEW_PARAMS_FRAME: return HFrameLayout.LayoutParams(owned: params)
       case HYDROID_VIEW_PARAMS_LINEAR: return HLinearLayout.LayoutParams(owned: params)
+      case HYDROID_VIEW_PARAMS_RELATIVE: return HRelativeLayout.LayoutParams(owned: params)
+      case HYDROID_VIEW_PARAMS_TABLE: return HTableLayout.LayoutParams(owned: params)
+      case HYDROID_VIEW_PARAMS_TABLE_ROW: return HTableRow.LayoutParams(owned: params)
+      case HYDROID_VIEW_PARAMS_GRID: return HGridLayout.LayoutParams(owned: params)
       case HYDROID_VIEW_PARAMS_MARGIN: return MarginLayoutParams(owned: params)
       default: return LayoutParams(owned: params)
       }
