@@ -2,6 +2,7 @@ include(GoogleTest)
 
 add_executable(hydroid-view-tests
   CApiTest.cpp
+  ConstraintWidgetTest.cpp
   FrameLayoutTest.cpp
   GravityTest.cpp
   GridLayoutTest.cpp
@@ -13,6 +14,8 @@ add_executable(hydroid-view-tests
   TableLayoutTest.cpp
   ViewTest.cpp)
 target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest_main)
+# ConstraintLayout's solver is not in the public headers.
+target_include_directories(hydroid-view-tests PRIVATE ../core/src)
 target_compile_definitions(hydroid-view-tests PRIVATE
   HYDROID_VIEW_PROJECT_VERSION="${PROJECT_VERSION}")
 hydroid_view_set_warnings(hydroid-view-tests)
