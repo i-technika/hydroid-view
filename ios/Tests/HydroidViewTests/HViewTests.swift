@@ -125,6 +125,14 @@ private class ContentTextView: UITextView {
   }
 }
 
+private class ClosingTextView: UITextView {
+  var isClosed = false
+
+  override var intrinsicContentSize: CGSize {
+    isClosed ? CGSize(width: UIView.noIntrinsicMetric, height: 0) : super.intrinsicContentSize
+  }
+}
+
 private class Line: UIView {
   override var intrinsicContentSize: CGSize {
     CGSize(width: UIView.noIntrinsicMetric, height: 3)
@@ -355,6 +363,29 @@ final class HViewTests: XCTestCase {
     let wrapped = plainLabel.sizeThatFits(CGSize(width: 300, height: 900)).height
     XCTAssertGreaterThan(wrapped, plainLabel.intrinsicContentSize.height)
     XCTAssertEqual(label.bounds.height, wrapped + 30, accuracy: 1)
+  }
+
+  func testHasTheHeightOfATextForItsWidth() {
+    let long = String(repeating: "many words ", count: 20)
+    let plain = UITextView()
+    let text = ContentTextView()
+    let closing = ClosingTextView()
+    for view in [plain, text, closing] { view.text = long }
+    let group = HLinearLayout(.vertical)
+    group.addSubview(text)
+    group.addSubview(closing)
+    // The text has the height of the content for the width before by then.
+    for width: CGFloat in [300, 100] {
+      group.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+      group.layoutIfNeeded()
+      let wanted = plain.sizeThatFits(CGSize(width: width, height: 2000)).height
+      XCTAssertEqual(text.bounds.height, wanted, accuracy: 1)
+      XCTAssertEqual(closing.bounds.height, wanted, accuracy: 1)
+    }
+    closing.isClosed = true
+    closing.requestLayout()
+    group.layoutIfNeeded()
+    XCTAssertEqual(closing.bounds.height, 0)
   }
 
   func testHasRoomForTheLinesOfAButtonWithAnIntrinsicSize() {

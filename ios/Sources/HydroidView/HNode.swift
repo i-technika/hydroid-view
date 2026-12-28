@@ -242,8 +242,11 @@ final class HNode {
         size.height += max(0, fitting.height - unlimited.height)
       }
     }
-    // The size of the content, which a scroll view may only have once it is laid out.
-    let hasNoHeight = size.height < 0 || (size.height == 0 && view is UIScrollView)
+    // A scroll view may only have the size of its content once it is laid out, and a text has it for
+    // the width of then.
+    let content = (view as? UIScrollView)?.contentSize.height
+    let hasNoHeight =
+      size.height < 0 || (size.height == content && (size.height == 0 || view is UITextView))
     return CGSize(
       width: size.width < 0 ? fitting.width : size.width,
       height: hasNoHeight ? fitting.height : size.height)
