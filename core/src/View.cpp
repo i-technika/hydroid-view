@@ -191,6 +191,8 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
         // Some of the children may have the sizes of these specs already, which the last specs that
         // did not fail would not tell.
         forceLayout();
+        // The parents have it as requested too now, and the platform does not know.
+        onlyMeasured_ = true;
         throw;
       }
       measureNeededBeforeLayout_ = false;
