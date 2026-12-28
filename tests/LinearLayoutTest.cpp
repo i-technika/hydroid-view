@@ -147,15 +147,23 @@ TEST(LinearLayout, AlignsBaselines) {
   EXPECT_EQ(small.getTop(), 40);
 }
 
-TEST(LinearLayout, GrowsForTheBaselines) {
+// As in Android, where the height the baselines need is only used if every child matches the row's.
+TEST(LinearLayout, GrowsForTheBaselinesOfThoseThatMatchItsHeight) {
   LinearLayout row;
   TestView above(10, 20, 20);
   TestView below(10, 20, 0);
   row.addView(&above);
   row.addView(&below);
   measureAndLayout(row, kUnspecified, kUnspecified);
-  EXPECT_EQ(row.getHeight(), 40);
+  EXPECT_EQ(row.getHeight(), 20);
   EXPECT_EQ(below.getTop(), 20);
+
+  above.setLayoutParams(params(kWrap, kMatch));
+  below.setLayoutParams(params(kWrap, kMatch));
+  measureAndLayout(row, kUnspecified, kUnspecified);
+  EXPECT_EQ(row.getHeight(), 40);
+  EXPECT_EQ(frameOf(above), (Frame{0, 0, 10, 40}));
+  EXPECT_EQ(frameOf(below), (Frame{10, 0, 20, 40}));
 }
 
 TEST(LinearLayout, HasTheBaselineOfAChild) {

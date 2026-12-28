@@ -42,6 +42,7 @@ class MarginLayoutParams : public LayoutParams {
   // The size, and the margins too where `source` has them.
   explicit MarginLayoutParams(const LayoutParams& source);
   MarginLayoutParams(const MarginLayoutParams&) = default;
+  MarginLayoutParams& operator=(const MarginLayoutParams&) = default;
 
   MarginLayoutParams* asMargin() override { return this; }
   const MarginLayoutParams* asMargin() const override { return this; }
