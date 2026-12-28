@@ -166,6 +166,7 @@ bool View::resolveLayoutDirection() {
 
 void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
+  onlyMeasured_ = false;
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;
@@ -198,6 +199,7 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   oldWidthSpec_ = widthSpec;
   oldHeightSpec_ = heightSpec;
   measureCache_[key] = pack(measuredWidth_, measuredHeight_);
+  onlyMeasured_ = true;
 }
 
 void View::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
@@ -218,6 +220,7 @@ int32_t View::getMeasuredState() const {
 }
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
+  onlyMeasured_ = false;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
     measureNeededBeforeLayout_ = false;
@@ -248,9 +251,19 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
 void View::requestLayout() {
   forceLayout();
   if (!parent_) {
+    onlyMeasured_ = false;
     onRootLayoutRequested();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
+  } else {
+    // Those above know, but the platform may have measured them since, for a size of its own.
+    View* root = parent_;
+    root->clearMeasureCache();
+    while (root->parent_) {
+      root = root->parent_;
+      root->clearMeasureCache();
+    }
+    if (std::exchange(root->onlyMeasured_, false)) root->onRootLayoutRequested();
   }
 }
 
