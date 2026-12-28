@@ -168,7 +168,8 @@ class View {
   bool measureNeededBeforeLayout_ = false;
   bool layoutRequired_ = false;
   bool forceLayout_ = false;
-  // measure() is done and layout() has not begun, nor has a layout been requested since.
+  // measure() is done or has failed, and layout() has not begun, nor has a layout been requested
+  // since.
   bool onlyMeasured_ = false;
 };
 

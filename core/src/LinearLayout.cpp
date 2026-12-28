@@ -4,6 +4,7 @@
 
 #include "hydroid/view/LinearLayout.h"
 
+#include <optional>
 #include <stdexcept>
 
 namespace hydroid::view {
@@ -22,6 +23,19 @@ bool isGone(const View& child) { return child.getVisibility() == Visibility::Gon
 Int shareOf(Int remainingExcess, float weight, float remainingWeightSum) {
   return Int::fromFloat(weight * static_cast<float>(int32_t{remainingExcess}) / remainingWeightSum);
 }
+
+// Has a size of the params be another one for a measure, also where that fails.
+class TemporarySize {
+ public:
+  TemporarySize(int32_t& size, int32_t other) : size_(size), old_(size) { size = other; }
+  ~TemporarySize() { size_ = old_; }
+  TemporarySize(const TemporarySize&) = delete;
+  TemporarySize& operator=(const TemporarySize&) = delete;
+
+ private:
+  int32_t& size_;
+  const int32_t old_;
+};
 
 }  // namespace
 
@@ -68,7 +82,7 @@ void LinearLayout::setGravity(int32_t gravity) {
 }
 
 void LinearLayout::setBaselineAlignedChildIndex(int32_t index) {
-  if (index < 0 || index >= getChildCount()) {
+  if (index < -1 || index >= getChildCount()) {
     throw std::out_of_range("The index of the baseline aligned child is out of range");
   }
   baselineAlignedChildIndex_ = index;
@@ -188,18 +202,17 @@ void LinearLayout::measureVertical(MeasureSpec widthSpec, MeasureSpec heightSpec
       totalLength_ = max(totalLength_, totalLength_ + params.topMargin + params.bottomMargin);
       skippedMeasure = true;
     } else {
-      // With no height to share yet, it is as tall as it likes to be.
-      if (useExcessSpace) params.height = LayoutParams::kWrapContent;
-
       // Once a child has a weight, each may have all the height, and is shrunk below.
       const Int usedHeight = totalWeight == 0 ? totalLength_ : Int(0);
-      measureChildBeforeLayout(child, i, widthSpec, 0, heightSpec, usedHeight);
+      {
+        // With no height to share yet, it is as tall as it likes to be.
+        std::optional<TemporarySize> wrapping;
+        if (useExcessSpace) wrapping.emplace(params.height, LayoutParams::kWrapContent);
+        measureChildBeforeLayout(child, i, widthSpec, 0, heightSpec, usedHeight);
+      }
 
       const Int childHeight = child.getMeasuredHeight();
-      if (useExcessSpace) {
-        params.height = 0;
-        consumedExcessSpace += childHeight;
-      }
+      if (useExcessSpace) consumedExcessSpace += childHeight;
 
       totalLength_ = max(totalLength_, totalLength_ + childHeight + params.topMargin +
                                            params.bottomMargin + getNextLocationOffset(child));
@@ -325,10 +338,8 @@ void LinearLayout::forceUniformWidth(MeasureSpec heightSpec) {
     LayoutParams& params = paramsOf(*child);
     if (params.width != LayoutParams::kMatchParent) continue;
     // It keeps the height it has.
-    const int32_t oldHeight = params.height;
-    params.height = child->getMeasuredHeight();
+    const TemporarySize measured(params.height, child->getMeasuredHeight());
     measureChildWithMargins(*child, uniformSpec, 0, heightSpec, 0);
-    params.height = oldHeight;
   }
 }
 
@@ -414,18 +425,17 @@ void LinearLayout::measureHorizontal(MeasureSpec widthSpec, MeasureSpec heightSp
         skippedMeasure = true;
       }
     } else {
-      // With no width to share yet, it is as wide as it likes to be.
-      if (useExcessSpace) params.width = LayoutParams::kWrapContent;
-
       // Once a child has a weight, each may have all the width, and is shrunk below.
       const Int usedWidth = totalWeight == 0 ? totalLength_ : Int(0);
-      measureChildBeforeLayout(child, i, widthSpec, usedWidth, heightSpec, 0);
+      {
+        // With no width to share yet, it is as wide as it likes to be.
+        std::optional<TemporarySize> wrapping;
+        if (useExcessSpace) wrapping.emplace(params.width, LayoutParams::kWrapContent);
+        measureChildBeforeLayout(child, i, widthSpec, usedWidth, heightSpec, 0);
+      }
 
       const Int childWidth = child.getMeasuredWidth();
-      if (useExcessSpace) {
-        params.width = 0;
-        usedExcessSpace += childWidth;
-      }
+      if (useExcessSpace) usedExcessSpace += childWidth;
 
       addToTotal(childWidth + params.leftMargin + params.rightMargin +
                  getNextLocationOffset(child));
@@ -558,10 +568,8 @@ void LinearLayout::forceUniformHeight(MeasureSpec widthSpec) {
     LayoutParams& params = paramsOf(*child);
     if (params.height != LayoutParams::kMatchParent) continue;
     // It keeps the width it has.
-    const int32_t oldWidth = params.width;
-    params.width = child->getMeasuredWidth();
+    const TemporarySize measured(params.width, child->getMeasuredWidth());
     measureChildWithMargins(*child, widthSpec, 0, uniformSpec, 0);
-    params.width = oldWidth;
   }
 }
 

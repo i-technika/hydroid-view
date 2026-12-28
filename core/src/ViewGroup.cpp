@@ -48,13 +48,22 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
         "The specified child already has a parent. You must call removeView() on the child's "
         "parent first.");
   }
+  for (const View* view = this; view; view = view->parent_) {
+    if (view == child) throw std::logic_error("Cannot add a view to itself or to one in it");
+  }
   if (index > getChildCount()) throw std::out_of_range("The index is above the number of children");
 
   requestLayout();
-  if (!checkLayoutParams(*params)) params = generateLayoutParams(params);
-  child->setLayoutParams(std::move(params));
+  if (!checkLayoutParams(*params)) {
+    params = generateLayoutParams(params);
+    if (!params) throw std::invalid_argument("The layout params cannot be null");
+  }
+  child->params_ = std::move(params);
+  child->params_->resolveLayoutDirection(child->direction_);
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
+  // Now that it has a parent, as it is no root that asks the platform for a layout.
+  child->requestLayout();
   if (child->isLayoutDirectionInherited()) {
     child->resetRtlProperties();
     // Before the child is measured, as its parent reads its params before that, and a view that is

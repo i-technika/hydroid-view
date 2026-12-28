@@ -148,8 +148,8 @@ open class HView: UIView {
     guard isLayoutRoot else { return }
     updateInheritedDirection()
     let scale = pixelScale
-    let width = Int32((bounds.width * scale).rounded())
-    let height = Int32((bounds.height * scale).rounded())
+    let width = bounds.width.nearestPixels(scale)
+    let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
 
     // The height was for another width, which matters to what wraps its lines.
@@ -175,7 +175,7 @@ open class HView: UIView {
     let width = node.measuredWidth
     var forWidth = width
     if bounds.width > 0 {
-      forWidth = Int32((bounds.width * scale).rounded())
+      forWidth = bounds.width.nearestPixels(scale)
       let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
       HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
     }

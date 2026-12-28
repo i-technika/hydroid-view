@@ -184,9 +184,10 @@ std::vector<View*> RelativeLayout::sortChildren(const Rule* rules, size_t ruleCo
 
 void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   if (dirtyHierarchy_) {
-    dirtyHierarchy_ = false;
     sortedVerticalChildren_ = sortChildren(kVerticalRules, std::size(kVerticalRules));
     sortedHorizontalChildren_ = sortChildren(kHorizontalRules, std::size(kHorizontalRules));
+    // Only now, as either may fail.
+    dirtyHierarchy_ = false;
   }
 
   Int myWidth = widthSpec.mode() != MeasureSpec::Mode::Unspecified ? widthSpec.size() : -1;
