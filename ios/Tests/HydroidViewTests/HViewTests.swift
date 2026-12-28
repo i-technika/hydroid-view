@@ -811,18 +811,23 @@ final class HViewTests: XCTestCase {
   }
 
   func testFollowsTheGroupAroundInAWindow() {
-    let (group, card, _, box) = makeCard()
-    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
-    outer.layoutDirection = .rtl
-    let holder = UIView()
-    outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
     let window = UIWindow(frame: points(0, 0, 300, 300))
-    window.addSubview(group)
-    window.addSubview(outer)
+    // In views of UIKit, as an HViewGroup tells what is in those that come and go.
+    let holders = [HView.LayoutDirection.ltr, .rtl].map { direction -> UIView in
+      let group = HFrameLayout(frame: points(0, 0, 300, 300))
+      group.layoutDirection = direction
+      let holder = UIView()
+      group.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+      window.addSubview(group)
+      return holder
+    }
+    let (_, card, _, box) = makeCard()
+    card.removeFromSuperview()
+    holders[0].addSubview(card)
     window.layoutIfNeeded()
     assertFrame(box, 0, 0, 10, 10)
     card.removeFromSuperview()
-    holder.addSubview(card)
+    holders[1].addSubview(card)
     window.layoutIfNeeded()
     assertFrame(box, 80, 0, 10, 10)
   }
