@@ -78,7 +78,7 @@ void Flow::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   // its stack overflow.
   if (measuring_) return;
   struct Measuring {
-    explicit Measuring(bool& flag) : flag(flag) { flag = true; }
+    explicit Measuring(bool& now) : flag(now) { flag = true; }
     ~Measuring() { flag = false; }
     bool& flag;
   };
