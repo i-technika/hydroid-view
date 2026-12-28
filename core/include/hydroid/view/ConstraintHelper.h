@@ -49,7 +49,8 @@ class ConstraintHelper : public View {
     measure(widthSpec, heightSpec);
   }
 
-  const std::unique_ptr<constraint::HelperWidget> widget_;
+  // Its layout has it as well, as this may be destroyed while that is being solved.
+  const std::shared_ptr<constraint::HelperWidget> widget_;
 
  private:
   friend class ConstraintLayout;

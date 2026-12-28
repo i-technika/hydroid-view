@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "LayoutPass.h"
 #include "hydroid/view/ViewGroup.h"
 
 namespace hydroid::view {
@@ -36,7 +37,7 @@ void View::setLayoutParams(std::shared_ptr<LayoutParams> params) {
   if (parent_ && !parent_->checkLayoutParams(*params)) {
     throw std::invalid_argument("The layout params are not of the kind of the parent");
   }
-  params_ = std::move(params);
+  LayoutPass::keep(std::exchange(params_, std::move(params)));
   params_->resolveLayoutDirection(direction_);
   if (parent_) {
     parent_->onSetLayoutParams(*this);
@@ -165,6 +166,7 @@ bool View::resolveLayoutDirection() {
 }
 
 void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  const LayoutPass pass;
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
 
   // A view that already has the exact size asked for is not measured again.
@@ -218,6 +220,7 @@ int32_t View::getMeasuredState() const {
 }
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
+  const LayoutPass pass;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
     measureNeededBeforeLayout_ = false;

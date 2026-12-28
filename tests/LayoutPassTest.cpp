@@ -1,0 +1,318 @@
+// What a child may do to its layout while that measures or lays it out. The job with ASan is the
+// one that sees most of what goes wrong here.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "TestView.h"
+#include "hydroid/view/Barrier.h"
+#include "hydroid/view/ConstraintLayout.h"
+#include "hydroid/view/Flow.h"
+#include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/GridLayout.h"
+#include "hydroid/view/LinearLayout.h"
+#include "hydroid/view/Placeholder.h"
+#include "hydroid/view/RelativeLayout.h"
+#include "hydroid/view/TableLayout.h"
+#include "hydroid/view/TableRow.h"
+
+namespace hydroid::view {
+namespace {
+
+enum class When { Measure, Layout };
+
+// Does something once, the `call`th time that it is measured or laid out.
+class ActingView : public TestView {
+ public:
+  explicit ActingView(int32_t id) : TestView(10 * id, 5 * id, id) { setId(id); }
+
+  void act(When when, int call, std::function<void()> action) {
+    when_ = when;
+    callsLeft_ = call;
+    action_ = std::move(action);
+  }
+  bool hasActed() const { return !action_; }
+
+ protected:
+  void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
+    TestView::onMeasure(widthSpec, heightSpec);
+    called(When::Measure);
+  }
+  void onLayout(bool, Int, Int, Int, Int) override { called(When::Layout); }
+
+ private:
+  void called(When when) {
+    if (action_ && when == when_ && --callsLeft_ == 0) std::exchange(action_, nullptr)();
+  }
+
+  When when_ = When::Measure;
+  int callsLeft_ = 0;
+  std::function<void()> action_;
+};
+
+template <class Layout>
+std::shared_ptr<typename Layout::LayoutParams> paramsFor(int32_t id) {
+  const LayoutParams size(LayoutParams::kMatchParent, LayoutParams::kWrapContent);
+  auto params = std::make_shared<typename Layout::LayoutParams>(size);
+  if constexpr (std::is_same_v<Layout, ConstraintLayout>) {
+    params->width = id % 2 == 0 ? 0 : LayoutParams::kWrapContent;
+    params->leftToLeft = ConstraintLayout::LayoutParams::kParentId;
+    params->rightToRight = ConstraintLayout::LayoutParams::kParentId;
+    if (id == 1) {
+      params->topToTop = ConstraintLayout::LayoutParams::kParentId;
+    } else {
+      params->topToBottom = id - 1;
+    }
+  } else if constexpr (std::is_same_v<Layout, RelativeLayout>) {
+    params->addRule(RelativeLayout::kBelow, id - 1);
+  }
+  return params;
+}
+
+template <class Layout>
+struct Tree {
+  explicit Tree(const std::vector<int32_t>& ids) {
+    for (const int32_t id : ids) add(id);
+  }
+
+  ActingView& add(int32_t id, int32_t index = -1) {
+    views.push_back(std::make_unique<ActingView>(id));
+    root.addView(views.back().get(), index, paramsFor<Layout>(id));
+    return *views.back();
+  }
+  void destroy(const View* view) {
+    views.erase(std::find_if(views.begin(), views.end(),
+                             [view](const auto& own) { return own.get() == view; }));
+  }
+  void run() {
+    // Not exactly, for the children that are as wide as the layout to be measured again.
+    measureAndLayout(root, MeasureSpec::atMost(200), MeasureSpec::atMost(300));
+  }
+  std::vector<std::pair<int32_t, Frame>> frames() const {
+    std::vector<std::pair<int32_t, Frame>> found;
+    for (int32_t i = 0; i < root.getChildCount(); ++i) {
+      found.emplace_back(root.getChildAt(i)->getId(), frameOf(*root.getChildAt(i)));
+    }
+    return found;
+  }
+
+  Layout root;
+  std::vector<std::unique_ptr<ActingView>> views;
+};
+
+struct Action {
+  std::string name;
+  // Whether it is something that the actor does to another child.
+  bool toOther;
+  std::function<void(ViewGroup& root, ActingView& child, std::function<void(int32_t)> add,
+                     std::function<void()> destroy, std::function<void()> setParams)>
+      run;
+};
+
+const std::vector<Action>& actions() {
+  using Add = std::function<void(int32_t)>;
+  using Do = std::function<void()>;
+  static const std::vector<Action> all{
+      {"sets its params", false,
+       [](ViewGroup&, ActingView&, const Add&, const Do&, const Do& setParams) { setParams(); }},
+      {"leaves", false,
+       [](ViewGroup& root, ActingView& child, const Add&, const Do&, const Do&) {
+         root.removeView(&child);
+       }},
+      {"adds one at the start", false,
+       [](ViewGroup&, ActingView&, const Add& add, const Do&, const Do&) { add(0); }},
+      {"adds one at the end", false,
+       [](ViewGroup&, ActingView&, const Add& add, const Do&, const Do&) { add(-1); }},
+      {"sets the params of another", true,
+       [](ViewGroup&, ActingView&, const Add&, const Do&, const Do& setParams) { setParams(); }},
+      {"removes another", true,
+       [](ViewGroup& root, ActingView& child, const Add&, const Do&, const Do&) {
+         root.removeView(&child);
+       }},
+      {"destroys another", true,
+       [](ViewGroup&, ActingView&, const Add&, const Do& destroy, const Do&) { destroy(); }},
+      {"puts one in the place of another", true,
+       [](ViewGroup&, ActingView&, const Add& add, const Do& destroy, const Do&) {
+         destroy();
+         add(-1);
+       }},
+  };
+  return all;
+}
+
+template <class Layout>
+class LayoutPassTest : public testing::Test {};
+
+using Layouts = testing::Types<FrameLayout, LinearLayout, RelativeLayout, GridLayout, TableLayout,
+                               TableRow, ConstraintLayout>;
+TYPED_TEST_SUITE(LayoutPassTest, Layouts);
+
+TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildren) {
+  int acted = 0;
+  for (const Action& action : actions()) {
+    for (const When when : {When::Measure, When::Layout}) {
+      for (int call = 1; call <= 3; ++call) {
+        for (size_t actor = 0; actor < 3; ++actor) {
+          for (size_t other = 0; other < 3; ++other) {
+            if (action.toOther == (other == actor)) continue;
+            SCOPED_TRACE(action.name + (when == When::Measure ? ", measure " : ", layout ") +
+                         std::to_string(call) + ", child " + std::to_string(actor) + " to " +
+                         std::to_string(other));
+            Tree<TypeParam> tree({1, 2, 3});
+            ActingView& target = *tree.views[action.toOther ? other : actor];
+            tree.views[actor]->act(when, call, [&] {
+              action.run(
+                  tree.root, target, [&](int32_t index) { tree.add(4, index); },
+                  [&] { tree.destroy(&target); },
+                  [&] { target.setLayoutParams(paramsFor<TypeParam>(target.getId())); });
+            });
+            const bool hasActed = [&] {
+              const ActingView& view = *tree.views[actor];
+              tree.run();
+              return view.hasActed();
+            }();
+            if (!hasActed) {
+              if (!action.toOther) break;
+              continue;
+            }
+            ++acted;
+
+            // The next one has nothing left of what the change came into.
+            tree.root.requestLayout();
+            for (const auto& view : tree.views) view->requestLayout();
+            tree.run();
+            std::vector<int32_t> ids;
+            for (int32_t i = 0; i < tree.root.getChildCount(); ++i) {
+              ids.push_back(tree.root.getChildAt(i)->getId());
+            }
+            Tree<TypeParam> fresh(ids);
+            fresh.run();
+            EXPECT_EQ(tree.frames(), fresh.frames());
+            if (!action.toOther) break;
+          }
+        }
+      }
+    }
+  }
+  // Each child is measured and laid out at least once.
+  EXPECT_GE(acted, 2 * (4 * 3 + 4 * 3 * 2));
+}
+
+// The params of the new parent have none of what the old one looks for in them.
+TYPED_TEST(LayoutPassTest, LetsAChildGoToAnotherKindOfParent) {
+  for (const When when : {When::Measure, When::Layout}) {
+    Tree<TypeParam> tree({1, 2, 3});
+    ViewGroup other;
+    ActingView& child = *tree.views[1];
+    child.act(when, 1, [&] {
+      tree.root.removeView(&child);
+      other.addView(&child, -1, std::make_shared<LayoutParams>(1, 1));
+      child.setLayoutParams(std::make_shared<LayoutParams>(1, 1));
+    });
+    tree.run();
+    EXPECT_TRUE(child.hasActed());
+    EXPECT_EQ(child.getParent(), &other);
+    EXPECT_EQ(tree.root.getChildCount(), 2);
+  }
+}
+
+TEST(LayoutPass, LetsACellChangeTheRows) {
+  for (const When when : {When::Measure, When::Layout}) {
+    for (int call = 1; call <= 2; ++call) {
+      for (const size_t destroyed : {size_t{0}, size_t{2}}) {
+        TableLayout table;
+        table.setStretchAllColumns(true);
+        std::vector<std::unique_ptr<TableRow>> rows;
+        std::vector<std::unique_ptr<ActingView>> cells;
+        for (size_t i = 0; i < 6; ++i) {
+          if (i % 2 == 0) {
+            rows.push_back(std::make_unique<TableRow>());
+            table.addView(rows.back().get());
+          }
+          cells.push_back(std::make_unique<ActingView>(static_cast<int32_t>(i) + 1));
+          rows.back()->addView(cells.back().get());
+        }
+        ActingView& actor = *cells[2];
+        actor.act(when, call, [&] {
+          rows[destroyed].reset();
+          table.removeView(rows[1].get());
+          rows[1]->removeView(cells[3].get());
+        });
+        measureAndLayout(table, 200, 300);
+        EXPECT_EQ(actor.hasActed(), when == When::Measure || call == 1);
+        EXPECT_EQ(table.getChildCount(), actor.hasActed() ? 1 : 3);
+      }
+    }
+  }
+}
+
+TEST(LayoutPass, LetsAChildDestroyTheHelpersOfAConstraintLayout) {
+  for (const When when : {When::Measure, When::Layout}) {
+    for (int call = 1; call <= 3; ++call) {
+      for (size_t destroyed = 0; destroyed < 2; ++destroyed) {
+        SCOPED_TRACE(std::to_string(call) + ", " + std::to_string(destroyed));
+        Tree<ConstraintLayout> tree({1, 2, 3});
+        auto barrier = std::make_unique<Barrier>();
+        barrier->setId(5);
+        barrier->setReferencedIds({1, 2, 3});
+        auto placeholder = std::make_unique<Placeholder>();
+        placeholder->setContentId(3);
+        tree.root.addView(barrier.get());
+        tree.root.addView(placeholder.get());
+        ActingView& after = tree.add(6);
+        const auto params = paramsFor<ConstraintLayout>(6);
+        params->leftToLeft = ConstraintLayout::LayoutParams::kUnset;
+        params->startToEnd = 5;
+        params->topToBottom = ConstraintLayout::LayoutParams::kUnset;
+        params->topToTop = ConstraintLayout::LayoutParams::kParentId;
+        after.setLayoutParams(params);
+
+        tree.views[1]->act(when, call, [&] {
+          if (destroyed == 0) {
+            barrier.reset();
+          } else {
+            placeholder.reset();
+          }
+        });
+        tree.run();
+        tree.root.requestLayout();
+        tree.run();
+        EXPECT_EQ(after.getHeight(), 30);
+      }
+    }
+  }
+}
+
+// A flow measures those in it by itself, and is measured itself as it does.
+TEST(LayoutPass, LetsAChildOfAFlowChangeTheChildren) {
+  for (int call = 1; call <= 3; ++call) {
+    for (int action = 0; action < 3; ++action) {
+      SCOPED_TRACE(std::to_string(call) + ", " + std::to_string(action));
+      Tree<ConstraintLayout> tree({1, 2, 3});
+      Flow flow;
+      flow.setReferencedIds({1, 2, 3});
+      flow.setWrapMode(Flow::WrapMode::Chain);
+      tree.root.addView(&flow);
+      ActingView& actor = *tree.views[1];
+      actor.act(When::Measure, call, [&] {
+        if (action == 0) tree.root.removeView(&flow);
+        if (action == 1) tree.root.removeView(&actor);
+        if (action == 2) tree.destroy(tree.views[2].get());
+      });
+      tree.run();
+      tree.root.requestLayout();
+      tree.run();
+      EXPECT_EQ(tree.views[0]->getHeight(), 5);
+    }
+  }
+}
+
+}  // namespace
+}  // namespace hydroid::view

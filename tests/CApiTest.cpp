@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <string>
 #include <utility>
 
 #include "hydroid/view/MeasureSpec.h"
@@ -423,4 +425,75 @@ TEST(CApi, PutsViewsInAFlow) {
   EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_LEFT), 0);
   EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_LEFT), 15);
   EXPECT_EQ(hydroid_view_get_int(flow.view, HYDROID_VIEW_RIGHT), 25);
+}
+
+namespace {
+
+// Does something once, as it is measured or laid out.
+struct Acting {
+  explicit Acting(hydroid_view_kind kind = HYDROID_VIEW_KIND_VIEW) {
+    hydroid_view_callbacks callbacks{};
+    callbacks.on_measure = [](void* self, int32_t width, int32_t height) {
+      auto& acting = *static_cast<Acting*>(self);
+      hydroid_view_base_on_measure(acting.view, width, height);
+      if (acting.onMeasure) std::exchange(acting.onMeasure, nullptr)();
+    };
+    callbacks.on_layout = [](void* self, bool changed, int32_t left, int32_t top, int32_t right,
+                             int32_t bottom) {
+      auto& acting = *static_cast<Acting*>(self);
+      ++acting.layouts;
+      hydroid_view_base_on_layout(acting.view, changed, left, top, right, bottom);
+      if (acting.onLayout) std::exchange(acting.onLayout, nullptr)();
+    };
+    view = hydroid_view_create(kind, &callbacks, this);
+  }
+  Acting(const Acting&) = delete;
+  Acting& operator=(const Acting&) = delete;
+  ~Acting() { destroy(); }
+
+  void destroy() {
+    if (view) hydroid_view_destroy(std::exchange(view, nullptr));
+  }
+
+  hydroid_view* view;
+  std::function<void()> onMeasure;
+  std::function<void()> onLayout;
+  int layouts = 0;
+};
+
+}  // namespace
+
+TEST(CApi, DestroysAViewThatIsBeingMeasuredOrLaidOut) {
+  for (const hydroid_view_kind kind :
+       {HYDROID_VIEW_KIND_FRAME_LAYOUT, HYDROID_VIEW_KIND_LINEAR_LAYOUT,
+        HYDROID_VIEW_KIND_RELATIVE_LAYOUT, HYDROID_VIEW_KIND_TABLE_LAYOUT,
+        HYDROID_VIEW_KIND_TABLE_ROW, HYDROID_VIEW_KIND_GRID_LAYOUT,
+        HYDROID_VIEW_KIND_CONSTRAINT_LAYOUT}) {
+    for (const bool parent : {false, true}) {
+      for (const bool inLayout : {false, true}) {
+        SCOPED_TRACE(std::to_string(kind) + (parent ? ", parent" : ", self") +
+                     (inLayout ? ", layout" : ", measure"));
+        Acting root(HYDROID_VIEW_KIND_FRAME_LAYOUT);
+        Acting group(kind);
+        Acting first, acting, last;
+        hydroid_view_group_add(root.view, group.view, -1);
+        for (const Acting* child : {&first, &acting, &last}) {
+          hydroid_view_group_add(group.view, child->view, -1);
+        }
+        (inLayout ? acting.onLayout : acting.onMeasure) = [&] {
+          (parent ? group : acting).destroy();
+        };
+        hydroid_view_measure(root.view, exactly(100), exactly(100));
+        hydroid_view_layout(root.view, 0, 0, 100, 100);
+        EXPECT_EQ((parent ? group : acting).view, nullptr);
+
+        // The others go on, where they still have a parent.
+        first.layouts = 0;
+        for (const Acting* view : {&first, &last, &root}) hydroid_view_request_layout(view->view);
+        hydroid_view_measure(root.view, exactly(100), exactly(100));
+        hydroid_view_layout(root.view, 0, 0, 100, 100);
+        EXPECT_EQ(first.layouts, parent ? 0 : 1);
+      }
+    }
+  }
 }

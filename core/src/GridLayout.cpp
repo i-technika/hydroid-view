@@ -590,7 +590,11 @@ void GridLayout::onViewRemoved(View&) { invalidateStructure(); }
 
 void GridLayout::onSetLayoutParams(View&) { invalidateStructure(); }
 
-void GridLayout::onChildVisibilityChanged(View&) { invalidateStructure(); }
+void GridLayout::onChildVisibilityChanged(View&) {
+  // The children keep their cells.
+  horizontal_.invalidateStructure();
+  vertical_.invalidateStructure();
+}
 
 Int GridLayout::getOwnMargin(const View& child, bool horizontal, bool leading) const {
   const LayoutParams& params = paramsOf(child);
@@ -699,6 +703,8 @@ void GridLayout::measureInCells(View& child, MeasureSpec widthSpec, MeasureSpec 
 void GridLayout::measureCells(MeasureSpec widthSpec, MeasureSpec heightSpec, bool firstPass) {
   const bool horizontal = orientation_ == Orientation::Horizontal;
   for (int32_t i = 0; i < getChildCount(); ++i) {
+    // Those with no cells yet, if one before this has added a child or has changed its params.
+    if (!placedSpecs_) placeChildrenIfNeeded();
     View& child = *getChildAt(i);
     if (isGone(child)) continue;
     const LayoutParams& params = paramsOf(child);
@@ -717,6 +723,7 @@ void GridLayout::measureCells(MeasureSpec widthSpec, MeasureSpec heightSpec, boo
     measureInCells(child, widthSpec, heightSpec, horizontal ? size : Int(params.width),
                    horizontal ? Int(params.height) : size);
   }
+  if (!placedSpecs_) placeChildrenIfNeeded();
 }
 
 void GridLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
@@ -748,19 +755,25 @@ void GridLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 }
 
 void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
-  placeChildrenIfNeeded();
-
   const Int targetWidth = right - left;
-  horizontal_.layout(targetWidth - getPaddingLeft() - getPaddingRight());
-  vertical_.layout(bottom - top - getPaddingTop() - getPaddingBottom());
   // Copies, as a child that requests a layout during this one has them found out again.
-  const std::vector<Int> columns = horizontal_.getLocations();
-  const std::vector<Int> rows = vertical_.getLocations();
+  std::vector<Int> columns;
+  std::vector<Int> rows;
+  const auto place = [&] {
+    placeChildrenIfNeeded();
+    horizontal_.layout(targetWidth - getPaddingLeft() - getPaddingRight());
+    vertical_.layout(bottom - top - getPaddingTop() - getPaddingBottom());
+    columns = horizontal_.getLocations();
+    rows = vertical_.getLocations();
+  };
+  place();
   const auto at = [](const std::vector<Int>& locations, Int index) {
     return locations.at(static_cast<size_t>(int32_t{index}));
   };
 
   for (int32_t i = 0; i < getChildCount(); ++i) {
+    // As in measureCells.
+    if (!placedSpecs_) place();
     View& child = *getChildAt(i);
     if (isGone(child)) continue;
     const Spec& column = specOf(child, true);

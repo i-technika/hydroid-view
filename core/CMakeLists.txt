@@ -9,6 +9,7 @@ add_library(hydroid-view-core
   src/GridLayout.cpp
   src/Guideline.cpp
   src/LayoutParams.cpp
+  src/LayoutPass.cpp
   src/LinearLayout.cpp
   src/MeasureSpec.cpp
   src/Placeholder.cpp

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "LayoutPass.h"
 #include "hydroid/view/Barrier.h"
 #include "hydroid/view/ConstraintHelper.h"
 #include "hydroid/view/ConstraintLayout.h"
@@ -475,7 +476,17 @@ hydroid_view* hydroid_view_create(hydroid_view_kind kind, const hydroid_view_cal
 
 void hydroid_view_destroy(hydroid_view* view) noexcept {
   view->callbacks = {};
-  delete view;
+  if (!LayoutPass::isRunning()) {
+    delete view;
+    return;
+  }
+  // It may be the one that is being measured, or above that.
+  View& leaving = view->view();
+  if (leaving.getParent()) leaving.getParent()->removeView(&leaving);
+  if (auto* group = dynamic_cast<ViewGroup*>(&leaving)) {
+    while (group->getChildCount() > 0) group->removeView(group->getChildAt(0));
+  }
+  LayoutPass::keep(std::shared_ptr<hydroid_view>(view));
 }
 
 int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexcept {

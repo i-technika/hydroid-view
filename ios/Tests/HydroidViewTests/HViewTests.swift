@@ -31,6 +31,18 @@ private class Box: HView {
   }
 }
 
+/// Does something once, as it is measured.
+private class Acting: Box {
+  var action: (() -> Void)?
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    super.onMeasure(widthSpec, heightSpec)
+    let action = self.action
+    self.action = nil
+    action?()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -385,6 +397,44 @@ final class HViewTests: XCTestCase {
   }
 
   // MARK: - The rules of Android
+
+  func testLetsASubviewRemoveOthersAsItIsMeasured() {
+    let groups: [HViewGroup] = [
+      HFrameLayout(), HLinearLayout(.vertical), HRelativeLayout(), HGridLayout(), HTableLayout(),
+      HTableRow(), HConstraintLayout(),
+    ]
+    for group in groups {
+      let acting = Acting(20, 10)
+      weak var first: Box?
+      weak var last: UILabel?
+      autoreleasepool {
+        let box = Box(20, 10)
+        let label = makeLabel("text")
+        for view in [box, acting, label] { group.addSubview(view) }
+        first = box
+        last = label
+      }
+      acting.action = { [unowned acting] in
+        autoreleasepool {
+          first?.removeFromSuperview()
+          last?.removeFromSuperview()
+          acting.layoutParams = group.generateDefaultLayoutParams()
+        }
+      }
+      group.frame = points(0, 0, 100, 100)
+      group.layoutIfNeeded()
+      XCTAssertNil(acting.action, "\(type(of: group))")
+      XCTAssertNil(first, "\(type(of: group))")
+      XCTAssertNil(last, "\(type(of: group))")
+      XCTAssertEqual(group.subviews, [acting])
+      XCTAssertEqual(acting.measuredHeight, 10)
+
+      acting.action = { [unowned acting] in acting.removeFromSuperview() }
+      acting.requestLayout()
+      group.layoutIfNeeded()
+      XCTAssertEqual(group.subviews, [])
+    }
+  }
 
   func testGoesFromRightToLeft() {
     let row = HLinearLayout(.horizontal)

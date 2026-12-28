@@ -331,7 +331,8 @@ typedef enum hydroid_view_attr {
 hydroid_view* hydroid_view_create(hydroid_view_kind kind,
                                   const hydroid_view_callbacks* HYDROID_VIEW_NULLABLE callbacks,
                                   void* HYDROID_VIEW_NULLABLE context) HYDROID_VIEW_NOEXCEPT;
-/* The view leaves its parent and its children, and has no more callbacks. */
+/* The view leaves its parent and its children, and has no more callbacks. A callback may do this to
+ * any view, also to the one it is of or to one above that. */
 void hydroid_view_destroy(hydroid_view* view) HYDROID_VIEW_NOEXCEPT;
 
 int32_t hydroid_view_get_int(hydroid_view* view, hydroid_view_attr attr) HYDROID_VIEW_NOEXCEPT;

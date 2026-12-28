@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "LayoutPass.h"
+
 namespace hydroid::view {
 
 ViewGroup::~ViewGroup() {
@@ -74,13 +76,16 @@ void ViewGroup::detach(size_t index) {
   View* child = children_[index];
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
+  LayoutPass::keep(child->params_);
   if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
   onViewRemoved(*child);
 }
 
 bool ViewGroup::resolveRtlPropertiesIfNeeded() {
   if (!View::resolveRtlPropertiesIfNeeded()) return false;
-  for (View* child : children_) {
+  // By index, here and below, as a child may add or remove others.
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View* child = getChildAt(i);
     if (child->isLayoutDirectionInherited()) child->resolveRtlPropertiesIfNeeded();
   }
   return true;
@@ -88,7 +93,8 @@ bool ViewGroup::resolveRtlPropertiesIfNeeded() {
 
 void ViewGroup::resetRtlProperties() {
   View::resetRtlProperties();
-  for (View* child : children_) {
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View* child = getChildAt(i);
     if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
   }
 }
@@ -114,8 +120,9 @@ MeasureSpec ViewGroup::getChildMeasureSpec(MeasureSpec spec, Int padding, int32_
 }
 
 void ViewGroup::measureChildren(MeasureSpec widthSpec, MeasureSpec heightSpec) {
-  for (View* child : children_) {
-    if (child->getVisibility() != Visibility::Gone) measureChild(*child, widthSpec, heightSpec);
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View& child = *getChildAt(i);
+    if (child.getVisibility() != Visibility::Gone) measureChild(child, widthSpec, heightSpec);
   }
 }
 

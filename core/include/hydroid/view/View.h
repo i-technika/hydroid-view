@@ -27,6 +27,10 @@ enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
 // these and keeps the tree of these the same as the tree of its own. So a View owns neither its
 // parent nor its children, and one that is destroyed leaves both. All use is on the UI thread.
 //
+// During measure() and layout() views may be added, removed and destroyed, and have other params.
+// Only one that is itself being measured or laid out, as the parent of one that is, must not be
+// destroyed.
+//
 // What Android throws an exception for throws one here: std::logic_error or a subclass.
 class View {
  public:
