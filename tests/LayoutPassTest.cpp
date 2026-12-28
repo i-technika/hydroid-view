@@ -895,5 +895,108 @@ TEST(LayoutPass, RequestsALayoutOfATreeInTheLayoutOfAnother) {
   EXPECT_EQ(outer.requests, 1);
 }
 
+std::shared_ptr<LayoutParams> wrap() {
+  return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+}
+
+// A child is added to a group that comes later, and the container of both is hidden or leaves in
+// the same layout.
+TEST(LayoutPass, KeepsTheRequestOfAChildInAContainerThatIsHiddenOrLeaves) {
+  for (int how = 0; how < 4; ++how) {
+    SCOPED_TRACE(how);
+    ActingView adding(1);
+    ActingView hiding(2);
+    ActingView added(3);
+    FrameLayout later;
+    FrameLayout container;
+    container.addView(&adding, -1, wrap());
+    container.addView(&later, -1, wrap());
+    FrameLayout root;
+    root.addView(&container, -1, wrap());
+    root.addView(&hiding, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    ASSERT_FALSE(root.isLayoutRequested());
+    adding.act(When::Layout, 1, [&] {
+      later.addView(&added, -1, wrap());
+      if (how == 1) container.setVisibility(Visibility::Gone);
+    });
+    hiding.act(When::Layout, 1, [&] {
+      if (how == 2) container.setVisibility(Visibility::Gone);
+      if (how == 3) root.removeView(&container);
+    });
+    adding.requestLayout();
+    hiding.requestLayout();
+    measureAndLayout(root, 200, 100);
+    ASSERT_TRUE(adding.hasActed());
+    ASSERT_TRUE(hiding.hasActed());
+    measureAndLayout(root, 200, 100);
+    if (how == 3) root.addView(&container, 0, wrap());
+    container.setVisibility(Visibility::Visible);
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    EXPECT_EQ(added.getWidth(), 30);
+  }
+}
+
+// A card with sizes from elsewhere and a new title is added, and a line in it hidden after that.
+TEST(LayoutPass, KeepsTheRequestsInAGroupThatIsAddedAndHidesAView) {
+  for (int how = 0; how < 3; ++how) {
+    SCOPED_TRACE(how);
+    ActingView title(1);
+    ActingView subtitle(2);
+    LinearLayout lines;
+    lines.setOrientation(LinearLayout::Orientation::Vertical);
+    lines.addView(&title, -1, wrap());
+    lines.addView(&subtitle, -1, wrap());
+    FrameLayout card;
+    card.addView(&lines, -1, wrap());
+    FrameLayout before;
+    before.addView(&card, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(before, 200, 100);
+    before.removeView(&card);
+
+    ActingView actor(3);
+    FrameLayout later;
+    FrameLayout root;
+    root.addView(&actor, -1, wrap());
+    root.addView(&later, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    title.wantedWidth = 90;
+    title.requestLayout();
+    if (how == 2) subtitle.setVisibility(Visibility::Gone);
+    actor.act(When::Layout, 1, [&] {
+      later.addView(&card, -1, wrap());
+      if (how == 1) subtitle.setVisibility(Visibility::Gone);
+    });
+    actor.requestLayout();
+    later.requestLayout();
+    measureAndLayout(root, 200, 100);
+    ASSERT_TRUE(actor.hasActed());
+    EXPECT_TRUE(root.isLayoutRequested());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    EXPECT_EQ(title.getWidth(), 90);
+    EXPECT_EQ(card.getHeight(), how == 0 ? 15 : 5);
+  }
+}
+
+// The root of a layout in the layout of another gets that one as its parent.
+TEST(LayoutPass, LaysOutARootThatIsAddedToTheTreeAround) {
+  ActingView inside[2] = {ActingView(1), ActingView(2)};
+  Row inner({&inside[0], &inside[1]});
+  ActingView views[2] = {ActingView(1), ActingView(2)};
+  Row outer({&views[0], &views[1]});
+  outer.layOutFirst();
+  measureAndLayout(outer, 200, 100);
+  inner.layOutFirst();
+  inside[1].act(When::Layout, 1, [&] { outer.addView(&inner, -1, wrap()); });
+  views[0].act(When::Layout, 1, [&] { measureAndLayout(inner, 200, 100); });
+  views[0].requestLayout();
+  outer.requests = 0;
+  measureAndLayout(outer, 200, 100);
+  ASSERT_TRUE(inside[1].hasActed());
+  EXPECT_GE(outer.requests, 1);
+  for (int i = 0; i < 3; ++i) measureAndLayout(outer, 200, 100);
+  EXPECT_EQ(inner.getWidth(), 30);
+}
+
 }  // namespace
 }  // namespace hydroid::view

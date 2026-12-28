@@ -253,6 +253,8 @@ void View::layout(Int left, Int top, Int right, Int bottom) {
   LayoutRequests requests(*this);
   try {
     layoutInTree(left, top, right, bottom);
+    // It got a parent whose layout is running, and that has not measured it yet.
+    if (parent_ && addedInLayout_) forceLayout_ = true;
   } catch (...) {
     requests.fail();
     // As after a measure() that failed: the platform hears of the next request.

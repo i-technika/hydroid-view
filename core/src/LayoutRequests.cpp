@@ -59,7 +59,12 @@ View* LayoutRequests::startOfRequest(View& view) const {
   for (View* each = &view; each; each = each->getParent()) {
     const bool isGone = each->getVisibility() == Visibility::Gone;
     if (each == &root_) return isGone ? nullptr : start;
-    if (isGone) start = each->getParent();
+    if (isGone) {
+      start = each->getParent();
+    } else if (start != &view && each->addedInLayout_ == id_) {
+      // This one asks again itself, and those in it have requests from before the layout too.
+      start = each;
+    }
   }
   return nullptr;
 }
@@ -74,6 +79,14 @@ void LayoutRequests::requestAgain() {
   for (View*& view : views_) {
     View* start = view ? startOfRequest(*view) : nullptr;
     starts.push_back(start);
+    if (view && start != view && view->isLayoutRequested()) {
+      // Those around it may have been laid out since. They would not measure it once they are shown
+      // or in a layout again.
+      for (View* each = view->parent_; each && each != start && each != &root_;
+           each = each->parent_) {
+        each->forceLayout();
+      }
+    }
     if (start != view) view = nullptr;
   }
   // A request only goes on to those that have none yet.
