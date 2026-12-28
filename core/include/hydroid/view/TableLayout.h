@@ -46,6 +46,7 @@ class TableLayout : public LinearLayout {
   }
 
   void requestLayout() override;
+  void clearMeasureCache() override;
 
  protected:
   std::shared_ptr<view::LayoutParams> generateDefaultLayoutParams() override;

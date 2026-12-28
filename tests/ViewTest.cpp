@@ -105,6 +105,70 @@ TEST(View, AsksTheRootForLayoutOnce) {
   EXPECT_EQ(root.requests, 2);
 }
 
+TEST(View, AsksTheRootAgainAfterAMeasureWithNoLayout) {
+  Root root;
+  FrameLayout group;
+  TestView view(20, 10);
+  root.addView(&group);
+  group.addView(&view);
+  root.requests = 0;
+  view.requestLayout();
+  EXPECT_EQ(root.requests, 0);
+
+  for (int i = 1; i <= 2; ++i) {
+    root.measure(kUnspecified, kUnspecified);
+    EXPECT_EQ(root.requests, i - 1);
+    view.setMinimumWidth(100 * i);
+    view.setMinimumHeight(100 * i);
+    EXPECT_EQ(root.requests, i);
+  }
+  root.measure(kUnspecified, kUnspecified);
+  root.layout(0, 0, 100, 100);
+  EXPECT_EQ(root.requests, 2);
+}
+
+TEST(View, ForgetsTheSizesFromBeforeAChangeAfterAMeasureWithNoLayout) {
+  Root root;
+  FrameLayout groups[2];
+  TestView views[] = {{20, 10}, {20, 10}};
+  for (size_t i = 0; i < 2; ++i) {
+    groups[i].addView(&views[i]);
+    root.addView(&groups[i], -1, std::make_shared<FrameLayout::LayoutParams>(-2, -2));
+    views[i].setLayoutParams(std::make_shared<FrameLayout::LayoutParams>(-2, -2));
+  }
+  root.measure(kUnspecified, kUnspecified);
+  EXPECT_EQ(root.getMeasuredHeight(), 10);
+
+  // The second one is requested with no measure since the first.
+  for (TestView& view : views) {
+    view.wantedHeight = 100;
+    view.requestLayout();
+  }
+  measureAndLayout(root, 50, 50);
+  root.measure(kUnspecified, kUnspecified);
+  EXPECT_EQ(root.getMeasuredHeight(), 100);
+  for (const FrameLayout& group : groups) EXPECT_EQ(group.getMeasuredHeight(), 100);
+}
+
+TEST(View, DoesNotAskTheRootAgainDuringItsMeasureOrLayout) {
+  class Asking : public View {
+   protected:
+    void onMeasure(MeasureSpec, MeasureSpec) override {
+      requestLayout();
+      setMeasuredDimension(20, 10);
+    }
+    void onLayout(bool, Int, Int, Int, Int) override { requestLayout(); }
+  };
+  Root root;
+  Asking view;
+  root.addView(&view);
+  root.requests = 0;
+  root.measure(kUnspecified, kUnspecified);
+  root.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(50));
+  root.layout(0, 0, 50, 50);
+  EXPECT_EQ(root.requests, 0);
+}
+
 TEST(View, PaddingFollowsTheDirection) {
   View view;
   view.setPaddingRelative(1, 2, 3, 4);
