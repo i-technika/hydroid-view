@@ -159,34 +159,35 @@ void Node::apply(const std::string& token) {
       return;
     case 'p': {
       const auto size = toInts(rest);
-      params = hydroid_view_params_create(static_cast<hydroid_view_params_kind>(size.at(0)),
-                                          size.at(1), size.at(2));
+      params_ = hydroid_view_params_create(static_cast<hydroid_view_params_kind>(size.at(0)),
+                                           size.at(1), size.at(2));
       return;
     }
     case 'a':
-      hydroid_view_params_set_int(params, static_cast<hydroid_view_params_attr>(key), toInt(value));
+      hydroid_view_params_set_int(params_, static_cast<hydroid_view_params_attr>(key),
+                                  toInt(value));
       return;
     case 'b':
-      hydroid_view_params_set_float(params, static_cast<hydroid_view_params_attr>(key),
+      hydroid_view_params_set_float(params_, static_cast<hydroid_view_params_attr>(key),
                                     toFloat(value));
       return;
-    case 'r': hydroid_view_params_set_rule(params, key, toInt(value)); return;
+    case 'r': hydroid_view_params_set_rule(params_, key, toInt(value)); return;
     case 'g': {
       const auto parts = split(value, ',');
       hydroid_view_params_set_grid_spec(
-          params, key != 0,
+          params_, key != 0,
           {toInt(parts.at(0)), toInt(parts.at(1)), toInt(parts.at(2)), toFloat(parts.at(3))});
       return;
     }
     case 'c':
-      hydroid_view_params_set_constraint(params, static_cast<hydroid_view_constraint_attr>(key),
+      hydroid_view_params_set_constraint(params_, static_cast<hydroid_view_constraint_attr>(key),
                                          toInt(value));
       return;
     case 'd':
       hydroid_view_params_set_constraint_float(
-          params, static_cast<hydroid_view_constraint_attr>(key), toFloat(value));
+          params_, static_cast<hydroid_view_constraint_attr>(key), toFloat(value));
       return;
-    case 'R': hydroid_view_params_set_dimension_ratio(params, rest.c_str()); return;
+    case 'R': hydroid_view_params_set_dimension_ratio(params_, rest.c_str()); return;
     default: throw std::invalid_argument("What is " + token + '?');
   }
 }
