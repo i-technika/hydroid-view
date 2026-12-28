@@ -23,7 +23,8 @@ class ViewGroup : public View {
   int32_t indexOfChild(const View* child) const;
 
   // At the end where `index` is below 0. A child with no params gets the group's default ones, and
-  // params of another kind are made into the group's.
+  // params of another kind are made into the group's. Throws for a child that has a parent, or that
+  // this group is in.
   void addView(View* child, int32_t index = -1);
   void addView(View* child, int32_t index, std::shared_ptr<LayoutParams> params);
   void removeView(View* child);
