@@ -75,7 +75,8 @@ class View {
   // Ltr or Rtl. Ltr until it is resolved. That is once it is set, for one that is inherited as the
   // view comes into a parent whose own is resolved, or gets another one from
   // setInheritedLayoutDirection(), and in measure() at the latest. A view that leaves its parent
-  // keeps the inherited one until it is in a parent again or is measured.
+  // keeps the inherited one until it is in a parent again, or is measured with a layout requested
+  // or for another size.
   LayoutDirection getLayoutDirection() const { return direction_; }
   bool isLayoutRtl() const { return direction_ == LayoutDirection::Rtl; }
   bool isLayoutDirectionInherited() const { return rawDirection_ == LayoutDirection::Inherit; }
