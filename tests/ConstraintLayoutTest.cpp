@@ -371,6 +371,110 @@ TEST(ConstraintLayout, FlowsItsChildren) {
   EXPECT_EQ(b.getVisibility(), Visibility::Gone);
 }
 
+// What Android gives, with a request before each measure and without.
+TEST(ConstraintLayout, DisconnectsWhatNoLongerFitsInAnAlignedFlow) {
+  for (const bool requests : {false, true}) {
+    ConstraintLayout layout;
+    TestView a(80, 10);
+    TestView b(80, 10);
+    Flow flow;
+    flow.setReferencedIds({1, 2});
+    flow.setWrapMode(Flow::WrapMode::Aligned);
+    add(layout, a, 1, params(80, 10));
+    add(layout, b, 2, params(80, 10));
+    add(layout, flow, 3, params(Params::kMatchConstraint, kWrap, [](Params& p) {
+          atTopLeft(p);
+          p.rightToRight = kParent;
+        }));
+    measureAndLayout(layout, 200, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 200, 10}));
+    EXPECT_EQ(frameOf(a), (Frame{13, 0, 93, 10}));
+    EXPECT_EQ(frameOf(b), (Frame{107, 0, 187, 10}));
+
+    if (requests) a.requestLayout();
+    measureAndLayout(layout, 50, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 50, 0}));
+    EXPECT_EQ(frameOf(a), requests ? (Frame{0, 0, 80, 10}) : (Frame{13, -3, 93, 7}));
+    EXPECT_EQ(frameOf(b), requests ? (Frame{0, 0, 80, 10}) : (Frame{107, -3, 187, 7}));
+  }
+}
+
+// Before it is measured again a flow is solved with the lines it had.
+TEST(ConstraintLayout, KeepsTheSizeOfAFlowThatGetsAnotherOrientation) {
+  ConstraintLayout layout;
+  TestView views[3] = {{40, 10}, {40, 10}, {40, 10}};
+  for (int32_t i = 0; i < 3; ++i) add(layout, views[i], i + 1, params(kWrap, kWrap));
+  Flow flow;
+  flow.setReferencedIds({1, 2, 3});
+  flow.setWrapMode(Flow::WrapMode::Chain);
+  flow.setMaxElementsWrap(2);
+  add(layout, flow, 4, params(Params::kMatchConstraint, Params::kMatchConstraint, [](Params& p) {
+        atTopLeft(p);
+        p.rightToRight = kParent;
+        p.bottomToBottom = kParent;
+      }));
+  layout.measure(MeasureSpec::atMost(200), MeasureSpec::exactly(100));
+  flow.setOrientation(Flow::Orientation::Vertical);
+  for (int i = 0; i < 2; ++i) {
+    measureAndLayout(layout, MeasureSpec::atMost(200), MeasureSpec::exactly(101));
+    EXPECT_EQ(flow.getWidth(), 80);
+  }
+}
+
+// One that is gone is not measured again, and still has the lines it had.
+TEST(ConstraintLayout, ForgetsAViewThatLeavesAFlowThatIsGone) {
+  for (const auto mode : {Flow::WrapMode::None, Flow::WrapMode::Chain, Flow::WrapMode::Aligned}) {
+    ConstraintLayout layout;
+    TestView a(10, 10);
+    TestView c(10, 10);
+    Flow flow;
+    flow.setReferencedIds({1, 2});
+    flow.setWrapMode(mode);
+    add(layout, a, 1, params(kWrap, kWrap));
+    {
+      TestView largest(20, 20);
+      add(layout, largest, 2, params(kWrap, kWrap));
+      add(layout, c, 3, params(kWrap, kWrap));
+      add(layout, flow, 4, params(kWrap, kWrap, atTopLeft));
+      measureAndLayout(layout, 200, 100);
+      EXPECT_EQ(frameOf(flow), (Frame{0, 0, 30, 20}));
+
+      flow.setVisibility(Visibility::Gone);
+      flow.setReferencedIds({3, 1, 2});
+      measureAndLayout(layout, 200, 100);
+    }
+    measureAndLayout(layout, 200, 100);
+
+    flow.setVisibility(Visibility::Visible);
+    measureAndLayout(layout, 200, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 20, 10}));
+  }
+}
+
+TEST(ConstraintLayout, HasTwoFlowsWithEachOther) {
+  ConstraintLayout layout;
+  TestView a(20, 10);
+  Flow flows[2];
+  flows[0].setReferencedIds({1, 3});
+  flows[1].setReferencedIds({2});
+  add(layout, a, 1, params(kWrap, kWrap));
+  add(layout, flows[0], 2, params(kWrap, kWrap, atTopLeft));
+  add(layout, flows[1], 3, params(kWrap, kWrap, atTopLeft));
+  // Android has a stack overflow here. This one only has to end.
+  measureAndLayout(layout, 200, 100);
+  measureAndLayout(layout, 100, 100);
+
+  // What Android gives for a flow with one that is empty, which it has the size of from the second
+  // measure on.
+  flows[1].setReferencedIds({});
+  measureAndLayout(layout, 200, 100);
+  EXPECT_EQ(frameOf(flows[0]), (Frame{0, 0, 20, 10}));
+  EXPECT_EQ(frameOf(a), (Frame{-19, 0, 0, 10}));
+  measureAndLayout(layout, 100, 100);
+  EXPECT_EQ(frameOf(flows[0]), (Frame{0, 0, 20, 10}));
+  EXPECT_EQ(frameOf(a), (Frame{0, 0, 20, 10}));
+}
+
 TEST(ConstraintLayout, ForgetsAChildThatLeaves) {
   ConstraintLayout layout;
   Barrier barrier;

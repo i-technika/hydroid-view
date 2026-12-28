@@ -688,7 +688,6 @@ class Tree(
             if (chance(30)) int(3, random.nextInt(4), flow::setVerticalAlign)
             if (chance(50)) int(4, random.nextInt(20), flow::setHorizontalGap)
             if (chance(50)) int(5, random.nextInt(20), flow::setVerticalGap)
-            if (wrapMode == Flow.WRAP_ALIGNED) measureOnce = true
             if (chance(40)) int(6, random.nextInt(1, 4), flow::setMaxElementsWrap)
             if (chance(40)) int(7, random.nextInt(3), flow::setHorizontalStyle)
             if (chance(40)) int(8, random.nextInt(3), flow::setVerticalStyle)
@@ -737,13 +736,6 @@ class Tree(
             view.setContentId(id)
         }
     }
-
-    /**
-     * Whether only the first pass says something. An aligned Flow with not even one view that fits in a
-     * line leaves the views as they are in Android, but when it was measured before it disconnects them.
-     */
-    var measureOnce = false
-        private set
 
     // Last, as it needs all of the above.
     val root = make(rootKind, 0, null).view
