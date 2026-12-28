@@ -85,6 +85,9 @@ class Flow : public VirtualLayout {
   std::vector<Line> lines_;
   std::vector<ConstraintWidget*> biggestOfColumns_;
   std::vector<ConstraintWidget*> biggestOfRows_;
+  // Whether there were any of these two, ever.
+  bool wasAligned_ = false;
+  bool measuring_ = false;
 };
 
 }  // namespace hydroid::view::constraint

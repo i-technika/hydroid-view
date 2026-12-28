@@ -344,6 +344,54 @@ TEST(ConstraintLayout, FlowsItsChildren) {
   EXPECT_EQ(b.getVisibility(), Visibility::Gone);
 }
 
+// What Android gives, with a request before each measure and without.
+TEST(ConstraintLayout, DisconnectsWhatNoLongerFitsInAnAlignedFlow) {
+  for (const bool requests : {false, true}) {
+    ConstraintLayout layout;
+    TestView a(80, 10);
+    TestView b(80, 10);
+    Flow flow;
+    flow.setReferencedIds({1, 2});
+    flow.setWrapMode(Flow::WrapMode::Aligned);
+    add(layout, a, 1, params(kWrap, kWrap));
+    add(layout, b, 2, params(kWrap, kWrap));
+    add(layout, flow, 3, params(Params::kMatchConstraint, kWrap, [](Params& p) {
+          atTopLeft(p);
+          p.rightToRight = kParent;
+        }));
+    measureAndLayout(layout, 200, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 200, 10}));
+    EXPECT_EQ(frameOf(a), (Frame{13, 0, 93, 10}));
+    EXPECT_EQ(frameOf(b), (Frame{107, 0, 187, 10}));
+
+    if (requests) a.requestLayout();
+    measureAndLayout(layout, 50, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 50, 0}));
+    EXPECT_EQ(frameOf(a), requests ? (Frame{0, 0, 80, 10}) : (Frame{13, -3, 93, 7}));
+    EXPECT_EQ(frameOf(b), requests ? (Frame{0, 0, 80, 10}) : (Frame{107, -3, 187, 7}));
+  }
+}
+
+TEST(ConstraintLayout, HasTwoFlowsWithEachOther) {
+  ConstraintLayout layout;
+  TestView a(20, 10);
+  Flow flows[2];
+  flows[0].setReferencedIds({1, 3});
+  flows[1].setReferencedIds({2});
+  add(layout, a, 1, params(kWrap, kWrap));
+  add(layout, flows[0], 2, params(kWrap, kWrap, atTopLeft));
+  add(layout, flows[1], 3, params(kWrap, kWrap, atTopLeft));
+  for (const int32_t width : {200, 100}) {
+    measureAndLayout(layout, width, 100);
+    EXPECT_EQ(a.getWidth(), 20);
+    EXPECT_EQ(a.getHeight(), 10);
+  }
+  flows[1].setReferencedIds({});
+  measureAndLayout(layout, 200, 100);
+  EXPECT_EQ(frameOf(flows[0]), (Frame{0, 0, 20, 10}));
+  EXPECT_EQ(frameOf(a), (Frame{0, 0, 20, 10}));
+}
+
 TEST(ConstraintLayout, ForgetsAChildThatLeaves) {
   ConstraintLayout layout;
   Barrier barrier;

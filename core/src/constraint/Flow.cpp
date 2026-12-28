@@ -22,6 +22,15 @@ Int limitSize(Int size, MeasureSpec spec) {
   return size;
 }
 
+// Of a guideline as well, which has the same one for its begin() and end().
+ConstraintAnchor& beginOf(ConstraintWidget& widget, size_t orientation) {
+  return orientation == kHorizontal ? widget.left : widget.top;
+}
+
+ConstraintAnchor& endOf(ConstraintWidget& widget, size_t orientation) {
+  return orientation == kHorizontal ? widget.right : widget.bottom;
+}
+
 }  // namespace
 
 void Flow::updateConstraints() {
@@ -65,6 +74,15 @@ Int Flow::sizeOf(ConstraintWidget& widget, size_t sizeOrientation, Int max) {
 void Flow::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   measuredSize_ = {};
   needsSolverPass_ = false;
+  // Two of them may have each other. The one that is asked again is empty then, where Android has
+  // its stack overflow.
+  if (measuring_) return;
+  struct Measuring {
+    explicit Measuring(bool& flag) : flag(flag) { flag = true; }
+    ~Measuring() { flag = false; }
+    bool& flag;
+  };
+  const Measuring measuring(measuring_);
   if (!widgets.empty() && !measureChildren()) return;
 
   shown_.clear();
@@ -134,12 +152,12 @@ void Flow::measureLines(Int max, PerOrientation<Int>& measured) {
     line.fromPadding = {paddingLeft_, paddingTop_};
     line.toPadding = {paddingRight_, paddingBottom_};
     if (i > 0) {
-      line.from[across] = &lines_[i - 1].biggest->end(across);
+      line.from[across] = &endOf(*lines_[i - 1].biggest, across);
       line.fromPadding[across] = 0;
       measured[across] += gap[across];
     }
     if (i < lines_.size() - 1) {
-      line.to[across] = &lines_[i + 1].biggest->begin(across);
+      line.to[across] = &beginOf(*lines_[i + 1].biggest, across);
       line.toPadding[across] = 0;
     }
     measured[orientation] = hydroid::view::max(measured[orientation], lineSize(line, orientation));
@@ -228,6 +246,7 @@ void Flow::measureAligned(Int max, PerOrientation<Int>& measured) {
   for (; perLine > 0; perLine--) {
     const auto lineCount = static_cast<size_t>(
         std::ceil(static_cast<float>(shown_.size()) / static_cast<float>(perLine)));
+    wasAligned_ = true;
     biggestOfColumns_.assign(orientation == kHorizontal ? perLine : lineCount, nullptr);
     biggestOfRows_.assign(orientation == kHorizontal ? lineCount : perLine, nullptr);
     for (size_t column = 0; column < biggestOfColumns_.size(); column++) {
@@ -293,7 +312,7 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
   for (size_t i = 0; i < line.count; i++) {
     ConstraintWidget& widget = widgetAt(i);
     if (i == 0) {
-      widget.connect(widget.begin(orientation), *line.from[orientation],
+      widget.connect(beginOf(widget, orientation), *line.from[orientation],
                      line.fromPadding[orientation]);
     }
     if (&widget == shown_[line.start]) {
@@ -310,11 +329,12 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
       widget.bias[orientation] = reversed ? 1 - chainBias : chainBias;
     }
     if (i == line.count - 1) {
-      widget.connect(widget.end(orientation), *line.to[orientation], line.toPadding[orientation]);
+      widget.connect(endOf(widget, orientation), *line.to[orientation],
+                     line.toPadding[orientation]);
     }
     if (previous) {
-      widget.begin(orientation).connect(&previous->end(orientation), gap[orientation]);
-      previous->end(orientation).connect(&widget.begin(orientation), 0);
+      beginOf(widget, orientation).connect(&endOf(*previous, orientation), gap[orientation]);
+      endOf(*previous, orientation).connect(&beginOf(widget, orientation), 0);
     }
     if (&widget != line.biggest) {
       alignInLine(line, widget, *baselineWidget, isLast && index == 0, mirrored);
@@ -330,15 +350,15 @@ void Flow::connectAcross(Line& line, size_t index, bool mirrored) {
   biggest.chainStyle[across] = style[across];
   Int padding = line.fromPadding[across];
   if (index > 0) padding += gap[across];
-  ConstraintAnchor& nearSide = mirrored ? biggest.end(across) : biggest.begin(across);
-  ConstraintAnchor& farSide = mirrored ? biggest.begin(across) : biggest.end(across);
+  ConstraintAnchor& nearSide = mirrored ? endOf(biggest, across) : beginOf(biggest, across);
+  ConstraintAnchor& farSide = mirrored ? beginOf(biggest, across) : endOf(biggest, across);
   ConstraintAnchor* const nearTarget = mirrored ? line.to[across] : line.from[across];
   ConstraintAnchor* const farTarget = mirrored ? line.from[across] : line.to[across];
   nearSide.connect(nearTarget, padding);
   if (index == lines_.size() - 1) farSide.connect(farTarget, line.toPadding[across]);
   if (index > 0) {
     ConstraintWidget& before = nearTarget->owner;
-    (mirrored ? before.begin(across) : before.end(across)).connect(&nearSide, 0);
+    (mirrored ? beginOf(before, across) : endOf(before, across)).connect(&nearSide, 0);
   }
 }
 
@@ -350,15 +370,15 @@ void Flow::alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWid
     widget.baseline.connect(&baselineWidget.baseline, 0);
     return;
   }
-  ConstraintAnchor& from = widget.begin(across);
-  ConstraintAnchor& to = widget.end(across);
+  ConstraintAnchor& from = beginOf(widget, across);
+  ConstraintAnchor& to = endOf(widget, across);
   switch (align[across]) {
     case Align::Start:
     case Align::End:
       if ((align[across] == Align::Start) != mirrored) {
-        from.connect(&line.biggest->begin(across), 0);
+        from.connect(&beginOf(*line.biggest, across), 0);
       } else {
-        to.connect(&line.biggest->end(across), 0);
+        to.connect(&endOf(*line.biggest, across), 0);
       }
       return;
     case Align::Center:
@@ -368,13 +388,15 @@ void Flow::alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWid
     from.connect(line.from[across], line.fromPadding[across]);
     to.connect(line.to[across], line.toPadding[across]);
   } else {
-    from.connect(&line.biggest->begin(across), 0);
-    to.connect(&line.biggest->end(across), 0);
+    from.connect(&beginOf(*line.biggest, across), 0);
+    to.connect(&endOf(*line.biggest, across), 0);
   }
 }
 
 void Flow::connectAligned(bool isRtl) {
-  if (biggestOfColumns_.empty() || biggestOfRows_.empty()) return;
+  // With no widget that fits in a line there are no columns and no rows. As in Android the widgets
+  // stay as they are connected then, but not after a measure() that had some.
+  if (!wasAligned_) return;
   for (ConstraintWidget* widget : shown_) widget->resetAnchors();
 
   // The biggest ones of the columns are a chain, and those of the rows.
@@ -391,16 +413,16 @@ void Flow::connectAligned(bool isRtl) {
       ConstraintWidget* const widget = biggest[reversed ? biggest.size() - 1 - i : i];
       if (!widget) continue;
       if (i == 0) {
-        widget->connect(widget->begin(each), *from[each], fromPadding[each]);
+        widget->connect(beginOf(*widget, each), *from[each], fromPadding[each]);
         widget->chainStyle[each] = style[each];
         widget->bias[each] = reversed ? 1 - lineBias[each] : lineBias[each];
       }
       if (i == biggest.size() - 1) {
-        widget->connect(widget->end(each), *to[each], toPadding[each]);
+        widget->connect(endOf(*widget, each), *to[each], toPadding[each]);
       }
       if (previous) {
-        widget->connect(widget->begin(each), previous->end(each), gap[each]);
-        previous->connect(previous->end(each), widget->begin(each), 0);
+        widget->connect(beginOf(*widget, each), endOf(*previous, each), gap[each]);
+        previous->connect(endOf(*previous, each), beginOf(*widget, each), 0);
       }
       previous = widget;
     }
@@ -415,8 +437,8 @@ void Flow::connectAligned(bool isRtl) {
         ConstraintWidget& biggest =
             each == kHorizontal ? *biggestOfColumns_[column] : *biggestOfRows_[row];
         if (&widget == &biggest) continue;
-        widget.connect(widget.begin(each), biggest.begin(each), 0);
-        widget.connect(widget.end(each), biggest.end(each), 0);
+        widget.connect(beginOf(widget, each), beginOf(biggest, each), 0);
+        widget.connect(endOf(widget, each), endOf(biggest, each), 0);
       }
     }
   }
