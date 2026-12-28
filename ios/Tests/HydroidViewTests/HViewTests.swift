@@ -446,6 +446,69 @@ final class HViewTests: XCTestCase {
     assertFrame(box, 0, 0, 90, 60)
   }
 
+  func testTellsOfChangesAfterItsSizeWasRead() {
+    let column = HLinearLayout(.vertical)
+    let label = makeLabel("one line")
+    let box = HView()
+    column.addSubview(label)
+    column.addSubview(box)
+    let stack = UIStackView(arrangedSubviews: [column])
+    func fitting() -> CGSize { stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize) }
+
+    let before = fitting()
+    XCTAssertGreaterThan(before.height, 0)
+    label.text = "three\nlines\nof text"
+    label.requestLayout()
+    let withLines = fitting()
+    XCTAssertGreaterThan(withLines.height, before.height * 2)
+
+    // The group knows of a request already, and has only been measured since.
+    box.minimumHeight = 100
+    XCTAssertEqual(fitting().height, withLines.height + 100 / scale, accuracy: 0.01)
+    box.minimumHeight = 200
+    XCTAssertEqual(fitting().height, withLines.height + 200 / scale, accuracy: 0.01)
+  }
+
+  func testForgetsTheSizeFromBeforeAChange() {
+    let column = HLinearLayout(.vertical)
+    let box = HView()
+    box.minimumHeight = 10
+    column.addSubview(box)
+    XCTAssertEqual(column.sizeThatFits(.zero).height, 10 / scale, accuracy: 0.01)
+    box.minimumHeight = 100
+    column.frame = points(0, 0, 50, 50)
+    column.layoutIfNeeded()
+    XCTAssertEqual(column.sizeThatFits(.zero).height, 100 / scale, accuracy: 0.01)
+  }
+
+  func testTellsOfChangesAfterItsSizeWasReadInAWindow() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    window.isHidden = false
+    let row = HLinearLayout(.horizontal)
+    let box = HView()
+    row.addSubview(box)
+    let stack = UIStackView(arrangedSubviews: [row])
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    window.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+      stack.topAnchor.constraint(equalTo: window.topAnchor),
+    ])
+    box.minimumWidth = 10
+    box.minimumHeight = 10
+    window.layoutIfNeeded()
+    assertFrame(row, 0, 0, 10, 10)
+
+    for side: Int32 in [100, 50] {
+      box.minimumWidth = side - 1
+      XCTAssertEqual(row.intrinsicContentSize.width, CGFloat(side - 1) / scale, accuracy: 0.01)
+      box.minimumWidth = side
+      box.minimumHeight = side
+      window.layoutIfNeeded()
+      assertFrame(row, 0, 0, CGFloat(side), CGFloat(side))
+    }
+  }
+
   func testHasTheHeightForTheWidthOfTheConstraints() {
     let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 2000))
     let column = HLinearLayout(.vertical)
