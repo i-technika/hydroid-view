@@ -24,6 +24,14 @@ int32_t ViewGroup::indexOfChild(const View* child) const {
   return found == children_.end() ? -1 : static_cast<int32_t>(found - children_.begin());
 }
 
+View* ViewGroup::findViewTraversal(int32_t id) {
+  if (id == getId()) return this;
+  for (View* child : children_) {
+    if (View* found = child->findViewTraversal(id)) return found;
+  }
+  return nullptr;
+}
+
 void ViewGroup::addView(View* child, int32_t index) {
   if (!child) throw std::invalid_argument("Cannot add a null child view to a ViewGroup");
   addView(child, index,

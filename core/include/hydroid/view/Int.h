@@ -42,5 +42,6 @@ class Int {
 };
 
 constexpr Int max(Int a, Int b) { return a < b ? b : a; }
+constexpr Int min(Int a, Int b) { return b < a ? b : a; }
 
 }  // namespace hydroid::view

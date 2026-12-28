@@ -5,6 +5,7 @@ add_library(hydroid-view-core
   src/LayoutParams.cpp
   src/LinearLayout.cpp
   src/MeasureSpec.cpp
+  src/RelativeLayout.cpp
   src/View.cpp
   src/ViewGroup.cpp
   src/hydroid_view.cpp

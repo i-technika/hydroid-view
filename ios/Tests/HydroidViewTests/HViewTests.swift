@@ -74,6 +74,7 @@ private class Stairs: HViewGroup {
   }
 }
 
+@MainActor
 final class HViewTests: XCTestCase {
   private let scale = UIView().pixelScale
 

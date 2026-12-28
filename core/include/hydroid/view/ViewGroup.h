@@ -35,6 +35,8 @@ class ViewGroup : public View {
   static MeasureSpec getChildMeasureSpec(MeasureSpec spec, Int padding, int32_t dimension);
 
  protected:
+  View* findViewTraversal(int32_t id) override;
+
   virtual std::shared_ptr<LayoutParams> generateDefaultLayoutParams();
   // The group's kind of params with what it can take from `source`.
   virtual std::shared_ptr<LayoutParams> generateLayoutParams(

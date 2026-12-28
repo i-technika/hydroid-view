@@ -8,6 +8,7 @@ add_executable(hydroid-view-tests
   LayoutParamsTest.cpp
   LinearLayoutTest.cpp
   MeasureSpecTest.cpp
+  RelativeLayoutTest.cpp
   ViewTest.cpp)
 target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest_main)
 target_compile_definitions(hydroid-view-tests PRIVATE

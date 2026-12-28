@@ -35,6 +35,13 @@ class View {
   View& operator=(const View&) = delete;
   virtual ~View();
 
+  static constexpr int32_t kNoId = -1;
+
+  void setId(int32_t id) { id_ = id; }
+  int32_t getId() const { return id_; }
+  // This view or the first one in it with the id, or null.
+  View* findViewById(int32_t id) { return id == kNoId ? nullptr : findViewTraversal(id); }
+
   ViewGroup* getParent() const { return parent_; }
 
   // `params` stays the caller's too, as in Android: after a change to it, set it again.
@@ -108,6 +115,8 @@ class View {
   // it that measure() and layout() are called.
   virtual void onRootLayoutRequested() {}
 
+  virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
+
   void setMeasuredDimension(Int width, Int height);
   virtual Int getSuggestedMinimumWidth() { return minWidth_; }
   virtual Int getSuggestedMinimumHeight() { return minHeight_; }
@@ -122,6 +131,7 @@ class View {
   void setResolvedPadding(Int left, Int top, Int right, Int bottom);
   bool setFrame(Int left, Int top, Int right, Int bottom);
 
+  int32_t id_ = kNoId;
   ViewGroup* parent_ = nullptr;
   std::shared_ptr<LayoutParams> params_;
   Visibility visibility_ = Visibility::Visible;

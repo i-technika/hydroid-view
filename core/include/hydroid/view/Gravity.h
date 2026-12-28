@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "hydroid/view/Int.h"
 #include "hydroid/view/LayoutDirection.h"
 
 namespace hydroid::view {
@@ -33,6 +34,14 @@ inline constexpr int32_t kRelativeHorizontalMask = kStart | kEnd;
 
 // As Gravity.getAbsoluteGravity: START and END as LEFT or RIGHT.
 int32_t getAbsolute(int32_t gravity, LayoutDirection direction);
+
+struct Rect {
+  Int left, top, right, bottom;
+};
+
+// As Gravity.apply: where something of a width and height goes in `container`.
+Rect apply(int32_t gravity, Int width, Int height, const Rect& container,
+           LayoutDirection direction);
 
 }  // namespace gravity
 
