@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "LayoutPass.h"
+#include "LayoutRequests.h"
 #include "hydroid/view/ViewGroup.h"
 
 namespace hydroid::view {
@@ -32,6 +33,7 @@ void forceLayoutOfTree(View& view) {
 }  // namespace
 
 View::~View() {
+  LayoutRequests::forget(*this);
   if (!parent_) return;
   ViewGroup* parent = parent_;
   parent->detach(static_cast<size_t>(parent->indexOfChild(this)));
@@ -242,6 +244,13 @@ int32_t View::getMeasuredState() const {
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
   const LayoutPass pass;
+  if (parent_) return layoutInTree(left, top, right, bottom);
+  LayoutRequests requests(*this);
+  layoutInTree(left, top, right, bottom);
+  requests.finish();
+}
+
+void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   onlyMeasured_ = false;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
@@ -271,10 +280,12 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
 }
 
 void View::requestLayout() {
+  const LayoutRequests::Request request(*this);
   forceLayout();
   if (!parent_) {
     onlyMeasured_ = false;
-    onRootLayoutRequested();
+    // The platform hears of it once the layout is done, if that has not seen to it.
+    if (!LayoutRequests::of(*this)) onRootLayoutRequested();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {

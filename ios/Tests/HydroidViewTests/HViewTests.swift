@@ -43,6 +43,17 @@ private class Acting: Box {
   }
 }
 
+/// Does something each time it is laid out.
+private class Asking: Box {
+  var action: (() -> Void)?
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    action?()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -666,6 +677,45 @@ final class HViewTests: XCTestCase {
       group.layoutIfNeeded()
       other.layoutIfNeeded()
       XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
+    }
+  }
+
+  func testLaysOutAgainForAViewThatHasItsPlace() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = points(0, 0, 900, 90)
+    let box = Box(10, 10)
+    let asking = Asking(10, 10)
+    row.addView(box)
+    row.addView(asking)
+    asking.action = {
+      asking.action = nil
+      box.wanted.width = 30
+      box.requestLayout()
+    }
+    row.layoutIfNeeded()
+    assertFrame(box, 0, 0, 30, 10)
+    assertFrame(asking, 30, 0, 10, 10)
+    XCTAssertEqual(row.intrinsicContentSize.width * scale, 40, accuracy: 0.01)
+  }
+
+  func testWaitsWithTheLayoutForAViewThatAsksEveryTime() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = points(0, 0, 900, 90)
+    let box = Box(10, 10)
+    let asking = Asking(10, 10)
+    row.addView(box)
+    row.addView(asking)
+    var count = 0
+    asking.action = {
+      count += 1
+      box.wanted.width += 1
+      box.requestLayout()
+    }
+    for times in 1...3 {
+      row.layoutIfNeeded()
+      XCTAssertEqual(count, 2 * times)
+      assertFrame(box, 0, 0, CGFloat(9 + count), 10)
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
   }
 
