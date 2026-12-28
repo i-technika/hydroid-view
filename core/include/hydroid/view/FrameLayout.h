@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "hydroid/view/ViewGroup.h"
 
 namespace hydroid::view {
@@ -33,11 +35,15 @@ class FrameLayout : public ViewGroup {
       const std::shared_ptr<view::LayoutParams>& source) override;
   bool checkLayoutParams(const view::LayoutParams& params) const override;
 
+  void onViewRemoved(View& child) override;
+
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
   void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override;
 
  private:
   bool measureAllChildren_ = false;
+  // Those that onMeasure measures again. Null for one that has left since.
+  std::vector<View*> matchParentChildren_;
 };
 
 }  // namespace hydroid::view

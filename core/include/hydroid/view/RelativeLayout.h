@@ -95,6 +95,8 @@ class RelativeLayout : public ViewGroup {
       const std::shared_ptr<view::LayoutParams>& source) override;
   bool checkLayoutParams(const view::LayoutParams& params) const override;
 
+  void onViewRemoved(View& child) override;
+
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
   void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override;
 
@@ -122,6 +124,7 @@ class RelativeLayout : public ViewGroup {
   int32_t ignoreGravity_ = kNoId;
   View* baselineView_ = nullptr;
   bool dirtyHierarchy_ = false;
+  // Null for one that has left since they were sorted.
   std::vector<View*> sortedHorizontalChildren_;
   std::vector<View*> sortedVerticalChildren_;
 };

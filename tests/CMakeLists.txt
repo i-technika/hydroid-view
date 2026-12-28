@@ -10,6 +10,7 @@ add_executable(hydroid-view-tests
   GridLayoutTest.cpp
   IntTest.cpp
   LayoutParamsTest.cpp
+  LayoutPassTest.cpp
   LinearLayoutTest.cpp
   MeasureSpecTest.cpp
   RelativeLayoutTest.cpp

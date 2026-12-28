@@ -138,7 +138,7 @@ void GridLayout::checkSpec(const Spec& spec, bool horizontal) const {
 // ---- Alignment
 
 // How much of `size`, which has the margins in it, is before the line the child is aligned to.
-Int GridLayout::alignmentValue(Alignment alignment, View& child, Int size) {
+Int GridLayout::alignmentValue(Alignment alignment, const View& child, Int size) const {
   switch (alignment) {
     case Alignment::Leading: return 0;
     case Alignment::Trailing: return size;
@@ -147,8 +147,8 @@ Int GridLayout::alignmentValue(Alignment alignment, View& child, Int size) {
     case Alignment::Center: return size >> 1;
     case Alignment::Baseline: {
       if (isGone(child)) return 0;
-      const int32_t baseline = child.getBaseline();
-      return baseline == -1 ? kUndefined : baseline;
+      const auto baseline = baselines_.find(&child);
+      return baseline == baselines_.end() ? Int(kUndefined) : baseline->second;
     }
     case Alignment::Fill:
     case Alignment::Undefined: break;
@@ -188,8 +188,8 @@ Int GridLayout::Bounds::size(bool least) const {
   return isBaseline ? max(size, total) : size;
 }
 
-Int GridLayout::Bounds::getOffset(View& child, Alignment alignment, Int size) const {
-  const Int offset = before - alignmentValue(alignment, child, size);
+Int GridLayout::Bounds::getOffset(Int alignmentValue) const {
+  const Int offset = before - alignmentValue;
   return isBaseline ? max(0, offset) : offset;
 }
 
@@ -261,13 +261,13 @@ void GridLayout::Axis::computeBounds() {
   for (Bounds& bounds : groups_->bounds) bounds.reset();
   deltas_.resize(groups_->index.size());
   for (size_t i = 0; i < groups_->index.size(); ++i) {
-    View& child = *grid.getChildAt(static_cast<int32_t>(i));
+    const View& child = *grid.getChildAt(static_cast<int32_t>(i));
     const Spec& spec = specOf(child, horizontal);
     const Int size =
         grid.getSizeWithMargins(child, horizontal) + (spec.weight_ == 0 ? Int(0) : deltas_[i]);
     Bounds& bounds = groups_->bounds[groups_->index[i]];
     bounds.stretches = bounds.stretches && spec.canStretch();
-    const Int before = alignmentValue(spec.getAbsoluteAlignment(horizontal), child, size);
+    const Int before = grid.alignmentValue(spec.getAbsoluteAlignment(horizontal), child, size);
     bounds.include(before, size - before);
   }
 }
@@ -690,6 +690,23 @@ void GridLayout::placeChildrenIfNeeded() {
   placedSpecs_ = getSpecs();
 }
 
+// Before anything is found out that depends on them, as a child may change the others as it is
+// asked for its own.
+void GridLayout::findBaselines() {
+  baselines_.clear();
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View& child = *getChildAt(i);
+    if (isGone(child) ||
+        (specOf(child, true).getAbsoluteAlignment(true) != Alignment::Baseline &&
+         specOf(child, false).getAbsoluteAlignment(false) != Alignment::Baseline)) {
+      continue;
+    }
+    const int32_t baseline = child.getBaseline();
+    if (baseline != -1) baselines_[&child] = baseline;
+  }
+  if (!placedSpecs_) placeChildrenIfNeeded();
+}
+
 void GridLayout::measureInCells(View& child, MeasureSpec widthSpec, MeasureSpec heightSpec,
                                 Int width, Int height) {
   child.measure(getChildMeasureSpec(widthSpec, getTotalMargin(child, true), width),
@@ -699,6 +716,8 @@ void GridLayout::measureInCells(View& child, MeasureSpec widthSpec, MeasureSpec 
 void GridLayout::measureCells(MeasureSpec widthSpec, MeasureSpec heightSpec, bool firstPass) {
   const bool horizontal = orientation_ == Orientation::Horizontal;
   for (int32_t i = 0; i < getChildCount(); ++i) {
+    // Those with no cells yet, if one before this has added a child or has changed its params.
+    if (!placedSpecs_) placeChildrenIfNeeded();
     View& child = *getChildAt(i);
     if (isGone(child)) continue;
     const LayoutParams& params = paramsOf(child);
@@ -717,6 +736,7 @@ void GridLayout::measureCells(MeasureSpec widthSpec, MeasureSpec heightSpec, boo
     measureInCells(child, widthSpec, heightSpec, horizontal ? size : Int(params.width),
                    horizontal ? Int(params.height) : size);
   }
+  if (!placedSpecs_) placeChildrenIfNeeded();
 }
 
 void GridLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
@@ -731,13 +751,16 @@ void GridLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
   // The size across is known after the children have the one along the orientation.
   Int width, height;
+  findBaselines();
   if (orientation_ == Orientation::Horizontal) {
     width = horizontal_.getMeasure(innerWidth);
     measureCells(innerWidth, innerHeight, false);
+    findBaselines();
     height = vertical_.getMeasure(innerHeight);
   } else {
     height = vertical_.getMeasure(innerHeight);
     measureCells(innerWidth, innerHeight, false);
+    findBaselines();
     width = horizontal_.getMeasure(innerWidth);
   }
 
@@ -748,19 +771,28 @@ void GridLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 }
 
 void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
-  placeChildrenIfNeeded();
-
   const Int targetWidth = right - left;
-  horizontal_.layout(targetWidth - getPaddingLeft() - getPaddingRight());
-  vertical_.layout(bottom - top - getPaddingTop() - getPaddingBottom());
   // Copies, as a child that requests a layout during this one has them found out again.
-  const std::vector<Int> columns = horizontal_.getLocations();
-  const std::vector<Int> rows = vertical_.getLocations();
+  std::vector<Int> columns;
+  std::vector<Int> rows;
+  const auto place = [&] {
+    placeChildrenIfNeeded();
+    findBaselines();
+    horizontal_.layout(targetWidth - getPaddingLeft() - getPaddingRight());
+    vertical_.layout(bottom - top - getPaddingTop() - getPaddingBottom());
+    columns = horizontal_.getLocations();
+    rows = vertical_.getLocations();
+  };
+  place();
   const auto at = [](const std::vector<Int>& locations, Int index) {
     return locations.at(static_cast<size_t>(int32_t{index}));
   };
 
   for (int32_t i = 0; i < getChildCount(); ++i) {
+    // As in measureCells.
+    if (!placedSpecs_) place();
+    // That may have taken this one out.
+    if (i >= getChildCount()) break;
     View& child = *getChildAt(i);
     if (isGone(child)) continue;
     const Spec& column = specOf(child, true);
@@ -786,7 +818,7 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
       const Groups& groups = of.getGroups();
       const Bounds& bounds = groups.bounds[groups.index[static_cast<size_t>(i)]];
       return gravityOffset(alignment, child, cells - bounds.size(true)) +
-             bounds.getOffset(child, alignment, size);
+             bounds.getOffset(alignmentValue(alignment, child, size));
     };
     const Int dx = x + offsetOf(horizontal_, alignX, cellWidth, childWidth + marginsX);
     const Int dy = y + offsetOf(vertical_, alignY, cellHeight, childHeight + marginsY);

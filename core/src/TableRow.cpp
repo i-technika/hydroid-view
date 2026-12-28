@@ -64,13 +64,26 @@ int32_t TableRow::getVirtualChildCount() const {
   return static_cast<int32_t>(childOfColumn().size());
 }
 
-int32_t TableRow::getChildrenSkipCount(const View& child, int32_t) {
-  return paramsOf(child).span - 1;
+// These are asked of a child that has just been measured or laid out too, and may have gone to a
+// parent of another kind in that. Android would fail for it.
+const TableRow::LayoutParams* TableRow::paramsIfOwn(const View& child) {
+  return dynamic_cast<const LayoutParams*>(child.getLayoutParams().get());
 }
 
-Int TableRow::getLocationOffset(const View& child) { return paramsOf(child).offset_; }
+int32_t TableRow::getChildrenSkipCount(const View& child, int32_t) {
+  const LayoutParams* params = paramsIfOwn(child);
+  return params ? params->span - 1 : 0;
+}
 
-Int TableRow::getNextLocationOffset(const View& child) { return paramsOf(child).unused_; }
+Int TableRow::getLocationOffset(const View& child) {
+  const LayoutParams* params = paramsIfOwn(child);
+  return params ? params->offset_ : Int(0);
+}
+
+Int TableRow::getNextLocationOffset(const View& child) {
+  const LayoutParams* params = paramsIfOwn(child);
+  return params ? params->unused_ : Int(0);
+}
 
 void TableRow::setColumnCollapsed(int32_t column, bool collapsed) {
   if (View* child = getVirtualChildAt(column)) {
