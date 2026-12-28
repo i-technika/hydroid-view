@@ -293,12 +293,16 @@ open class HConstraintLayout: HViewGroup {
 
     /// For a size of `matchConstraint`, as the ones below.
     public var matchConstraintDefaultWidth: MatchConstraint {
-      get { MatchConstraint(rawValue: self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_WIDTH]) ?? .spread }
+      get {
+        MatchConstraint(rawValue: self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_WIDTH]) ?? .spread
+      }
       set { self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_WIDTH] = newValue.rawValue }
     }
 
     public var matchConstraintDefaultHeight: MatchConstraint {
-      get { MatchConstraint(rawValue: self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_HEIGHT]) ?? .spread }
+      get {
+        MatchConstraint(rawValue: self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_HEIGHT]) ?? .spread
+      }
       set { self[HYDROID_VIEW_CONSTRAINT_MATCH_DEFAULT_HEIGHT] = newValue.rawValue }
     }
 
@@ -346,7 +350,9 @@ open class HConstraintLayout: HViewGroup {
     }
 
     public var wrapBehaviorInParent: WrapBehavior {
-      get { WrapBehavior(rawValue: self[HYDROID_VIEW_CONSTRAINT_WRAP_BEHAVIOR_IN_PARENT]) ?? .included }
+      get {
+        WrapBehavior(rawValue: self[HYDROID_VIEW_CONSTRAINT_WRAP_BEHAVIOR_IN_PARENT]) ?? .included
+      }
       set { self[HYDROID_VIEW_CONSTRAINT_WRAP_BEHAVIOR_IN_PARENT] = newValue.rawValue }
     }
 
