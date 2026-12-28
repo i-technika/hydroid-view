@@ -10,6 +10,35 @@ Android. Resources come from [hydroid-res](https://github.com/i-technika/hydroid
 - Measuring and layout are one C++ library, `core/`, that knows no UI framework. Each platform adds
   the views that use it; `ios/` has those for iOS, in Swift.
 
+## Using it on iOS
+
+The classes have the names of Android with an `H` before them: `HFrameLayout`, `HLinearLayout`,
+`HRelativeLayout`, `HTableLayout`, `HGridLayout` and `HConstraintLayout`, with `HSpace`,
+`HViewStub`, `HGuideline`, `HBarrier`, `HGroup`, `HPlaceholder` and `HFlow`. All sizes are in
+pixels, as in Android.
+
+```swift
+let avatar = UIImageView(image: image)
+let name = UILabel()
+
+let row = HLinearLayout(.horizontal)
+row.setPadding(24, 24, 24, 24)
+row.addView(avatar, HLinearLayout.LayoutParams(width: 120, height: 120))
+row.addView(name, HLinearLayout.LayoutParams(width: 0, height: wrapContent, weight: 1))
+
+// By constraints or by its frame, like any other view of UIKit.
+stackView.addArrangedSubview(row)
+```
+
+Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
+
+- A layout takes any `UIView`. What Android asks of a child is in an extension of `UIView`:
+  `layoutParams`, `viewId` and `visibility`.
+- A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
+  Call `requestLayout()` on the view then. An `HView` does that by itself.
+- `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
+  invisible one does in Android.
+
 ## Building
 
 The core and its tests need CMake 3.24 or later and a C++17 compiler:
@@ -25,6 +54,9 @@ The views for iOS are a Swift package (iOS 13 or later), which compiles the core
 ```
 xcodebuild test -scheme hydroid-view -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
+
+`tests/GoldenTest.cpp` compares the layouts with what Android itself does with the same views;
+[golden/](golden/README.md) has how that was recorded.
 
 ## License
 

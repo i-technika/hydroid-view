@@ -293,4 +293,4 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
 INSTANTIATE_TEST_SUITE_P(Layouts, Golden,
                          testing::Values("frame", "linear", "relative", "table", "grid",
                                          "constraint", "helpers", "mixed"),
-                         [](const auto& info) { return std::string(info.param); });
+                         [](const auto& test) { return std::string(test.param); });
