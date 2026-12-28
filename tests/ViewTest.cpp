@@ -104,6 +104,47 @@ TEST(View, AsksTheRootForLayoutOnce) {
   EXPECT_EQ(root.requests, 2);
 }
 
+TEST(View, AsksTheRootAgainAfterAMeasureWithNoLayout) {
+  Root root;
+  FrameLayout group;
+  TestView view(20, 10);
+  root.addView(&group);
+  group.addView(&view);
+  root.requests = 0;
+  view.requestLayout();
+  EXPECT_EQ(root.requests, 0);
+
+  for (int i = 1; i <= 2; ++i) {
+    root.measure(kUnspecified, kUnspecified);
+    EXPECT_EQ(root.requests, i - 1);
+    view.setMinimumWidth(100 * i);
+    view.setMinimumHeight(100 * i);
+    EXPECT_EQ(root.requests, i);
+  }
+  root.measure(kUnspecified, kUnspecified);
+  root.layout(0, 0, 100, 100);
+  EXPECT_EQ(root.requests, 2);
+}
+
+TEST(View, DoesNotAskTheRootAgainDuringItsMeasureOrLayout) {
+  class Asking : public View {
+   protected:
+    void onMeasure(MeasureSpec, MeasureSpec) override {
+      requestLayout();
+      setMeasuredDimension(20, 10);
+    }
+    void onLayout(bool, Int, Int, Int, Int) override { requestLayout(); }
+  };
+  Root root;
+  Asking view;
+  root.addView(&view);
+  root.requests = 0;
+  root.measure(kUnspecified, kUnspecified);
+  root.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(50));
+  root.layout(0, 0, 50, 50);
+  EXPECT_EQ(root.requests, 0);
+}
+
 TEST(View, PaddingFollowsTheDirection) {
   View view;
   view.setPaddingRelative(1, 2, 3, 4);

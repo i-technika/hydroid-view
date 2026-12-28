@@ -114,7 +114,8 @@ class View {
   // The view has a new position or size, for the platform to give its own view.
   virtual void onFrameChanged() {}
   // requestLayout() has come to this view and it has no parent here, so the platform has to see to
-  // it that measure() and layout() are called.
+  // it that measure() and layout() are called. It comes once until then, and again after
+  // a measure() that no layout() has followed, as the size that gave may be an old one now.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -160,6 +161,8 @@ class View {
   bool measureNeededBeforeLayout_ = false;
   bool layoutRequired_ = false;
   bool forceLayout_ = false;
+  // measure() is done and layout() has not begun, nor has a layout been requested since.
+  bool onlyMeasured_ = false;
 };
 
 }  // namespace hydroid::view
