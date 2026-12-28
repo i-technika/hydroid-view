@@ -142,8 +142,16 @@ open class HView: UIView {
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
   private var isLayoutRoot: Bool { !(superview is HViewGroup) }
 
+  /// The layout of this view is running, or another one was asked for during it.
+  private enum Pass { case running, runningAndRequested }
+  private var pass: Pass?
+
   func onRootLayoutRequested() {
     guard isLayoutRoot else { return }
+    if pass != nil {
+      pass = .runningAndRequested
+      return
+    }
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
     requestLayoutOfEnclosingGroup()
@@ -154,9 +162,10 @@ open class HView: UIView {
     var inner: UIView = self
     while let outer = inner.superview {
       if outer is HViewGroup {
-        // A layout that is running forgets it for the root, but not for the groups in between.
-        // Those would not tell the root of the next one then.
-        if !HNode.isLayingOut(outer) { inner.requestLayout() }
+        // As that one is measured it would forget it for the root, but not for the groups in
+        // between. Those would not tell the root of the next one then.
+        let isPlacing = (HNode.root(of: outer) as? HView)?.pass != nil
+        if isPlacing || !HNode.isLayingOut(outer) { inner.requestLayout() }
         return
       }
       inner = outer
@@ -237,9 +246,26 @@ open class HView: UIView {
       }
     }
     hasWidth = true
-    node.whileLayingOut {
-      node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
-      node.layout(0, 0, width, height)
+    /// Whether another one was requested during it.
+    func layOut() -> Bool {
+      node.whileLayingOut {
+        node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
+        pass = .running
+        node.layout(0, 0, width, height)
+      }
+      defer { pass = nil }
+      return pass == .runningAndRequested
+    }
+    if layOut() {
+      // A view that has its place already may ask for another one as the others get theirs. As on
+      // Android it gets that at once, but one that asks again has to wait, as it may do so forever.
+      // So has the size of this view, or UIKit would lay it out again for each new one.
+      if layOut() {
+        DispatchQueue.main.async { [weak self] in self?.onRootLayoutRequested() }
+      } else {
+        invalidateIntrinsicContentSize()
+        requestLayoutOfEnclosingGroup()
+      }
     }
     if isLayoutRtl != wasLaidOutRtl {
       wasLaidOutRtl = isLayoutRtl

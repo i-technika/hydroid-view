@@ -549,7 +549,9 @@ Int RelativeLayout::getRelatedViewBaselineOffset(const Rules& rules) const {
 }
 
 void RelativeLayout::onLayout(bool, Int, Int, Int, Int) {
-  for (int32_t i = 0; i < getChildCount(); ++i) {
+  // One that a child adds has no size yet, and is not to have its place either.
+  const int32_t count = getChildCount();
+  for (int32_t i = 0; i < std::min(count, getChildCount()); ++i) {
     View& child = *getChildAt(i);
     if (child.getVisibility() == Visibility::Gone) continue;
     const LayoutParams& params = paramsOf(child);

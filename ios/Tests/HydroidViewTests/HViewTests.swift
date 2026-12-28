@@ -43,6 +43,17 @@ private class Acting: Box {
   }
 }
 
+/// Does something each time it is laid out.
+private class Asking: Box {
+  var action: (() -> Void)?
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    action?()
+  }
+}
+
 /// Does something once it has laid out its subviews.
 private class Telling: HFrameLayout {
   var tell: () -> Void = {}
@@ -856,6 +867,100 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testLaysOutAgainForAViewThatHasItsPlace() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = points(0, 0, 900, 90)
+    let box = Box(10, 10)
+    let asking = Asking(10, 10)
+    row.addView(box)
+    row.addView(asking)
+    asking.action = {
+      asking.action = nil
+      box.wanted.width = 30
+      box.requestLayout()
+    }
+    row.layoutIfNeeded()
+    assertFrame(box, 0, 0, 30, 10)
+    assertFrame(asking, 30, 0, 10, 10)
+    XCTAssertEqual(row.intrinsicContentSize.width * scale, 40, accuracy: 0.01)
+  }
+
+  func testWaitsWithTheLayoutForAViewThatAsksEveryTime() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = points(0, 0, 900, 90)
+    let box = Box(10, 10)
+    let asking = Asking(10, 10)
+    row.addView(box)
+    row.addView(asking)
+    // A row asks for another layout by itself in the first one, as it gets its direction.
+    row.layoutIfNeeded()
+    var count = 0
+    asking.action = {
+      count += 1
+      box.wanted.width += 1
+      box.requestLayout()
+    }
+    asking.requestLayout()
+    for times in 1...3 {
+      row.layoutIfNeeded()
+      XCTAssertEqual(count, 2 * times)
+      assertFrame(box, 0, 0, CGFloat(9 + count), 10)
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+  }
+
+  /// UIKit lays out a view again within the same layout as its size changes.
+  func testWaitsWithTheSizeForAViewThatAsksEveryTime() {
+    for isInGroup in [false, true] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+      window.isHidden = false
+      let row = HLinearLayout(.horizontal)
+      let box = Box(10, 10)
+      let asking = Asking(10, 10)
+      row.addView(box)
+      row.addView(asking)
+      row.translatesAutoresizingMaskIntoConstraints = false
+      let card = UIView()
+      card.addSubview(row)
+      var constraints = [
+        row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+        row.topAnchor.constraint(equalTo: card.topAnchor),
+      ]
+      if isInGroup {
+        constraints.append(row.trailingAnchor.constraint(equalTo: card.trailingAnchor))
+        constraints.append(row.bottomAnchor.constraint(equalTo: card.bottomAnchor))
+        let group = HFrameLayout(frame: window.bounds)
+        group.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+        window.addSubview(group)
+      } else {
+        card.frame = window.bounds
+        window.addSubview(card)
+      }
+      NSLayoutConstraint.activate(constraints)
+      window.layoutIfNeeded()
+
+      var count = 0
+      asking.action = {
+        count += 1
+        // It would not come to an end otherwise.
+        guard count < 100 else { return }
+        box.wanted.width += 1
+        box.requestLayout()
+      }
+      asking.requestLayout()
+      window.layoutIfNeeded()
+      XCTAssertGreaterThan(count, 0, "in a group: \(isInGroup)")
+      XCTAssertLessThan(count, 10, "in a group: \(isInGroup)")
+
+      // Once it no longer asks the sizes are right.
+      asking.action = nil
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      window.layoutIfNeeded()
+      assertFrame(row, 0, 0, CGFloat(box.wanted.width + 10), 10)
+      if isInGroup { assertFrame(card, 0, 0, CGFloat(box.wanted.width + 10), 10) }
+    }
+  }
+
   func testHearsOfARequestAfterOneFromTheLayoutAround() {
     let outer = Telling(frame: points(0, 0, 900, 900))
     let middle = HFrameLayout()
@@ -883,10 +988,30 @@ final class HViewTests: XCTestCase {
     }
     outer.requestLayout()
     outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 60)
     box.wanted.height = 90
     box.requestLayout()
     outer.layoutIfNeeded()
     assertFrame(card, 0, 0, 60, 90)
+
+    // Also one that comes every time, which then has to wait.
+    var count = 0
+    outer.tell = {
+      count += 1
+      box.wanted.height += 1
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    let first = count
+    XCTAssertGreaterThan(first, 1)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    outer.layoutIfNeeded()
+    XCTAssertGreaterThan(count, first)
+    outer.tell = {}
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, CGFloat(90 + count))
   }
 
   // MARK: - Subviews

@@ -103,7 +103,9 @@ class View {
   Int getWidth() const { return right_ - left_; }
   Int getHeight() const { return bottom_ - top_; }
 
-  // Measures and lays out again, this view and those above it, the next time.
+  // Measures and lays out again, this view and those above it, the next time. As in Android, that
+  // is lost during a measure(), and during a layout() if this view still gets its place in that.
+  // For any other view layout() asks the platform again at its end.
   virtual void requestLayout();
   void forceLayout();
   // Forgets the sizes measured before, as something in this view has changed.
@@ -127,7 +129,9 @@ class View {
   // requestLayout() has come to this view and it has no parent here, so the platform has to see to
   // it that measure() and layout() are called. It may come more than once until then. After
   // a measure() that no layout() has followed it comes again for the next request, as the size that
-  // gave may be an old one now.
+  // gave may be an old one now. During layout() it only comes at the end, for views that asked and
+  // did not get one. As Android, the platform can call both at once then, but has to wait with it
+  // for its next frame if that happens again, as a view may ask every time.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -137,6 +141,7 @@ class View {
   virtual Int getSuggestedMinimumHeight() { return minHeight_; }
 
  private:
+  friend class LayoutRequests;
   friend class ViewGroup;
 
   static constexpr int32_t kUndefinedPadding = std::numeric_limits<int32_t>::min();
@@ -144,6 +149,7 @@ class View {
   bool resolveLayoutDirection();
   void resolvePadding();
   void setResolvedPadding(Int left, Int top, Int right, Int bottom);
+  void layoutInTree(Int left, Int top, Int right, Int bottom);
   bool setFrame(Int left, Int top, Int right, Int bottom);
 
   int32_t id_ = kNoId;
@@ -176,6 +182,8 @@ class View {
   // measure() is done or has failed, and layout() has not begun, nor has a layout been requested
   // since.
   bool onlyMeasured_ = false;
+  // The layout() that was running when this view was added, if it was not measured since, or 0.
+  uint64_t addedInLayout_ = 0;
 };
 
 }  // namespace hydroid::view

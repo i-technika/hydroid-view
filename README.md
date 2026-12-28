@@ -36,6 +36,9 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `layoutParams`, `viewId` and `visibility`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the view then. An `HView` does that by itself.
+- As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
+  still to get its place in that layout: the view itself, those it is in and those that come after
+  it. Call it later from there, as with `DispatchQueue.main.async`.
 - In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
   know its width, and has the height of lines that do not wrap. It corrects that at once, also in a
   `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set

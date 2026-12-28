@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "LayoutPass.h"
+#include "LayoutRequests.h"
 #include "hydroid/view/ViewGroup.h"
 
 namespace hydroid::view {
@@ -32,6 +33,7 @@ void forceLayoutOfTree(View& view) {
 }  // namespace
 
 View::~View() {
+  LayoutRequests::forget(*this);
   if (!parent_) return;
   ViewGroup* parent = parent_;
   parent->detach(static_cast<size_t>(parent->indexOfChild(this)));
@@ -180,6 +182,7 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const LayoutPass pass;
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
   onlyMeasured_ = false;
+  addedInLayout_ = 0;
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;
@@ -243,6 +246,26 @@ int32_t View::getMeasuredState() const {
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
   const LayoutPass pass;
+  if (parent_) {
+    const LayoutRequests::Placing placing(*this);
+    return layoutInTree(left, top, right, bottom);
+  }
+  LayoutRequests requests(*this);
+  try {
+    layoutInTree(left, top, right, bottom);
+    // It got a parent whose layout is running, and that has not measured it yet.
+    if (parent_ && addedInLayout_) forceLayout_ = true;
+  } catch (...) {
+    requests.fail();
+    // As after a measure() that failed: the platform hears of the next request.
+    forceLayout();
+    onlyMeasured_ = true;
+    throw;
+  }
+  requests.finish();
+}
+
+void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   onlyMeasured_ = false;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
@@ -253,7 +276,7 @@ void View::layout(Int left, Int top, Int right, Int bottom) {
     onLayout(changed, left, top, right, bottom);
     layoutRequired_ = false;
   }
-  forceLayout_ = false;
+  if (!LayoutRequests::isKept()) forceLayout_ = false;
 }
 
 bool View::setFrame(Int left, Int top, Int right, Int bottom) {
@@ -272,10 +295,12 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
 }
 
 void View::requestLayout() {
+  const LayoutRequests::Request request(*this);
   forceLayout();
   if (!parent_) {
     onlyMeasured_ = false;
-    onRootLayoutRequested();
+    // The platform hears of it once the layout is done, if that has not seen to it.
+    if (!LayoutRequests::of(*this)) onRootLayoutRequested();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {
@@ -286,7 +311,10 @@ void View::requestLayout() {
       root = root->parent_;
       root->clearMeasureCache();
     }
-    if (std::exchange(root->onlyMeasured_, false)) root->onRootLayoutRequested();
+    // Here as well it has to wait for the end of a layout.
+    if (!LayoutRequests::of(*root) && std::exchange(root->onlyMeasured_, false)) {
+      root->onRootLayoutRequested();
+    }
   }
 }
 

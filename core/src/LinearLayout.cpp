@@ -602,7 +602,9 @@ void LinearLayout::layoutVertical(Int width, Int height) {
     default: break;
   }
 
-  for (int32_t i = 0; i < getVirtualChildCount(); ++i) {
+  // One that a child adds has no size yet, and is not to have its place either.
+  const int32_t count = getVirtualChildCount();
+  for (int32_t i = 0; i < count; ++i) {
     View* virtualChild = getVirtualChildAt(i);
     if (!virtualChild) {
       childTop += measureNullChild(i);

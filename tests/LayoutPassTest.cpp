@@ -625,5 +625,378 @@ TEST(LayoutPass, LetsAChildOfAFlowChangeTheChildren) {
   }
 }
 
+// It has no place of its own in the running layout() any more, only in the next one.
+TYPED_TEST(LayoutPassTest, LaysOutAChildThatIsAddedInALayout) {
+  for (size_t of = 0; of < 3; ++of) {
+    for (const int32_t index : {0, 1, 2, 3, -1}) {
+      SCOPED_TRACE(std::to_string(of) + ", " + std::to_string(index));
+      Tree<TypeParam> tree({1, 2, 3});
+      ActingView& actor = *tree.views[of];
+      actor.act(When::Layout, 1, [&] { tree.add(4, index); });
+      tree.run();
+      ASSERT_TRUE(actor.hasActed());
+      EXPECT_EQ(tree.views[3]->getHeight(), 0);
+      tree.run();
+      EXPECT_GT(tree.views[3]->getHeight(), 0);
+      // It has what it asked for.
+      EXPECT_FALSE(tree.root.isLayoutRequested());
+      EXPECT_FALSE(tree.views[3]->isLayoutRequested());
+    }
+  }
+}
+
+class Row : public LinearLayout {
+ public:
+  explicit Row(const std::vector<View*>& views) {
+    for (View* view : views) {
+      addView(view, -1,
+              std::make_shared<LinearLayout::LayoutParams>(
+                  LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+    }
+  }
+  // The first layout asks for itself, as the direction is known then.
+  void layOutFirst() {
+    measureAndLayout(*this, 200, 100);
+    for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
+    requests = 0;
+  }
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+// What Android 17 does in each of these.
+TEST(LayoutPass, RequestsALayoutAgainAtTheEndOfOne) {
+  struct Case {
+    std::string name;
+    When when;
+    // Of those in the row.
+    int actor;
+    int asking;
+    bool isLaidOut;
+  };
+  const std::vector<Case> cases{
+      {"one that has its place", When::Layout, 1, 0, true},
+      {"one that comes later", When::Layout, 0, 1, false},
+      {"the one that is laid out", When::Layout, 1, 1, false},
+      {"in a measure", When::Measure, 1, 0, false},
+  };
+  for (const Case& each : cases) {
+    SCOPED_TRACE(each.name);
+    ActingView views[2] = {ActingView(1), ActingView(2)};
+    Row row({&views[0], &views[1]});
+    row.layOutFirst();
+    ActingView& asking = views[each.asking];
+    const int32_t before = asking.wantedWidth;
+    views[each.actor].act(each.when, 1, [&] {
+      asking.wantedWidth = 90;
+      asking.requestLayout();
+      EXPECT_EQ(row.requests, 0);
+    });
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(row.requests, each.isLaidOut ? 1 : 0);
+    EXPECT_EQ(asking.getWidth(), before);
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(row.requests, each.isLaidOut ? 1 : 0);
+    EXPECT_EQ(asking.getWidth(), each.isLaidOut ? 90 : before);
+
+    asking.requestLayout();
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(asking.getWidth(), 90);
+  }
+}
+
+TEST(LayoutPass, RequestsNoLayoutForAViewThatHasNoneToWaitFor) {
+  for (int action = 0; action < 4; ++action) {
+    SCOPED_TRACE(action);
+    auto asking = std::make_unique<ActingView>(1);
+    ActingView actor(2);
+    LinearLayout inner;
+    inner.addView(asking.get());
+    Row row({&inner, &actor});
+    row.layOutFirst();
+    actor.act(When::Layout, 1, [&] {
+      asking->requestLayout();
+      if (action == 0) asking->setVisibility(Visibility::Gone);
+      if (action == 1) inner.setVisibility(Visibility::Gone);
+      if (action == 2) row.removeView(&inner);
+      if (action == 3) {
+        asking->layout(0, 0, 10, 5);
+        inner.layout(0, 0, 10, 5);
+      }
+    });
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(row.requests, 0);
+
+    // It is not lost for later.
+    inner.setVisibility(Visibility::Visible);
+    asking->setVisibility(Visibility::Visible);
+    if (action == 2) row.addView(&inner);
+    asking->wantedWidth = 90;
+    asking->requestLayout();
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(asking->getWidth(), 90);
+  }
+}
+
+TEST(LayoutPass, ForgetsTheRequestOfAViewThatIsDestroyed) {
+  auto asking = std::make_unique<ActingView>(1);
+  ActingView actor(2);
+  Row row({asking.get(), &actor});
+  row.layOutFirst();
+  actor.act(When::Layout, 1, [&] {
+    asking->requestLayout();
+    asking.reset();
+  });
+  measureAndLayout(row, 200, 100);
+  row.requestLayout();
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(actor.getLeft(), 0);
+}
+
+// Where it is laid out in the same layout, before it was measured.
+TEST(LayoutPass, LaysOutAChildThatIsAddedToAGroupThatComesLater) {
+  for (const bool isInAnother : {false, true}) {
+    SCOPED_TRACE(isInAnother);
+    ActingView actor(1);
+    ActingView added(2);
+    LinearLayout later;
+    // Has sizes from another tree, and a view that asked for a new one since.
+    LinearLayout group;
+    if (isInAnother) {
+      group.addView(&added);
+      FrameLayout before;
+      before.addView(&group);
+      measureAndLayout(before, 200, 100);
+      measureAndLayout(before, 200, 100);
+      before.removeView(&group);
+      added.wantedWidth = 90;
+      added.requestLayout();
+    }
+    Row row({&actor, &later});
+    row.layOutFirst();
+    measureAndLayout(row, 200, 100);
+    row.requests = 0;
+    actor.act(When::Layout, 1, [&] {
+      later.addView(isInAnother ? static_cast<View*>(&group) : &added, -1,
+                    std::make_shared<LinearLayout::LayoutParams>(
+                        LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+    });
+    actor.requestLayout();
+    // Or it would have no layout of its own to do.
+    later.requestLayout();
+    measureAndLayout(row, 200, 100);
+    ASSERT_TRUE(actor.hasActed());
+    EXPECT_GE(row.requests, 1);
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(added.getWidth(), isInAnother ? 90 : 20);
+    EXPECT_EQ(later.getWidth(), isInAnother ? 90 : 20);
+  }
+}
+
+// A layout that throws leaves it to the next request to tell the platform.
+TEST(LayoutPass, KeepsTheRequestsOfALayoutThatThrew) {
+  ActingView asking(1);
+  ActingView actor(2);
+  LinearLayout inner;
+  inner.addView(&asking, -1,
+                std::make_shared<LinearLayout::LayoutParams>(
+                    LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+  Row row({&inner, &actor});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  row.requests = 0;
+  actor.act(When::Layout, 1, [&] {
+    asking.wantedWidth = 90;
+    asking.requestLayout();
+    throw std::runtime_error("test");
+  });
+  actor.requestLayout();
+  row.requests = 0;
+  EXPECT_THROW(measureAndLayout(row, 200, 100), std::runtime_error);
+  EXPECT_EQ(row.requests, 0);
+  actor.requestLayout();
+  EXPECT_EQ(row.requests, 1);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 90);
+}
+
+TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
+  ActingView asking(1);
+  ActingView actor(2);
+  Row row({&asking, &actor});
+  Row around({});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  actor.act(When::Layout, 1, [&] {
+    asking.wantedWidth = 90;
+    asking.requestLayout();
+    around.addView(&row, -1,
+                   std::make_shared<LinearLayout::LayoutParams>(
+                       LayoutParams(LayoutParams::kMatchParent, LayoutParams::kMatchParent)));
+  });
+  actor.requestLayout();
+  measureAndLayout(row, 200, 100);
+  ASSERT_TRUE(actor.hasActed());
+  EXPECT_GE(around.requests, 1);
+  measureAndLayout(around, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 90);
+
+  measureAndLayout(around, 200, 100);
+  around.requests = 0;
+  asking.wantedWidth = 50;
+  asking.requestLayout();
+  EXPECT_EQ(around.requests, 1);
+  measureAndLayout(around, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 50);
+}
+
+// As the platform does to have a size for its own layout.
+TEST(LayoutPass, TellsOfARequestAtTheEndIfTheRootIsMeasuredMeanwhile) {
+  ActingView views[2] = {ActingView(1), ActingView(2)};
+  Row row({&views[0], &views[1]});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  views[1].act(When::Layout, 1, [&] {
+    row.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    views[0].wantedWidth = 90;
+    views[0].requestLayout();
+    EXPECT_EQ(row.requests, 0);
+  });
+  views[1].requestLayout();
+  row.requests = 0;
+  measureAndLayout(row, 200, 100);
+  ASSERT_TRUE(views[1].hasActed());
+  EXPECT_EQ(row.requests, 1);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(views[0].getWidth(), 90);
+}
+
+// Each root hears of those in its own tree.
+TEST(LayoutPass, RequestsALayoutOfATreeInTheLayoutOfAnother) {
+  ActingView inside[2] = {ActingView(1), ActingView(2)};
+  Row inner({&inside[0], &inside[1]});
+  ActingView views[2] = {ActingView(1), ActingView(2)};
+  Row outer({&views[0], &views[1]});
+  inner.layOutFirst();
+  outer.layOutFirst();
+  inside[1].act(When::Layout, 1, [&] {
+    inside[0].requestLayout();
+    views[0].requestLayout();
+  });
+  views[1].act(When::Layout, 1, [&] {
+    measureAndLayout(inner, 200, 100);
+    EXPECT_EQ(inner.requests, 1);
+    EXPECT_EQ(outer.requests, 0);
+  });
+  measureAndLayout(outer, 200, 100);
+  EXPECT_EQ(inner.requests, 1);
+  EXPECT_EQ(outer.requests, 1);
+}
+
+std::shared_ptr<LayoutParams> wrap() {
+  return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+}
+
+// A child is added to a group that comes later, and the container of both is hidden or leaves in
+// the same layout.
+TEST(LayoutPass, KeepsTheRequestOfAChildInAContainerThatIsHiddenOrLeaves) {
+  for (int how = 0; how < 4; ++how) {
+    SCOPED_TRACE(how);
+    ActingView adding(1);
+    ActingView hiding(2);
+    ActingView added(3);
+    FrameLayout later;
+    FrameLayout container;
+    container.addView(&adding, -1, wrap());
+    container.addView(&later, -1, wrap());
+    FrameLayout root;
+    root.addView(&container, -1, wrap());
+    root.addView(&hiding, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    ASSERT_FALSE(root.isLayoutRequested());
+    adding.act(When::Layout, 1, [&] {
+      later.addView(&added, -1, wrap());
+      if (how == 1) container.setVisibility(Visibility::Gone);
+    });
+    hiding.act(When::Layout, 1, [&] {
+      if (how == 2) container.setVisibility(Visibility::Gone);
+      if (how == 3) root.removeView(&container);
+    });
+    adding.requestLayout();
+    hiding.requestLayout();
+    measureAndLayout(root, 200, 100);
+    ASSERT_TRUE(adding.hasActed());
+    ASSERT_TRUE(hiding.hasActed());
+    measureAndLayout(root, 200, 100);
+    if (how == 3) root.addView(&container, 0, wrap());
+    container.setVisibility(Visibility::Visible);
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    EXPECT_EQ(added.getWidth(), 30);
+  }
+}
+
+// A card with sizes from elsewhere and a new title is added, and a line in it hidden after that.
+TEST(LayoutPass, KeepsTheRequestsInAGroupThatIsAddedAndHidesAView) {
+  for (int how = 0; how < 3; ++how) {
+    SCOPED_TRACE(how);
+    ActingView title(1);
+    ActingView subtitle(2);
+    LinearLayout lines;
+    lines.setOrientation(LinearLayout::Orientation::Vertical);
+    lines.addView(&title, -1, wrap());
+    lines.addView(&subtitle, -1, wrap());
+    FrameLayout card;
+    card.addView(&lines, -1, wrap());
+    FrameLayout before;
+    before.addView(&card, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(before, 200, 100);
+    before.removeView(&card);
+
+    ActingView actor(3);
+    FrameLayout later;
+    FrameLayout root;
+    root.addView(&actor, -1, wrap());
+    root.addView(&later, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    title.wantedWidth = 90;
+    title.requestLayout();
+    if (how == 2) subtitle.setVisibility(Visibility::Gone);
+    actor.act(When::Layout, 1, [&] {
+      later.addView(&card, -1, wrap());
+      if (how == 1) subtitle.setVisibility(Visibility::Gone);
+    });
+    actor.requestLayout();
+    later.requestLayout();
+    measureAndLayout(root, 200, 100);
+    ASSERT_TRUE(actor.hasActed());
+    EXPECT_TRUE(root.isLayoutRequested());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 100);
+    EXPECT_EQ(title.getWidth(), 90);
+    EXPECT_EQ(card.getHeight(), how == 0 ? 15 : 5);
+  }
+}
+
+// The root of a layout in the layout of another gets that one as its parent.
+TEST(LayoutPass, LaysOutARootThatIsAddedToTheTreeAround) {
+  ActingView inside[2] = {ActingView(1), ActingView(2)};
+  Row inner({&inside[0], &inside[1]});
+  ActingView views[2] = {ActingView(1), ActingView(2)};
+  Row outer({&views[0], &views[1]});
+  outer.layOutFirst();
+  measureAndLayout(outer, 200, 100);
+  inner.layOutFirst();
+  inside[1].act(When::Layout, 1, [&] { outer.addView(&inner, -1, wrap()); });
+  views[0].act(When::Layout, 1, [&] { measureAndLayout(inner, 200, 100); });
+  views[0].requestLayout();
+  outer.requests = 0;
+  measureAndLayout(outer, 200, 100);
+  ASSERT_TRUE(inside[1].hasActed());
+  EXPECT_GE(outer.requests, 1);
+  for (int i = 0; i < 3; ++i) measureAndLayout(outer, 200, 100);
+  EXPECT_EQ(inner.getWidth(), 30);
+}
+
 }  // namespace
 }  // namespace hydroid::view
