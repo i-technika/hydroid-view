@@ -394,6 +394,36 @@ TEST(ConstraintLayout, KeepsTheSizeOfAFlowThatGetsAnotherOrientation) {
   }
 }
 
+// One that is gone is not measured again, and still has the lines it had.
+TEST(ConstraintLayout, ForgetsAViewThatLeavesAFlowThatIsGone) {
+  for (const auto mode : {Flow::WrapMode::None, Flow::WrapMode::Chain, Flow::WrapMode::Aligned}) {
+    ConstraintLayout layout;
+    TestView a(10, 10);
+    TestView c(10, 10);
+    Flow flow;
+    flow.setReferencedIds({1, 2});
+    flow.setWrapMode(mode);
+    add(layout, a, 1, params(kWrap, kWrap));
+    {
+      TestView largest(20, 20);
+      add(layout, largest, 2, params(kWrap, kWrap));
+      add(layout, c, 3, params(kWrap, kWrap));
+      add(layout, flow, 4, params(kWrap, kWrap, atTopLeft));
+      measureAndLayout(layout, 200, 100);
+      EXPECT_EQ(frameOf(flow), (Frame{0, 0, 30, 20}));
+
+      flow.setVisibility(Visibility::Gone);
+      flow.setReferencedIds({3, 1, 2});
+      measureAndLayout(layout, 200, 100);
+    }
+    measureAndLayout(layout, 200, 100);
+
+    flow.setVisibility(Visibility::Visible);
+    measureAndLayout(layout, 200, 100);
+    EXPECT_EQ(frameOf(flow), (Frame{0, 0, 20, 10}));
+  }
+}
+
 TEST(ConstraintLayout, HasTwoFlowsWithEachOther) {
   ConstraintLayout layout;
   TestView a(20, 10);
