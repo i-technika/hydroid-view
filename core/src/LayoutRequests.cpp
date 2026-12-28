@@ -39,25 +39,30 @@ void LayoutRequests::forget(const View& view) {
   }
 }
 
-// Whether it was not laid out after it asked. One in a view that is gone has no layout to wait for.
-bool LayoutRequests::isWaiting(const View& view) const {
-  if (!view.isLayoutRequested()) return false;
-  const View* top = &view;
-  while (top->getVisibility() != Visibility::Gone) {
-    if (!top->getParent()) return top == &root_;
-    top = top->getParent();
+// Where the views begin that still have the request of `view` and are to have it again. Null if it
+// was laid out since, or is not in this tree any more. In a view that is gone it stays as it is,
+// and goes on as that is shown.
+View* LayoutRequests::startOfRequest(View& view) const {
+  if (!view.isLayoutRequested()) return nullptr;
+  View* start = &view;
+  for (View* each = &view; each; each = each->getParent()) {
+    if (each->getVisibility() == Visibility::Gone) start = each->getParent();
+    if (!each->getParent() && each != &root_) return nullptr;
   }
-  return false;
+  return start;
 }
 
 void LayoutRequests::finish() {
   finished_ = true;
+  std::vector<View*> starts;
   for (View*& view : views_) {
-    if (view && !isWaiting(*view)) view = nullptr;
+    View* start = view ? startOfRequest(*view) : nullptr;
+    starts.push_back(start);
+    if (start != view) view = nullptr;
   }
   // A request only goes on to those that have none yet.
-  for (View* waiting : views_) {
-    for (View* view = waiting; view && view->forceLayout_; view = view->parent_) {
+  for (View* start : starts) {
+    for (View* view = start; view && view->forceLayout_; view = view->parent_) {
       view->forceLayout_ = false;
     }
   }

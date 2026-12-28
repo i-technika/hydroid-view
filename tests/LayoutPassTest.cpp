@@ -501,6 +501,12 @@ class Row : public LinearLayout {
                   LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
     }
   }
+  // The first layout asks for itself, as the direction is known then.
+  void layOutFirst() {
+    measureAndLayout(*this, 200, 100);
+    for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
+    requests = 0;
+  }
   int requests = 0;
 
  protected:
@@ -527,7 +533,7 @@ TEST(LayoutPass, RequestsALayoutAgainAtTheEndOfOne) {
     SCOPED_TRACE(each.name);
     ActingView views[2] = {ActingView(1), ActingView(2)};
     Row row({&views[0], &views[1]});
-    row.requests = 0;
+    row.layOutFirst();
     ActingView& asking = views[each.asking];
     const int32_t before = asking.wantedWidth;
     views[each.actor].act(each.when, 1, [&] {
@@ -556,6 +562,7 @@ TEST(LayoutPass, RequestsNoLayoutForAViewThatHasNoneToWaitFor) {
     LinearLayout inner;
     inner.addView(asking.get());
     Row row({&inner, &actor});
+    row.layOutFirst();
     actor.act(When::Layout, 1, [&] {
       asking->requestLayout();
       if (action == 0) asking->setVisibility(Visibility::Gone);
@@ -566,7 +573,6 @@ TEST(LayoutPass, RequestsNoLayoutForAViewThatHasNoneToWaitFor) {
         inner.layout(0, 0, 10, 5);
       }
     });
-    row.requests = 0;
     measureAndLayout(row, 200, 100);
     EXPECT_EQ(row.requests, 0);
 
@@ -585,11 +591,13 @@ TEST(LayoutPass, ForgetsTheRequestOfAViewThatIsDestroyed) {
   auto asking = std::make_unique<ActingView>(1);
   ActingView actor(2);
   Row row({asking.get(), &actor});
+  row.layOutFirst();
   actor.act(When::Layout, 1, [&] {
     asking->requestLayout();
     asking.reset();
   });
   measureAndLayout(row, 200, 100);
+  row.requestLayout();
   measureAndLayout(row, 200, 100);
   EXPECT_EQ(actor.getLeft(), 0);
 }
@@ -600,7 +608,8 @@ TEST(LayoutPass, RequestsALayoutOfATreeInTheLayoutOfAnother) {
   Row inner({&inside[0], &inside[1]});
   ActingView views[2] = {ActingView(1), ActingView(2)};
   Row outer({&views[0], &views[1]});
-  inner.requests = outer.requests = 0;
+  inner.layOutFirst();
+  outer.layOutFirst();
   inside[1].act(When::Layout, 1, [&] {
     inside[0].requestLayout();
     views[0].requestLayout();

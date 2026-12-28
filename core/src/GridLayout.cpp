@@ -788,7 +788,9 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
     return locations.at(static_cast<size_t>(int32_t{index}));
   };
 
-  for (int32_t i = 0; i < getChildCount(); ++i) {
+  // One that a child adds has no size yet, and is not to have its place either.
+  const int32_t count = getChildCount();
+  for (int32_t i = 0; i < std::min(count, getChildCount()); ++i) {
     // As in measureCells.
     if (!placedSpecs_) place();
     View& child = *getChildAt(i);

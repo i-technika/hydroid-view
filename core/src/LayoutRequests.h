@@ -41,7 +41,7 @@ class LayoutRequests {
   };
 
  private:
-  bool isWaiting(const View& view) const;
+  View* startOfRequest(View& view) const;
 
   View& root_;
   LayoutRequests* const outer_;
