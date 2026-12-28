@@ -31,9 +31,10 @@ open class HView: UIView {
   /// The `viewId` of a view that has none.
   public static let noId: Int32 = -1
 
-  private static var lastGeneratedId: Int32 = 0
+  private static var lastGeneratedId: Int32 = 0x3FFF_FFFF
 
-  /// A `viewId` this has not given out before.
+  /// A `viewId` this has not given out before, from 0x40000000 on. The ones below are for the app to
+  /// choose, and those of resources, from 0x7F000000 on, are far above.
   public static func generateViewId() -> Int32 {
     lastGeneratedId += 1
     return lastGeneratedId
