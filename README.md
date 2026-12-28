@@ -36,8 +36,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `layoutParams`, `viewId` and `visibility`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the view then. An `HView` does that by itself.
-- As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for the view itself
-  and those it is in. Call it later from there, as with `DispatchQueue.main.async`.
+- As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for the view
+  itself and those it is in. Call it later from there, as with `DispatchQueue.main.async`.
 - `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
   invisible one does in Android.
 
