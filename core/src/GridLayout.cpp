@@ -791,6 +791,8 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
   for (int32_t i = 0; i < getChildCount(); ++i) {
     // As in measureCells.
     if (!placedSpecs_) place();
+    // That may have taken this one out.
+    if (i >= getChildCount()) break;
     View& child = *getChildAt(i);
     if (isGone(child)) continue;
     const Spec& column = specOf(child, true);

@@ -107,6 +107,9 @@ int32_t LinearLayout::getBaseline() {
   if (!child) {
     throw std::logic_error("The index of the baseline aligned child is out of bounds");
   }
+  // Kept, as the child may go to another kind of parent as it is asked.
+  const auto held = child->getLayoutParams();
+  const LayoutParams& params = paramsOf(*child);
   const int32_t childBaseline = child->getBaseline();
   if (childBaseline == -1) {
     if (baselineAlignedChildIndex_ == 0) return -1;
@@ -123,7 +126,7 @@ int32_t LinearLayout::getBaseline() {
       default: break;
     }
   }
-  return childTop + paramsOf(*child).topMargin + childBaseline;
+  return childTop + params.topMargin + childBaseline;
 }
 
 bool LinearLayout::hasDividerBeforeChildAt(int32_t index) const {

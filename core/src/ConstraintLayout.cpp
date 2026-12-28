@@ -259,6 +259,10 @@ void ConstraintLayout::Solver::remove(View& view) {
     }
   }
   changed_ = true;
+  // It may come to another layout. The widget it had is still connected to those here, which that
+  // layout must not use, nor change as they are being solved.
+  auto* helper = dynamic_cast<ConstraintHelper*>(&view);
+  if (helper && helper->widget_) helper->widget_ = helper->widget_->makeSame();
   if (running_ == 0) {
     forget(node.mapped());
     return;
@@ -268,9 +272,6 @@ void ConstraintLayout::Solver::remove(View& view) {
                                [&view](const auto& entry) { return entry.second == &view; });
   if (id != ids_.end()) ids_.erase(id);
   Child& child = node.mapped();
-  // It may come to another layout, which must not change the widget that is being solved here.
-  auto* helper = dynamic_cast<ConstraintHelper*>(&view);
-  if (helper && helper->widget_) helper->widget_ = helper->widget_->makeSame();
   child.widget().view = nullptr;
   child.helper = nullptr;
   child.placeholder = nullptr;
