@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "full: every job; quick: core (ubuntu-24.04), its Clang job, clang-format and ios"
+        type: choice
+        options: [full, quick]
+        default: full
+
+# Two scopes, as in hydroid-res. A pull request into a milestone's step<k>/ branch runs the quick
+# one. Pushes to main, pull requests into main and a dispatch with scope=full run every job. What the
+# quick scope leaves out repeats this test, as `if:` and `strategy:` cannot read `env`:
+#   github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the run still going for the old head pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    name: core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full') && '["ubuntu-24.04", "macos-15", "windows-2022"]' || '["ubuntu-24.04"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake --preset debug
+      - run: cmake --build --preset debug --parallel
+      - run: ctest --preset debug --no-tests=error
+
+  release:
+    name: core (${{ matrix.os }}, release)
+    if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake --preset release
+      - run: cmake --build --preset release --parallel
+      - run: ctest --preset release --no-tests=error
+
+  sanitize:
+    name: core (Clang, ASan and UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake --preset sanitize
+      - run: cmake --build --preset sanitize --parallel
+      - run: ctest --preset sanitize --no-tests=error
+
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install clang-format 23.1.5, the version the code is formatted with
+        run: |
+          pipx install clang-format==23.1.5
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: clang-format --version | grep -q 'clang-format version 23\.1\.5$'
+      - run: git ls-files -z -- '*.h' '*.cpp' '*.c' | xargs -0 clang-format --dry-run --Werror
+
+  ios:
+    name: ios
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the formatting of the Swift code
+        run: xcrun swift-format lint --strict --recursive Package.swift ios
+      - name: Test in the simulator of an iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+              for d in devices:
+                  if ".iOS-" in runtime and d["name"].startswith("iPhone"):
+                      print(d["udid"]); sys.exit()
+          sys.exit("no iPhone simulator")')
+          xcodebuild test -scheme hydroid-view -destination "id=$device" \
+            -derivedDataPath build/ios | tee xcodebuild.log
+      - name: Check that tests ran
+        run: grep -E "Executed [1-9][0-9]* tests?, with 0 failures" xcodebuild.log
