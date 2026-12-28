@@ -206,9 +206,10 @@ final class HNode {
         if height == nil && size.height > limit { size.height = ownSize().height }
         return size
       }
+      if let label = view as? UILabel { return intrinsicSize(of: label, width: width) }
       view.updateConstraintsIfNeeded()
-      // The solver would keep it at the size it has now. A label wraps its lines there.
-      if view.constraints.isEmpty && !(view is UILabel) { return ownSize() }
+      // The solver would keep it at the size it has now.
+      if view.constraints.isEmpty { return ownSize() }
     }
 
     // One laid out by constraints, or with an intrinsic size.
@@ -221,6 +222,16 @@ final class HNode {
     var size = solve(width: isWidthExact ? width : nil)
     if let width = width, size.width > width { size = solve(width: width) }
     return size == .zero ? originalSize : size
+  }
+
+  /// The intrinsic size of a label with its lines wrapped for `width`, as constraints have it.
+  private func intrinsicSize(of label: UILabel, width: CGFloat?) -> CGSize {
+    let size = label.intrinsicContentSize
+    guard let width = width, size.width > width else { return size }
+    let preferred = label.preferredMaxLayoutWidth
+    label.preferredMaxLayoutWidth = width
+    defer { label.preferredMaxLayoutWidth = preferred }
+    return label.intrinsicContentSize
   }
 
   /// What the core has room for in a measured size, in pixels.
