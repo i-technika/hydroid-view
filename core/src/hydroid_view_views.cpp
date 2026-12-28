@@ -124,6 +124,8 @@ class Hosted final : public hydroid_view, public Base {
   void onMeasure(MeasureSpec width, MeasureSpec height) override {
     if (!callbacks.on_measure) return Base::onMeasure(width, height);
     callbacks.on_measure(context, width.bits(), height.bits());
+    // There are none any more once it is destroyed, which it may be before it has a size.
+    if (!callbacks.on_measure) this->setMeasuredDimension(0, 0);
   }
   void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
     if (!callbacks.on_layout) return Base::onLayout(changed, left, top, right, bottom);

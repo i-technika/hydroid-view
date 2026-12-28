@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -11,9 +12,8 @@
 
 namespace hydroid::view::constraint {
 
-// Puts its widgets one after the other, in one line or in as many as they need.
-class Flow : public VirtualLayout {
- public:
+// What an app can set on a Flow.
+struct FlowSettings {
   enum class WrapMode {
     // All in one line.
     None,
@@ -27,10 +27,6 @@ class Flow : public VirtualLayout {
   // Of a widget in its line. The start and the end of the vertical one are the top and the bottom,
   // and only that has a baseline.
   enum class Align { Start, End, Center, Baseline };
-
-  void updateConstraints() override;
-  void measure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
-  void addToSolver(LinearSystem& system) override;
 
   // The one the lines go in.
   size_t orientation = kHorizontal;
@@ -46,6 +42,20 @@ class Flow : public VirtualLayout {
   PerOrientation<int32_t> gap{};
   // In a line. No limit for 0 and less.
   int32_t maxElements = -1;
+};
+
+// Puts its widgets one after the other, in one line or in as many as they need.
+class Flow : public VirtualLayout, public FlowSettings {
+ public:
+  void updateConstraints() override;
+  void measure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
+  void addToSolver(LinearSystem& system) override;
+
+  std::unique_ptr<HelperWidget> makeSame() const override {
+    auto same = std::make_unique<Flow>();
+    static_cast<FlowSettings&>(*same) = *this;
+    return same;
+  }
 
  private:
   struct Line {

@@ -225,10 +225,13 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     }
   }
 
-  for (View* child : sortedVerticalChildren_) {
+  for (View* const& entry : sortedVerticalChildren_) {
+    View* const child = entry;
     if (!child || child->getVisibility() == Visibility::Gone) continue;
     LayoutParams& params = paramsOf(*child);
     applyVerticalSizeRules(params, myHeight, child->getBaseline());
+    // It asks another child for its baseline, which may take this one out.
+    if (!entry) continue;
     measureChildAt(*child, params, myWidth, myHeight);
     if (positionChildVertical(*child, params, myHeight, isWrapContentHeight)) {
       offsetVerticalAxis = true;

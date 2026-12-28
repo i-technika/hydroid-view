@@ -49,8 +49,9 @@ class ConstraintHelper : public View {
     measure(widthSpec, heightSpec);
   }
 
-  // Its layout has it as well, as this may be destroyed while that is being solved.
-  const std::shared_ptr<constraint::HelperWidget> widget_;
+  // Its layout has it as well, as this may be destroyed while that is being solved. One that leaves
+  // then gets another.
+  std::shared_ptr<constraint::HelperWidget> widget_;
 
  private:
   friend class ConstraintLayout;
@@ -58,7 +59,8 @@ class ConstraintHelper : public View {
   void addId(int32_t id);
 
   std::vector<int32_t> ids_;
-  bool applying_ = false;
+  // While it does, whether this is still there.
+  bool* applying_ = nullptr;
 };
 
 // As androidx.constraintlayout.widget.Group: those it is about have its visibility.

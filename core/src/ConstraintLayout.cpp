@@ -268,6 +268,10 @@ void ConstraintLayout::Solver::remove(View& view) {
                                [&view](const auto& entry) { return entry.second == &view; });
   if (id != ids_.end()) ids_.erase(id);
   Child& child = node.mapped();
+  // It may come to another layout, which must not change the widget that is being solved here.
+  if (child.helper && child.helper->widget_) {
+    child.helper->widget_ = child.helper->widget_->makeSame();
+  }
   child.widget().view = nullptr;
   child.helper = nullptr;
   child.placeholder = nullptr;
@@ -355,7 +359,8 @@ void ConstraintLayout::Solver::preparePlaceholder(Placeholder& placeholder) {
   placeholder.content_ = &content;
   childOf(content).widget().inPlaceholder = true;
   content.setVisibility(Visibility::Visible);
-  placeholder.setVisibility(Visibility::Visible);
+  // Unless that has taken it out.
+  if (children_.count(&placeholder) > 0) placeholder.setVisibility(Visibility::Visible);
 }
 
 void ConstraintLayout::Solver::applyParams(const View& view, const Child& child) {

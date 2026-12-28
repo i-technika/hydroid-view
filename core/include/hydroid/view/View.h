@@ -29,7 +29,7 @@ enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
 //
 // During measure() and layout() views may be added, removed and destroyed, and have other params.
 // Only one that is itself being measured or laid out, as the parent of one that is, must not be
-// destroyed.
+// destroyed, nor one from its own onVisibilityChanged() or getBaseline().
 //
 // What Android throws an exception for throws one here: std::logic_error or a subclass.
 class View {

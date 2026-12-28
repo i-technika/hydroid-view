@@ -26,9 +26,9 @@
 namespace hydroid::view {
 namespace {
 
-enum class When { Measure, Layout };
+enum class When { Measure, Layout, Baseline, Visibility };
 
-// Does something once, the `call`th time that it is measured or laid out.
+// Does something once, the `call`th time that it is measured or laid out, or so.
 class ActingView : public TestView {
  public:
   explicit ActingView(int32_t id) : TestView(10 * id, 5 * id, id) { setId(id); }
@@ -40,12 +40,18 @@ class ActingView : public TestView {
   }
   bool hasActed() const { return !action_; }
 
+  int32_t getBaseline() override {
+    called(When::Baseline);
+    return TestView::getBaseline();
+  }
+
  protected:
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
     TestView::onMeasure(widthSpec, heightSpec);
     called(When::Measure);
   }
   void onLayout(bool, Int, Int, Int, Int) override { called(When::Layout); }
+  void onVisibilityChanged() override { called(When::Visibility); }
 
  private:
   void called(When when) {
@@ -205,6 +211,60 @@ TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildren) {
   EXPECT_GE(acted, 2 * (4 * 3 + 4 * 3 * 2));
 }
 
+// Has all children on one baseline, where the layout can.
+template <class Layout>
+void alignBaselines(Tree<Layout>& tree) {
+  for (const auto& view : tree.views) {
+    const auto params = std::make_shared<typename Layout::LayoutParams>(
+        LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+    const int32_t id = view->getId();
+    if constexpr (std::is_same_v<Layout, ConstraintLayout>) {
+      if (id > 1) params->baselineToBaseline = id - 1;
+    } else if constexpr (std::is_same_v<Layout, RelativeLayout>) {
+      if (id > 1) params->addRule(RelativeLayout::kAlignBaseline, id - 1);
+    } else if constexpr (std::is_same_v<Layout, GridLayout>) {
+      params->row = GridLayout::Spec(GridLayout::kUndefined, 1, GridLayout::Alignment::Baseline);
+    }
+    view->setLayoutParams(params);
+  }
+}
+
+TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildrenAsItIsAskedForItsBaseline) {
+  int acted = 0;
+  for (const bool destroys : {false, true}) {
+    for (int call = 1; call <= 4; ++call) {
+      for (size_t actor = 0; actor < 3; ++actor) {
+        for (size_t other = 0; other < 3; ++other) {
+          if (other == actor) continue;
+          SCOPED_TRACE(std::to_string(call) + ", child " + std::to_string(actor) + " to " +
+                       std::to_string(other) + (destroys ? ", destroys" : ""));
+          Tree<TypeParam> tree({1, 2, 3});
+          alignBaselines(tree);
+          ActingView& view = *tree.views[actor];
+          View* const target = tree.views[other].get();
+          view.act(When::Baseline, call, [&] {
+            if (destroys) {
+              tree.destroy(target);
+            } else {
+              tree.root.removeView(target);
+            }
+          });
+          tree.run();
+          if (!view.hasActed()) continue;
+          ++acted;
+          tree.root.requestLayout();
+          tree.run();
+          EXPECT_EQ(tree.root.getChildCount(), 2);
+        }
+      }
+    }
+  }
+  const bool alignsAll = std::is_same_v<TypeParam, GridLayout> ||
+                         std::is_same_v<TypeParam, RelativeLayout> ||
+                         std::is_same_v<TypeParam, ConstraintLayout>;
+  if (alignsAll) EXPECT_GE(acted, 2 * 3 * 2);
+}
+
 // The params of the new parent have none of what the old one looks for in them.
 TYPED_TEST(LayoutPassTest, LetsAChildGoToAnotherKindOfParent) {
   for (const When when : {When::Measure, When::Layout}) {
@@ -286,6 +346,95 @@ TEST(LayoutPass, LetsAChildDestroyTheHelpersOfAConstraintLayout) {
         tree.run();
         EXPECT_EQ(after.getHeight(), 30);
       }
+    }
+  }
+}
+
+TEST(LayoutPass, LetsAChildDestroyAPlaceholderAsItIsShown) {
+  Tree<ConstraintLayout> tree({1, 2});
+  auto placeholder = std::make_unique<Placeholder>();
+  placeholder->setContentId(2);
+  tree.root.addView(placeholder.get());
+  ActingView& content = *tree.views[1];
+  content.setVisibility(Visibility::Invisible);
+  content.act(When::Visibility, 1, [&] { placeholder.reset(); });
+  tree.run();
+  EXPECT_TRUE(content.hasActed());
+  EXPECT_EQ(tree.root.getChildCount(), 2);
+}
+
+TEST(LayoutPass, LetsAChildChangeTheGroupThatHidesIt) {
+  for (int action = 0; action < 3; ++action) {
+    for (const bool measures : {false, true}) {
+      SCOPED_TRACE(std::to_string(action) + (measures ? ", measures" : ""));
+      Tree<ConstraintLayout> tree({1, 2, 3});
+      auto group = std::make_unique<Group>();
+      group->setReferencedIds({1, 2, 3});
+      if (measures) group->setVisibility(Visibility::Gone);
+      tree.root.addView(group.get());
+      tree.views[0]->act(When::Visibility, 1, [&] {
+        if (action == 0) group->setReferencedIds({});
+        if (action == 1) tree.root.removeView(group.get());
+        // Not while its own visibility is being set.
+        if (action == 2 && measures) group.reset();
+      });
+      if (measures) {
+        tree.run();
+      } else {
+        group->setVisibility(Visibility::Gone);
+      }
+      EXPECT_TRUE(tree.views[0]->hasActed());
+      EXPECT_EQ(tree.views[0]->getVisibility(), Visibility::Gone);
+    }
+  }
+}
+
+// The layout around is not done with the helper yet as the one in it takes it.
+TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
+  for (const bool isFlow : {true, false}) {
+    for (int call = 1; call <= 3; ++call) {
+      SCOPED_TRACE(std::to_string(call) + (isFlow ? ", flow" : ", barrier"));
+      Tree<ConstraintLayout> tree({1, 2, 3});
+      Tree<ConstraintLayout> inner({8, 9});
+      inner.root.setId(7);
+      tree.root.addView(&inner.root, -1, paramsFor<ConstraintLayout>(7));
+      for (const auto& view : inner.views) {
+        view->setLayoutParams(std::make_shared<ConstraintLayout::LayoutParams>(
+            LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+      }
+
+      Flow flow;
+      flow.setOrientation(Flow::Orientation::Vertical);
+      flow.setVerticalStyle(Flow::ChainStyle::Packed);
+      flow.setVerticalGap(7);
+      Barrier barrier;
+      barrier.setType(Barrier::Type::Bottom);
+      barrier.setMargin(7);
+      ConstraintHelper& helper = isFlow ? static_cast<ConstraintHelper&>(flow) : barrier;
+      helper.setId(5);
+      helper.setReferencedIds({1, 2, 3, 8});
+      if (isFlow) helper.setReferencedIds({1, 2, 3, 8, 9});
+      tree.root.addView(&helper);
+      if (!isFlow) {
+        const auto params = std::make_shared<ConstraintLayout::LayoutParams>(
+            LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+        params->topToBottom = 5;
+        inner.views[1]->setLayoutParams(params);
+      }
+
+      ActingView& actor = *tree.views[1];
+      actor.act(When::Measure, call, [&] {
+        tree.root.removeView(&helper);
+        inner.root.addView(&helper);
+      });
+      tree.run();
+      if (!actor.hasActed()) continue;
+      tree.root.requestLayout();
+      inner.root.requestLayout();
+      tree.run();
+      // It still has what was set on it.
+      EXPECT_EQ(inner.views[1]->getTop() - inner.views[0]->getBottom(), 7);
+      EXPECT_EQ(barrier.getMargin(), 7);
     }
   }
 }

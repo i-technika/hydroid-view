@@ -463,6 +463,21 @@ struct Acting {
 
 }  // namespace
 
+TEST(CApi, DestroysAViewThatHasNoSizeYet) {
+  hydroid_view* group = hydroid_view_create(HYDROID_VIEW_KIND_FRAME_LAYOUT, nullptr, nullptr);
+  hydroid_view* child = nullptr;
+  hydroid_view_callbacks callbacks{};
+  callbacks.on_measure = [](void* view, int32_t, int32_t) {
+    hydroid_view_destroy(std::exchange(*static_cast<hydroid_view**>(view), nullptr));
+  };
+  child = hydroid_view_create(HYDROID_VIEW_KIND_VIEW, &callbacks, &child);
+  hydroid_view_group_add(group, child, -1);
+  hydroid_view_measure(group, exactly(100), exactly(100));
+  EXPECT_EQ(child, nullptr);
+  EXPECT_EQ(hydroid_view_get_int(group, HYDROID_VIEW_MEASURED_WIDTH_AND_STATE), 100);
+  hydroid_view_destroy(group);
+}
+
 TEST(CApi, DestroysAViewThatIsBeingMeasuredOrLaidOut) {
   for (const hydroid_view_kind kind :
        {HYDROID_VIEW_KIND_FRAME_LAYOUT, HYDROID_VIEW_KIND_LINEAR_LAYOUT,
