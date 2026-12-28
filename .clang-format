@@ -1,0 +1,16 @@
+BasedOnStyle: Google
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+AllowShortCaseLabelsOnASingleLine: true
+# After a *, which is else taken for a multiplication (hydroid_view.h).
+AttributeMacros: [HYDROID_VIEW_NONNULL, HYDROID_VIEW_NULLABLE]
+# The file's own header, then third-party libraries, the standard library and hydroid.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<.*\.(h|hpp)>$'
+    Priority: 1
+  - Regex: '^<'
+    Priority: 2
+  - Regex: '.*'
+    Priority: 3

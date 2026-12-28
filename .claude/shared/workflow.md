@@ -32,13 +32,11 @@
 
 | 범위 | 언제 | job |
 | --- | --- | --- |
-| quick | `main`이 아닌 브랜치로 가는 PR (서브이슈 PR) | 아직 없음 |
-| full | `main`으로 가는 PR, `main` push, `gh workflow run ci.yml -f scope=full` | 아직 없음 |
+| quick (4) | `main`이 아닌 브랜치로 가는 PR (서브이슈 PR) | `core (ubuntu-24.04)`, `core (Clang, ASan and UBSan)`, `clang-format`, `ios` |
+| full (8) | `main`으로 가는 PR, `main` push, `gh workflow run ci.yml -f scope=full` | quick의 4개, `core (macos-15)`, `core (windows-2022)`, `core (ubuntu-24.04, release)`, `core (windows-2022, release)` |
 
-**CI는 아직 없다.** V1의 단계 브랜치에서 `ci.yml`을 만들 때 위 표에 범위마다 job 이름과 수를 적는다. 스킬이
-"full job 전부", "quick job 전부"라고 하면 이 표의 목록을 뜻한다. 표가 비어 있는 동안에는 CI를 통과했다고 보지 않는다.
-`gh workflow run`은 `ci.yml`이 `main`에 있어야 동작하므로, V1에서는 CI 뼈대만 담은 PR을 먼저 `main`에 넣는다(머지는
-개발자에게 묻는다).
+스킬이 "full job 전부", "quick job 전부"라고 하면 이 표의 목록을 뜻한다. `ci.yml`의 job을 바꾸면 이 표도 같은
+커밋에서 고친다. `ios`는 Swift 서식을 확인하고 iPhone 시뮬레이터에서 시험을 돌린다.
 
 full 실행 결과를 확인할 때는 job 이름과 수가 위 목록과 맞는지 본다(빠진 job이 있으면 범위가 quick으로
 돈 것이다):

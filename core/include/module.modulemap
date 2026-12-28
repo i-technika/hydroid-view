@@ -1,0 +1,4 @@
+module CHydroidView {
+  header "hydroid_view.h"
+  export *
+}

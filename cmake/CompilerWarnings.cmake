@@ -1,0 +1,16 @@
+function(hydroid_view_set_warnings target)
+  if(MSVC)
+    # /w44062: an enum switch without default that misses an enumerator, which -Wall's -Wswitch
+    # catches elsewhere but MSVC leaves off even at /W4.
+    target_compile_options(${target} PRIVATE /W4 /w44062 /permissive- /utf-8)
+    if(HYDROID_VIEW_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE /WX)
+    endif()
+  else()
+    target_compile_options(${target} PRIVATE
+      -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+    if(HYDROID_VIEW_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+  endif()
+endfunction()

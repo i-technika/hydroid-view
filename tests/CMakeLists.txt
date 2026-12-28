@@ -1,0 +1,18 @@
+include(GoogleTest)
+
+add_executable(hydroid-view-tests
+  CApiTest.cpp
+  MeasureSpecTest.cpp)
+target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest_main)
+target_compile_definitions(hydroid-view-tests PRIVATE
+  HYDROID_VIEW_PROJECT_VERSION="${PROJECT_VERSION}")
+hydroid_view_set_warnings(hydroid-view-tests)
+gtest_discover_tests(hydroid-view-tests DISCOVERY_MODE PRE_TEST)
+
+# hydroid_view.h has to compile in C99.
+add_executable(hydroid-view-c-test CApiCTest.c)
+target_link_libraries(hydroid-view-c-test PRIVATE hydroid::view-core)
+set_target_properties(hydroid-view-c-test PROPERTIES
+  C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+hydroid_view_set_warnings(hydroid-view-c-test)
+add_test(NAME CApi.WorksFromC COMMAND hydroid-view-c-test)
