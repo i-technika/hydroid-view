@@ -97,6 +97,8 @@ class View {
   // Measures and lays out again, this view and those above it, the next time.
   virtual void requestLayout();
   void forceLayout();
+  // Forgets the sizes measured before, as something in this view has changed.
+  virtual void clearMeasureCache() { measureCache_.clear(); }
   bool isLayoutRequested() const { return forceLayout_; }
 
   // From the top of the view to the baseline of its text, or -1.

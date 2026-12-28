@@ -258,10 +258,10 @@ void View::requestLayout() {
   } else {
     // Those above know, but the platform may have measured them since, for a size of its own.
     View* root = parent_;
-    root->measureCache_.clear();
+    root->clearMeasureCache();
     while (root->parent_) {
       root = root->parent_;
-      root->measureCache_.clear();
+      root->clearMeasureCache();
     }
     if (std::exchange(root->onlyMeasured_, false)) root->onRootLayoutRequested();
   }

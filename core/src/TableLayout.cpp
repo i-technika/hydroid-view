@@ -68,6 +68,11 @@ void TableLayout::requestLayout() {
   LinearLayout::requestLayout();
 }
 
+void TableLayout::clearMeasureCache() {
+  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->clearMeasureCache();
+  LinearLayout::clearMeasureCache();
+}
+
 void TableLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   findLargestCells(widthSpec, heightSpec);
   shrinkAndStretchColumns(widthSpec);
