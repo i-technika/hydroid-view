@@ -152,7 +152,7 @@ class LayoutPassTest : public testing::Test {};
 
 using Layouts = testing::Types<FrameLayout, LinearLayout, RelativeLayout, GridLayout, TableLayout,
                                TableRow, ConstraintLayout>;
-TYPED_TEST_SUITE(LayoutPassTest, Layouts);
+TYPED_TEST_SUITE(LayoutPassTest, Layouts, );
 
 TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildren) {
   int acted = 0;
