@@ -25,14 +25,12 @@ class VirtualLayout : public HelperWidget {
   // Whether the container has to be solved again after that.
   bool needsSolverPass() const { return needsSolverPass_; }
 
-  // Those of the start and the end take the place of the left and the right one, by applyRtl().
-  void setPaddingLeft(Int value) { paddingLeft_ = value; }
-  void setPaddingRight(Int value) { paddingRight_ = value; }
-  void setPaddingTop(Int value) { paddingTop_ = value; }
-  void setPaddingBottom(Int value) { paddingBottom_ = value; }
-  void setPaddingStart(Int value);
-  void setPaddingEnd(Int value) { paddingEnd_ = value; }
-  void applyRtl(bool isRtl);
+  void setPadding(Int newLeft, Int newTop, Int newRight, Int newBottom) {
+    paddingLeft_ = newLeft;
+    paddingTop_ = newTop;
+    paddingRight_ = newRight;
+    paddingBottom_ = newBottom;
+  }
 
  protected:
   // Those of the widgets, as they wrap their content.
@@ -43,9 +41,6 @@ class VirtualLayout : public HelperWidget {
   PerOrientation<Int> measuredSize_{};
   bool needsSolverPass_ = false;
   Int paddingLeft_, paddingTop_, paddingRight_, paddingBottom_;
-
- private:
-  Int paddingStart_, paddingEnd_;
 };
 
 }  // namespace hydroid::view::constraint

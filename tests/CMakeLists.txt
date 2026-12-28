@@ -2,6 +2,7 @@ include(GoogleTest)
 
 add_executable(hydroid-view-tests
   CApiTest.cpp
+  ConstraintLayoutTest.cpp
   ConstraintWidgetTest.cpp
   FrameLayoutTest.cpp
   GravityTest.cpp

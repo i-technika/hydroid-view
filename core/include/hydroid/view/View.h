@@ -48,7 +48,7 @@ class View {
   void setLayoutParams(std::shared_ptr<LayoutParams> params);
   const std::shared_ptr<LayoutParams>& getLayoutParams() const { return params_; }
 
-  void setVisibility(Visibility visibility);
+  virtual void setVisibility(Visibility visibility);
   Visibility getVisibility() const { return visibility_; }
 
   void setMinimumWidth(int32_t width);

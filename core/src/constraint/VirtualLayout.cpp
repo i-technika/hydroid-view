@@ -8,18 +8,6 @@
 
 namespace hydroid::view::constraint {
 
-void VirtualLayout::setPaddingStart(Int value) {
-  paddingStart_ = value;
-  paddingLeft_ = value;
-  paddingRight_ = value;
-}
-
-void VirtualLayout::applyRtl(bool isRtl) {
-  if (paddingStart_ <= 0 && paddingEnd_ <= 0) return;
-  paddingLeft_ = isRtl ? paddingEnd_ : paddingStart_;
-  paddingRight_ = isRtl ? paddingStart_ : paddingEnd_;
-}
-
 bool VirtualLayout::measureChildren() {
   if (!parent) return false;
   for (ConstraintWidget* widget : widgets) {
