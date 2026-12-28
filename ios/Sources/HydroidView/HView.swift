@@ -119,6 +119,20 @@ open class HView: UIView {
 
   // MARK: - In a view that is not an HViewGroup
 
+  /// The most the `intrinsicContentSize` is wide, in points, or 0 for no limit, as that of `UILabel`.
+  /// Until the view is laid out its height is that for this width, where it would be the one of
+  /// lines that do not wrap. It does nothing in an `HViewGroup`.
+  public var preferredMaxLayoutWidth: CGFloat = 0 {
+    didSet {
+      guard preferredMaxLayoutWidth != oldValue else { return }
+      hasWidth = false
+      requestLayout()
+    }
+  }
+
+  /// Whether the view was laid out for a width since `preferredMaxLayoutWidth` was set.
+  private var hasWidth = true
+
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
   private var isLayoutRoot: Bool { !(superview is HViewGroup) }
 
@@ -135,6 +149,19 @@ open class HView: UIView {
     while let outer = inner.superview {
       if outer is HViewGroup { return inner.requestLayout() }
       inner = outer
+    }
+  }
+
+  /// A cell that sizes itself did so with the height for another width, and only does it again when
+  /// it is told.
+  private func invalidateSizeOfEnclosingCell() {
+    guard #available(iOS 16, *) else { return }
+    var outer = superview
+    while let view = outer {
+      if view is UITableViewCell || view is UICollectionViewCell {
+        return view.invalidateIntrinsicContentSize()
+      }
+      outer = view.superview
     }
   }
 
@@ -159,8 +186,10 @@ open class HView: UIView {
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
+        invalidateSizeOfEnclosingCell()
       }
     }
+    hasWidth = true
     HNode.whileLayingOut {
       node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
       node.layout(0, 0, width, height)
@@ -171,10 +200,13 @@ open class HView: UIView {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     updateInheritedDirection()
     let scale = pixelScale
-    HNode.whileLayingOut { node.measure(.unspecified, .unspecified) }
+    let most = preferredMaxLayoutWidth.pixels(scale)
+    let widthSpec =
+      most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
+    HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
-    if bounds.width > 0 {
+    if hasWidth && bounds.width > 0 {
       forWidth = Int32((bounds.width * scale).rounded())
       let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
       HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }

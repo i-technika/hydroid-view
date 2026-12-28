@@ -36,6 +36,11 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `layoutParams`, `viewId` and `visibility`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the view then. An `HView` does that by itself.
+- In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
+  know its width, and has the height of lines that do not wrap. It corrects that at once, also in a
+  `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set
+  `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: before iOS 16,
+  in a header or footer of a table, or for `systemLayoutSizeFitting`.
 - `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
   invisible one does in Android.
 

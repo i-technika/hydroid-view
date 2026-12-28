@@ -74,6 +74,30 @@ private class Stairs: HViewGroup {
   }
 }
 
+/// Rows of a cell that sizes itself, with one view from edge to edge.
+@MainActor
+private class Rows: NSObject, UITableViewDataSource {
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 3 }
+
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    let cell = UITableViewCell()
+    let content = makeContent()
+    content.translatesAutoresizingMaskIntoConstraints = false
+    cell.contentView.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+      content.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+      content.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+      content.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+    ])
+    return cell
+  }
+}
+
 @MainActor
 final class HViewTests: XCTestCase {
   private let scale = UIView().pixelScale
@@ -238,6 +262,88 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(column.frame.width, 200)
     XCTAssertEqual(column.frame.height, fitting.height, accuracy: 1)
     XCTAssertEqual(label.frame.height, fitting.height, accuracy: 1)
+  }
+
+  private func heightsOfRows(_ makeContent: @escaping () -> UIView) -> [CGFloat] {
+    let rows = Rows(makeContent)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let table = UITableView(frame: window.bounds)
+    table.dataSource = rows
+    window.addSubview(table)
+    window.isHidden = false
+    table.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    table.layoutIfNeeded()
+    return (0..<3).map { table.rectForRow(at: IndexPath(row: $0, section: 0)).height }
+  }
+
+  private func makeColumn(_ text: String) -> HLinearLayout {
+    let column = HLinearLayout(.vertical)
+    column.addView(makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
+    return column
+  }
+
+  func testSizesACellThatSizesItself() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = heightsOfRows { self.makeLabel(text) }
+    XCTAssertGreaterThan(expected[0], 100)
+    let columns = heightsOfRows { self.makeColumn(text) }
+    let cards = heightsOfRows {
+      let stack = UIStackView(arrangedSubviews: [self.makeColumn(text)])
+      stack.axis = .vertical
+      return stack
+    }
+    let preferred = heightsOfRows {
+      let column = self.makeColumn(text)
+      column.preferredMaxLayoutWidth = 300
+      return column
+    }
+    for row in 0..<3 {
+      XCTAssertEqual(columns[row], expected[row], accuracy: 1)
+      XCTAssertEqual(cards[row], expected[row], accuracy: 1)
+      XCTAssertEqual(preferred[row], expected[row], accuracy: 1)
+    }
+  }
+
+  func testHasTheHeightForThePreferredWidth() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(
+      CGSize(width: 200, height: CGFloat.greatestFiniteMagnitude))
+    let column = makeColumn(text)
+    XCTAssertLessThan(column.intrinsicContentSize.height, expected.height / 2)
+    column.preferredMaxLayoutWidth = 200
+    XCTAssertEqual(column.intrinsicContentSize.height, expected.height, accuracy: 1)
+    XCTAssertLessThanOrEqual(column.intrinsicContentSize.width, 200)
+
+    // It has a width now, which is the one that counts.
+    column.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+    column.layoutIfNeeded()
+    XCTAssertLessThan(column.intrinsicContentSize.height, expected.height)
+    column.preferredMaxLayoutWidth = 100
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, expected.height)
+  }
+
+  func testSizesTheContentOfAScrollView() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let scroll = UIScrollView(frame: window.bounds)
+    let text = String(repeating: "many words ", count: 200)
+    let column = makeColumn(text)
+    column.translatesAutoresizingMaskIntoConstraints = false
+    scroll.addSubview(column)
+    NSLayoutConstraint.activate([
+      column.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+      column.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+      column.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+      column.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      column.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+    ])
+    window.addSubview(scroll)
+    window.isHidden = false
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let expected = makeLabel(text).sizeThatFits(
+      CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+    XCTAssertEqual(scroll.contentSize.height, expected.height, accuracy: 1)
   }
 
   func testWorksInAStackView() {
