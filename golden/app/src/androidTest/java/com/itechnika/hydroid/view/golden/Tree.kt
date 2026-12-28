@@ -682,12 +682,17 @@ class Tree(
             }
             node.id(id)
             if (chance(35)) int(0, 1, flow::setOrientation)
-            if (chance(80)) int(1, random.nextInt(4), flow::setWrapMode)
+            val wrapMode = if (chance(80)) random.nextInt(4) else null
+            if (wrapMode != null) int(1, wrapMode, flow::setWrapMode)
             if (chance(30)) int(2, random.nextInt(3), flow::setHorizontalAlign)
             if (chance(30)) int(3, random.nextInt(4), flow::setVerticalAlign)
             if (chance(50)) int(4, random.nextInt(20), flow::setHorizontalGap)
             if (chance(50)) int(5, random.nextInt(20), flow::setVerticalGap)
-            if (chance(40)) int(6, random.nextInt(1, 4), flow::setMaxElementsWrap)
+            if (chance(40)) {
+                int(6, random.nextInt(1, 4), flow::setMaxElementsWrap)
+            } else if (wrapMode == Flow.WRAP_ALIGNED) {
+                measureOnce = true
+            }
             if (chance(40)) int(7, random.nextInt(3), flow::setHorizontalStyle)
             if (chance(40)) int(8, random.nextInt(3), flow::setVerticalStyle)
             if (chance(10)) int(9, random.nextInt(3), flow::setFirstHorizontalStyle)
@@ -723,8 +728,9 @@ class Tree(
     private fun setUpLater(index: Int) {
         val node = nodes[index]
         val view = node.view
-        if (view is Group && chance(60)) {
-            val visibility = pick(View.INVISIBLE, View.GONE)
+        if (view is Group) {
+            // Always, as Android has a group change its views only here or when a window has them.
+            val visibility = if (chance(60)) pick(View.INVISIBLE, View.GONE) else View.VISIBLE
             lines += StringBuilder("S $index i0=$visibility")
             view.visibility = visibility
         }
@@ -734,6 +740,13 @@ class Tree(
             view.setContentId(id)
         }
     }
+
+    /**
+     * Whether only the first pass says something. An aligned Flow with not even one view that fits in a
+     * line leaves the views as they are in Android, but when it was measured before it disconnects them.
+     */
+    var measureOnce = false
+        private set
 
     // Last, as it needs all of the above.
     val root = make(rootKind, 0, null).view

@@ -93,6 +93,7 @@ class LayoutDumpTest {
             }
         }
         pass(spec(), spec())
+        if (tree.measureOnce) return lines
         // The same views again: with another size, and with another view in them.
         val width = spec()
         val height = spec()
