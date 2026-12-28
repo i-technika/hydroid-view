@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
@@ -203,6 +204,24 @@ TEST(View, InheritsTheDirection) {
   root.setLayoutDirection(LayoutDirection::Ltr);
   EXPECT_FALSE(inherits.isLayoutRtl());
   EXPECT_EQ(inherits.getPaddingLeft(), 1);
+}
+
+TEST(View, MovesWhatIsInItForAnotherDirectionOfThePlatform) {
+  FrameLayout root;
+  FrameLayout group;
+  FrameLayout inner;
+  TestView child(20, 10);
+  root.addView(&group);
+  group.addView(&inner);
+  inner.addView(&child, -1, std::make_shared<LayoutParams>(20, 10));
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(child.getLeft(), 0);
+  for (const auto& [direction, left] :
+       {std::pair{LayoutDirection::Rtl, 80}, std::pair{LayoutDirection::Ltr, 0}}) {
+    root.setInheritedLayoutDirection(direction);
+    measureAndLayout(root, 100, 100);
+    EXPECT_EQ(child.getLeft(), left);
+  }
 }
 
 TEST(View, HasTheDirectionOfTheParentOnceItIsAdded) {
