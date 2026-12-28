@@ -26,6 +26,18 @@ class Vertical : public LinearLayout {
   Vertical() { setOrientation(Orientation::Vertical); }
 };
 
+class Failing : public View {
+ public:
+  // The measure that fails, of those from now on.
+  int failsAt = 0;
+
+ protected:
+  void onMeasure(MeasureSpec, MeasureSpec) override {
+    if (--failsAt == 0) throw std::runtime_error("Cannot be measured");
+    setMeasuredDimension(10, 10);
+  }
+};
+
 }  // namespace
 
 TEST(LinearLayout, PutsChildrenInARow) {
@@ -179,6 +191,10 @@ TEST(LinearLayout, HasTheBaselineOfAChild) {
   EXPECT_EQ(column.getBaseline(), 17);
   column.setGravity(gravity::kBottom);
   EXPECT_EQ(column.getBaseline(), 87);
+  EXPECT_THROW(column.setBaselineAlignedChildIndex(-2), std::out_of_range);
+  column.setBaselineAlignedChildIndex(-1);
+  EXPECT_EQ(column.getBaselineAlignedChildIndex(), -1);
+  EXPECT_EQ(column.getBaseline(), -1);
 }
 
 TEST(LinearLayout, GivesItsWidthToThoseThatMatchIt) {
@@ -233,4 +249,42 @@ TEST(LinearLayout, TellsWhenAChildIsTooSmall) {
   column.addView(&wide, -1, params(kWrap, kWrap));
   column.measure(MeasureSpec::atMost(100), kUnspecified);
   EXPECT_EQ(column.getMeasuredState(), 0x01000000);
+}
+
+TEST(LinearLayout, MeasuresAgainAfterAChildHasFailed) {
+  Vertical column;
+  TestView line(5, 10);
+  Failing child;
+  column.addView(&line, -1, params(kMatch, kWrap));
+  column.addView(&child, -1, params(kMatch, kWrap));
+  measureAndLayout(column, 100, 100);
+
+  child.failsAt = 1;
+  EXPECT_THROW(column.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(100)),
+               std::runtime_error);
+  // As before, where nothing would be measured if it had not failed.
+  measureAndLayout(column, 100, 100);
+  EXPECT_EQ(line.getMeasuredWidth(), 100);
+  EXPECT_EQ(line.getWidth(), 100);
+}
+
+TEST(LinearLayout, LeavesTheParamsAsTheyWereWhenAChildFails) {
+  for (const bool vertical : {false, true}) {
+    // The second is as large as the layout across it, which measures it again for that.
+    for (const bool uniform : {false, true}) {
+      LinearLayout layout;
+      if (vertical) layout.setOrientation(LinearLayout::Orientation::Vertical);
+      Failing child;
+      const auto own = uniform ? params(vertical ? kMatch : kWrap, vertical ? kWrap : kMatch)
+                               : params(vertical ? kWrap : 0, vertical ? 0 : kWrap, 1);
+      const int32_t width = own->width;
+      const int32_t height = own->height;
+      layout.addView(&child, -1, own);
+      child.failsAt = uniform ? 2 : 1;
+      EXPECT_THROW(layout.measure(MeasureSpec::atMost(100), MeasureSpec::atMost(100)),
+                   std::runtime_error);
+      EXPECT_EQ(own->width, width);
+      EXPECT_EQ(own->height, height);
+    }
+  }
 }

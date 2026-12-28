@@ -42,6 +42,7 @@ class LinearLayout : public ViewGroup {
   float getWeightSum() const { return weightSum_; }
   void setBaselineAligned(bool aligned) { baselineAligned_ = aligned; }
   bool isBaselineAligned() const { return baselineAligned_; }
+  // None with -1, which Android starts with but does not take here.
   void setBaselineAlignedChildIndex(int32_t index);
   int32_t getBaselineAlignedChildIndex() const { return baselineAlignedChildIndex_; }
   void setMeasureWithLargestChildEnabled(bool enabled) { useLargestChild_ = enabled; }

@@ -21,6 +21,13 @@ uint64_t pack(int32_t high, int32_t low) {
   return static_cast<uint64_t>(static_cast<uint32_t>(high)) << 32 | static_cast<uint32_t>(low);
 }
 
+void forceLayoutOfTree(View& view) {
+  view.forceLayout();
+  if (const auto* group = dynamic_cast<const ViewGroup*>(&view)) {
+    for (int32_t i = 0; i < group->getChildCount(); ++i) forceLayoutOfTree(*group->getChildAt(i));
+  }
+}
+
 }  // namespace
 
 View::~View() {
@@ -126,6 +133,9 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
   if (parent_ || !isLayoutDirectionInherited()) return;
   resetRtlProperties();
   resolveRtlPropertiesIfNeeded();
+  // All of them, as Android does for a change that comes from the platform: a group may have its
+  // children elsewhere now and still be as large.
+  forceLayoutOfTree(*this);
   requestLayout();
 }
 
@@ -166,6 +176,7 @@ bool View::resolveLayoutDirection() {
 
 void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
+  onlyMeasured_ = false;
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;
@@ -181,11 +192,20 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
     const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
     if (cached == measureCache_.end()) {
-      onMeasure(widthSpec, heightSpec);
-      measureNeededBeforeLayout_ = false;
-      if (!measuredDimensionSet_) {
-        throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+      try {
+        onMeasure(widthSpec, heightSpec);
+        if (!measuredDimensionSet_) {
+          throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+        }
+      } catch (...) {
+        // Some of the children may have the sizes of these specs already, which the last specs that
+        // did not fail would not tell.
+        forceLayout();
+        // The parents have it as requested too now, and the platform does not know.
+        onlyMeasured_ = true;
+        throw;
       }
+      measureNeededBeforeLayout_ = false;
     } else {
       setMeasuredDimension(static_cast<int32_t>(static_cast<uint32_t>(cached->second >> 32)),
                            static_cast<int32_t>(static_cast<uint32_t>(cached->second)));
@@ -198,6 +218,7 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   oldWidthSpec_ = widthSpec;
   oldHeightSpec_ = heightSpec;
   measureCache_[key] = pack(measuredWidth_, measuredHeight_);
+  onlyMeasured_ = true;
 }
 
 void View::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
@@ -218,6 +239,7 @@ int32_t View::getMeasuredState() const {
 }
 
 void View::layout(Int left, Int top, Int right, Int bottom) {
+  onlyMeasured_ = false;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
     measureNeededBeforeLayout_ = false;
@@ -248,9 +270,19 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
 void View::requestLayout() {
   forceLayout();
   if (!parent_) {
+    onlyMeasured_ = false;
     onRootLayoutRequested();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
+  } else {
+    // Those above know, but the platform may have measured them since, for a size of its own.
+    View* root = parent_;
+    root->clearMeasureCache();
+    while (root->parent_) {
+      root = root->parent_;
+      root->clearMeasureCache();
+    }
+    if (std::exchange(root->onlyMeasured_, false)) root->onRootLayoutRequested();
   }
 }
 

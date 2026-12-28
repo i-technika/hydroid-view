@@ -30,6 +30,15 @@ final class HLayoutsTests: XCTestCase {
     }
   }
 
+  func testHasNoBaselineChildWithMinusOne() {
+    let column = HLinearLayout(.vertical)
+    column.addSubview(box(10, 10))
+    column.baselineAlignedChildIndex = 0
+    XCTAssertEqual(column.baselineAlignedChildIndex, 0)
+    column.baselineAlignedChildIndex = -1
+    XCTAssertEqual(column.baselineAlignedChildIndex, -1)
+  }
+
   // MARK: - HRelativeLayout
 
   func testLaysOutByRules() {
@@ -318,6 +327,23 @@ final class HLayoutsTests: XCTestCase {
     XCTAssertEqual(copy.dimensionRatio, "1:2")
     copy.goneStartMargin = nil
     XCTAssertNil(copy.goneStartMargin)
+  }
+
+  func testGivesViewsOtherIdsThanTheApp() {
+    let layout = constraintLayout(200, 100)
+    let views = (1...3).map { id -> UIView in
+      let view = box(10, 10)
+      view.viewId = Int32(id)
+      layout.addView(view)
+      return view
+    }
+    let referenced = box(50, 10)
+    layout.addView(referenced)
+    let barrier = HBarrier()
+    barrier.side = .right
+    barrier.addView(referenced)
+    XCTAssertFalse(views.contains { $0.viewId == referenced.viewId })
+    XCTAssertGreaterThanOrEqual(referenced.viewId, 0x4000_0000)
   }
 
   func testConnectsToGuidelinesAndBarriers() {
