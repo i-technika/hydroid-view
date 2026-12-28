@@ -207,7 +207,7 @@ class Case {
       hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
       if (gotWidth != wantedWidth || gotHeight != wantedHeight) {
         problem = "measured " + std::to_string(gotWidth) + ' ' + std::to_string(gotHeight) +
-                  " for " + line;
+                  " for " + line + frames();
         return false;
       }
     } else if (what == "F") {
@@ -244,11 +244,17 @@ class Case {
       const std::string got = gone ? "-" : wanted == "." ? "." : node.frame();
       if (got == wanted) continue;
       problem =
-          "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + "\nG";
-      for (const auto& each : nodes_) problem += ' ' + each->frame();
+          "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + frames();
       return false;
     }
     return true;
+  }
+
+  // Where all of them are, to look into what went wrong.
+  std::string frames() const {
+    std::string all = "\nG";
+    for (const auto& node : nodes_) all += ' ' + node->frame();
+    return all;
   }
 
   std::vector<std::unique_ptr<Node>> nodes_;
@@ -280,7 +286,9 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
         continue;
       }
       std::string failure = views.problem + '\n';
-      for (size_t shown = 0; shown <= index; ++shown) failure += lines[shown] + '\n';
+      for (size_t shown = 0; shown < lines.size(); ++shown) {
+        failure += (shown == index ? "> " : "") + lines[shown] + '\n';
+      }
       failures.push_back(std::move(failure));
       break;
     }

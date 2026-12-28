@@ -274,6 +274,8 @@ void ConstraintLayout::Solver::rebuild() {
     widget.hasBaseline = false;
     widget.inPlaceholder = false;
     widget.view = &view;
+    // Before others are connected to it, as which of its anchors are there depends on it.
+    if (guideline) widget.asGuideline()->setOrientation(paramsOf(view).orientation);
     ids_[view.getId()] = &view;
   });
   forEach([this](View&, Child& child) {
@@ -320,7 +322,6 @@ void ConstraintLayout::Solver::applyParams(const View& view, const Child& child)
   widget.visibility = widget.inPlaceholder ? Visibility::Gone : view.getVisibility();
 
   if (constraint::Guideline* guideline = widget.asGuideline()) {
-    guideline->setOrientation(params.orientation);
     if (params.resolvedGuidePercent_ != LayoutParams::kUnset) {
       guideline->setPercent(params.resolvedGuidePercent_);
     } else if (params.resolvedGuideBegin_ != LayoutParams::kUnset) {

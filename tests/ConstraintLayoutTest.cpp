@@ -198,6 +198,19 @@ TEST(ConstraintLayout, MovesItsGuidelines) {
   EXPECT_EQ(line.getVisibility(), Visibility::Gone);
 }
 
+TEST(ConstraintLayout, ConnectsAChildToAGuidelineAfterIt) {
+  ConstraintLayout layout;
+  TestView child(20, 10);
+  Guideline line;
+  add(layout, child, 1, params(kWrap, kWrap, [](Params& p) { p.leftToRight = 2; }));
+  add(layout, line, 2, params(kWrap, kWrap, [](Params& p) {
+        p.orientation = Params::kVertical;
+        p.guideBegin = 30;
+      }));
+  measureAndLayout(layout, 100, 100);
+  EXPECT_EQ(child.getLeft(), 30);
+}
+
 TEST(ConstraintLayout, KeepsChildrenBehindABarrier) {
   ConstraintLayout layout;
   TestView narrow(20, 10);
