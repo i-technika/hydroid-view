@@ -101,6 +101,8 @@ class View {
   // Measures and lays out again, this view and those above it, the next time.
   virtual void requestLayout();
   void forceLayout();
+  // Forgets the sizes measured before, as something in this view has changed.
+  virtual void clearMeasureCache() { measureCache_.clear(); }
   bool isLayoutRequested() const { return forceLayout_; }
 
   // From the top of the view to the baseline of its text, or -1.
@@ -118,7 +120,9 @@ class View {
   // The view has a new position or size, for the platform to give its own view.
   virtual void onFrameChanged() {}
   // requestLayout() has come to this view and it has no parent here, so the platform has to see to
-  // it that measure() and layout() are called.
+  // it that measure() and layout() are called. It may come more than once until then. After
+  // a measure() that no layout() has followed it comes again for the next request, as the size that
+  // gave may be an old one now.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -164,6 +168,8 @@ class View {
   bool measureNeededBeforeLayout_ = false;
   bool layoutRequired_ = false;
   bool forceLayout_ = false;
+  // measure() is done and layout() has not begun, nor has a layout been requested since.
+  bool onlyMeasured_ = false;
 };
 
 }  // namespace hydroid::view
