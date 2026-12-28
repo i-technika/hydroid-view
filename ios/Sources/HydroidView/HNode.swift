@@ -310,6 +310,16 @@ extension HMeasureSpec {
 extension CGFloat {
   /// The pixels that hold this many points, without one more for an error in the last digits.
   func pixels(_ scale: CGFloat) -> Int32 {
-    Int32(Swift.min(Swift.max((self * scale - 0.01).rounded(.up), 0), 0x3FFF_FFFF))
+    (self * scale - 0.01).rounded(.up).inMeasureSpec
+  }
+
+  /// The pixels closest to this many points.
+  func nearestPixels(_ scale: CGFloat) -> Int32 {
+    (self * scale).rounded().inMeasureSpec
+  }
+
+  /// What there is room for in a measure spec.
+  private var inMeasureSpec: Int32 {
+    Int32(Swift.min(Swift.max(self, 0), 0x3FFF_FFFF))
   }
 }
