@@ -1,0 +1,90 @@
+// Copyright (C) 2019 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, Flow of ConstraintLayout 2.2.2.
+
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include "VirtualLayout.h"
+
+namespace hydroid::view::constraint {
+
+// Puts its widgets one after the other, in one line or in as many as they need.
+class Flow : public VirtualLayout {
+ public:
+  enum class WrapMode {
+    // All in one line.
+    None,
+    // Each line is a chain.
+    Chain,
+    // In rows and columns that are aligned.
+    Aligned,
+    // As Chain, but a line that is full counts anew for maxElements.
+    ChainNew,
+  };
+  // Of a widget in its line. The start and the end of the vertical one are the top and the bottom,
+  // and only that has a baseline.
+  enum class Align { Start, End, Center, Baseline };
+
+  void updateConstraints() override;
+  void measure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
+  void addToSolver(LinearSystem& system) override;
+
+  // The one the lines go in.
+  size_t orientation = kHorizontal;
+  WrapMode wrapMode = WrapMode::None;
+  PerOrientation<ChainStyle> style{};
+  PerOrientation<float> lineBias{0.5f, 0.5f};
+  // Of the first and of the last line, where those have another one.
+  PerOrientation<std::optional<ChainStyle>> firstStyle{};
+  PerOrientation<float> firstBias{0.5f, 0.5f};
+  PerOrientation<std::optional<ChainStyle>> lastStyle{};
+  PerOrientation<float> lastBias{0.5f, 0.5f};
+  PerOrientation<Align> align{Align::Center, Align::Center};
+  PerOrientation<int32_t> gap{};
+  // In a line. No limit for 0 and less.
+  int32_t maxElements = -1;
+
+ private:
+  struct Line {
+    // The ones the line is between, by orientation, and the padding to those.
+    PerOrientation<ConstraintAnchor*> from{};
+    PerOrientation<ConstraintAnchor*> to{};
+    PerOrientation<Int> fromPadding{};
+    PerOrientation<Int> toPadding{};
+    // Of shown_.
+    size_t start = 0;
+    size_t count = 0;
+    int32_t matchCount = 0;
+    // The largest one across the line, which the others are aligned to.
+    ConstraintWidget* biggest = nullptr;
+    Int biggestSize;
+    // With a gap after every widget.
+    PerOrientation<Int> size{};
+  };
+
+  Int sizeOf(ConstraintWidget& widget, size_t sizeOrientation, Int max);
+  void measureLines(Int max, PerOrientation<Int>& measured);
+  void addToLine(Line& line, ConstraintWidget& widget, Int max);
+  void include(Line& line, ConstraintWidget& widget, const PerOrientation<Int>& widgetSize) const;
+  Int lineSize(const Line& line, size_t sizeOrientation) const;
+  void measureMatchConstraints(Line& line, Int max);
+  void measureAligned(Int max, PerOrientation<Int>& measured);
+  size_t alignedIndex(size_t column, size_t row) const;
+
+  void connectLine(Line& line, size_t index, bool isRtl);
+  void connectAcross(Line& line, size_t index, bool mirrored);
+  void alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWidget& baselineWidget,
+                   bool isOnlyLine, bool mirrored);
+  void connectAligned(bool isRtl);
+
+  // Those that are not gone.
+  std::vector<ConstraintWidget*> shown_;
+  std::vector<Line> lines_;
+  std::vector<ConstraintWidget*> biggestOfColumns_;
+  std::vector<ConstraintWidget*> biggestOfRows_;
+};
+
+}  // namespace hydroid::view::constraint

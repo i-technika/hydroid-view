@@ -6,6 +6,7 @@
 
 #include "constraint/Barrier.h"
 #include "constraint/ConstraintWidgetContainer.h"
+#include "constraint/Flow.h"
 #include "constraint/Guideline.h"
 
 using namespace hydroid::view;
@@ -35,9 +36,26 @@ class Layout : public Measurer {
     return widget;
   }
 
-  void solve() { root.measure(0, 0); }
+  void solve() {
+    for (ConstraintWidget* child : root.getChildren()) {
+      if (VirtualLayout* layout = child->asVirtualLayout()) layout->updateConstraints();
+    }
+    root.measure(0, 0);
+  }
 
   void measure(ConstraintWidget& widget, Measure& measure) override {
+    if (VirtualLayout* layout = widget.asVirtualLayout()) {
+      PerOrientation<MeasureSpec> specs;
+      for (const size_t orientation : {kHorizontal, kVertical}) {
+        specs[orientation] = measure.behaviour[orientation] == Behaviour::WrapContent
+                                 ? MeasureSpec::atMost(root.size[orientation])
+                                 : MeasureSpec::exactly(measure.size[orientation]);
+      }
+      layout->measure(specs[kHorizontal], specs[kVertical]);
+      measure.measuredSize = {layout->getMeasuredWidth(), layout->getMeasuredHeight()};
+      widget.measureRequested = false;
+      return;
+    }
     const Content& content = content_[&widget];
     const PerOrientation<Int> wrapped{content.width, content.height};
     for (const size_t orientation : {kHorizontal, kVertical}) {
@@ -340,4 +358,72 @@ TEST(ConstraintWidget, LeavesItsContainerWhenDestroyed) {
   EXPECT_FALSE(a.left.isConnected());
   layout.solve();
   EXPECT_EQ(frame(a), (Frame{0, 0, 20, 10}));
+}
+
+TEST(Flow, PutsItsWidgetsInALine) {
+  Layout layout(110, 100);
+  Flow flow;
+  for (ConstraintWidget* widget :
+       {&layout.addChild(20, 10), &layout.addChild(30, 20), &layout.addChild(10, 30)}) {
+    flow.add(widget);
+  }
+  layout.root.add(flow);
+  flow.behaviour = {Behaviour::Fixed, Behaviour::WrapContent};
+  flow.setSize(kHorizontal, 110);
+  flow.gap[kHorizontal] = 5;
+  connect(flow, Type::Left, layout.root, Type::Left);
+  connect(flow, Type::Top, layout.root, Type::Top, 40);
+  layout.solve();
+  EXPECT_EQ(frame(flow), (Frame{0, 40, 110, 30}));
+  EXPECT_EQ(frame(*flow.widgets[0]), (Frame{10, 50, 20, 10}));
+  EXPECT_EQ(frame(*flow.widgets[1]), (Frame{45, 45, 30, 20}));
+  EXPECT_EQ(frame(*flow.widgets[2]), (Frame{90, 40, 10, 30}));
+}
+
+TEST(Flow, WrapsItsLines) {
+  for (const bool isRtl : {false, true}) {
+    Layout layout(100, 100);
+    layout.root.isRtl = isRtl;
+    Flow flow;
+    for (ConstraintWidget* widget : {&layout.addChild(20, 10), &layout.addChild(30, 10),
+                                     &layout.addChild(20, 10), &layout.addChild(30, 10)}) {
+      flow.add(widget);
+    }
+    layout.root.add(flow);
+    flow.behaviour = {Behaviour::Fixed, Behaviour::WrapContent};
+    flow.setSize(kHorizontal, 60);
+    flow.wrapMode = Flow::WrapMode::Chain;
+    flow.style[kHorizontal] = ChainStyle::Packed;
+    flow.lineBias[kHorizontal] = 0;
+    flow.gap = {5, 7};
+    connect(flow, Type::Left, layout.root, Type::Left);
+    connect(flow, Type::Top, layout.root, Type::Top);
+    layout.solve();
+    EXPECT_EQ(frame(flow), (Frame{0, 0, 60, 27}));
+    EXPECT_EQ(frame(*flow.widgets[0]), (Frame{isRtl ? 40 : 0, 0, 20, 10}));
+    EXPECT_EQ(frame(*flow.widgets[1]), (Frame{isRtl ? 5 : 25, 0, 30, 10}));
+    EXPECT_EQ(frame(*flow.widgets[2]), (Frame{isRtl ? 40 : 0, 17, 20, 10}));
+    EXPECT_EQ(frame(*flow.widgets[3]), (Frame{isRtl ? 5 : 25, 17, 30, 10}));
+  }
+}
+
+TEST(Flow, AlignsRowsAndColumns) {
+  Layout layout(100, 100);
+  Flow flow;
+  for (ConstraintWidget* widget : {&layout.addChild(20, 10), &layout.addChild(30, 10),
+                                   &layout.addChild(40, 10), &layout.addChild(10, 20)}) {
+    flow.add(widget);
+  }
+  layout.root.add(flow);
+  flow.behaviour = {Behaviour::WrapContent, Behaviour::WrapContent};
+  flow.wrapMode = Flow::WrapMode::Aligned;
+  flow.maxElements = 2;
+  connect(flow, Type::Left, layout.root, Type::Left);
+  connect(flow, Type::Top, layout.root, Type::Top);
+  layout.solve();
+  EXPECT_EQ(frame(flow), (Frame{0, 0, 70, 30}));
+  EXPECT_EQ(frame(*flow.widgets[0]), (Frame{10, 0, 20, 10}));
+  EXPECT_EQ(frame(*flow.widgets[1]), (Frame{40, 0, 30, 10}));
+  EXPECT_EQ(frame(*flow.widgets[2]), (Frame{0, 15, 40, 10}));
+  EXPECT_EQ(frame(*flow.widgets[3]), (Frame{50, 10, 10, 20}));
 }

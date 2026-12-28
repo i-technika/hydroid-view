@@ -18,6 +18,7 @@ add_library(hydroid-view-core
   src/constraint/ConstraintWidget.cpp
   src/constraint/ConstraintWidgetContainer.cpp
   src/constraint/Direct.cpp
+  src/constraint/Flow.cpp
   src/constraint/Guideline.cpp
   src/constraint/LinearSystem.cpp
   src/constraint/SolverVariable.cpp

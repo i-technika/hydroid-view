@@ -1,0 +1,425 @@
+// Copyright (C) 2019 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, Flow of ConstraintLayout 2.2.2.
+
+#include "Flow.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "ConstraintWidgetContainer.h"
+#include "FloatMath.h"
+
+namespace hydroid::view::constraint {
+namespace {
+
+Int limitSize(Int size, MeasureSpec spec) {
+  switch (spec.mode()) {
+    case MeasureSpec::Mode::Exactly: return spec.size();
+    case MeasureSpec::Mode::AtMost: return min(size, spec.size());
+    case MeasureSpec::Mode::Unspecified: break;
+  }
+  return size;
+}
+
+}  // namespace
+
+void Flow::updateConstraints() {
+  VirtualLayout::updateConstraints();
+  // Android keeps what the last measure() found, even of widgets that are not there any more.
+  shown_.clear();
+  lines_.clear();
+  biggestOfColumns_.clear();
+  biggestOfRows_.clear();
+}
+
+Int Flow::sizeOf(ConstraintWidget& widget, size_t sizeOrientation, Int max) {
+  const size_t opposite = 1 - sizeOrientation;
+  if (widget.behaviour[sizeOrientation] != Behaviour::MatchConstraint) {
+    return widget.getSize(sizeOrientation);
+  }
+  switch (widget.matchStyle[sizeOrientation]) {
+    case MatchStyle::Spread: return 0;
+    case MatchStyle::Percent: {
+      const Int value = Int::fromFloat(widget.matchPercent[sizeOrientation] * toFloat(max));
+      if (value != widget.getSize(sizeOrientation)) {
+        PerOrientation<Behaviour> behaviours = widget.behaviour;
+        PerOrientation<Int> sizes{widget.getWidth(), widget.getHeight()};
+        behaviours[sizeOrientation] = Behaviour::Fixed;
+        sizes[sizeOrientation] = value;
+        widget.measureRequested = true;
+        measureWidget(widget, behaviours[kHorizontal], sizes[kHorizontal], behaviours[kVertical],
+                      sizes[kVertical]);
+      }
+      return value;
+    }
+    case MatchStyle::Ratio:
+      // The width over the height for both, as on Android.
+      return Int::fromFloat(toFloat(widget.getSize(opposite)) * widget.dimensionRatio + 0.5f);
+    case MatchStyle::Wrap:
+    case MatchStyle::RatioResolved: break;
+  }
+  return widget.getSize(sizeOrientation);
+}
+
+void Flow::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  measuredSize_ = {};
+  needsSolverPass_ = false;
+  if (!widgets.empty() && !measureChildren()) return;
+
+  shown_.clear();
+  lines_.clear();
+  biggestOfColumns_.clear();
+  biggestOfRows_.clear();
+  for (ConstraintWidget* widget : widgets) {
+    if (widget->visibility != Visibility::Gone) shown_.push_back(widget);
+  }
+  const PerOrientation<Int> padding{paddingLeft_ + paddingRight_, paddingTop_ + paddingBottom_};
+  const PerOrientation<MeasureSpec> specs{widthSpec, heightSpec};
+  const Int max = specs[orientation].size() - padding[orientation];
+  PerOrientation<Int> measured{};
+  if (!shown_.empty()) {
+    if (wrapMode == WrapMode::Aligned) {
+      measureAligned(max, measured);
+    } else {
+      measureLines(max, measured);
+    }
+  }
+  for (const size_t each : {kHorizontal, kVertical}) {
+    measuredSize_[each] = limitSize(measured[each] + padding[each], specs[each]);
+    setSize(each, measuredSize_[each]);
+  }
+  needsSolverPass_ = !widgets.empty();
+}
+
+void Flow::measureLines(Int max, PerOrientation<Int>& measured) {
+  const size_t across = 1 - orientation;
+  Int length;
+  int32_t matchCount = 0;
+  int32_t countInLine = 0;
+  for (size_t i = 0; i < shown_.size(); i++) {
+    ConstraintWidget& widget = *shown_[i];
+    bool startsLine = i == 0;
+    if (wrapMode != WrapMode::None) {
+      const Int widgetSize = sizeOf(widget, orientation, max);
+      if (widget.behaviour[orientation] == Behaviour::MatchConstraint) matchCount++;
+      if (i > 0) {
+        startsLine = length == max || length + gap[orientation] + widgetSize > max;
+        if (maxElements > 0) {
+          startsLine |= wrapMode == WrapMode::ChainNew ? countInLine >= maxElements
+                                                       : i % static_cast<size_t>(maxElements) == 0;
+        }
+      }
+      length = startsLine ? widgetSize : length + gap[orientation] + widgetSize;
+    }
+    if (startsLine) {
+      lines_.emplace_back();
+      lines_.back().start = i;
+      countInLine = 0;
+    }
+    countInLine++;
+    addToLine(lines_.back(), widget, max);
+  }
+
+  const bool wraps = behaviour[kHorizontal] == Behaviour::WrapContent ||
+                     behaviour[kVertical] == Behaviour::WrapContent;
+  if (matchCount > 0 && wraps) {
+    for (Line& line : lines_) measureMatchConstraints(line, max);
+  }
+
+  for (size_t i = 0; i < lines_.size(); i++) {
+    Line& line = lines_[i];
+    line.from = {&left, &top};
+    line.to = {&right, &bottom};
+    line.fromPadding = {paddingLeft_, paddingTop_};
+    line.toPadding = {paddingRight_, paddingBottom_};
+    if (i > 0) {
+      line.from[across] = &lines_[i - 1].biggest->end(across);
+      line.fromPadding[across] = 0;
+      measured[across] += gap[across];
+    }
+    if (i < lines_.size() - 1) {
+      line.to[across] = &lines_[i + 1].biggest->begin(across);
+      line.toPadding[across] = 0;
+    }
+    measured[orientation] = hydroid::view::max(measured[orientation], lineSize(line, orientation));
+    measured[across] += lineSize(line, across);
+  }
+}
+
+void Flow::addToLine(Line& line, ConstraintWidget& widget, Int max) {
+  PerOrientation<Int> widgetSize{};
+  for (const size_t each : {kHorizontal, kVertical}) widgetSize[each] = sizeOf(widget, each, max);
+  if (widget.behaviour[orientation] == Behaviour::MatchConstraint) {
+    line.matchCount++;
+    widgetSize[orientation] = 0;
+  }
+  include(line, widget, widgetSize);
+  line.count++;
+}
+
+void Flow::include(Line& line, ConstraintWidget& widget,
+                   const PerOrientation<Int>& widgetSize) const {
+  const size_t across = 1 - orientation;
+  line.size[orientation] += widgetSize[orientation] + gap[orientation];
+  if (!line.biggest || line.biggestSize < widgetSize[across]) {
+    line.biggest = &widget;
+    line.biggestSize = widgetSize[across];
+    line.size[across] = widgetSize[across];
+  }
+}
+
+Int Flow::lineSize(const Line& line, size_t sizeOrientation) const {
+  const Int full = line.size[sizeOrientation];
+  return sizeOrientation == orientation ? full - gap[orientation] : full;
+}
+
+// Shares what is left of the line among those that take it.
+void Flow::measureMatchConstraints(Line& line, Int max) {
+  if (line.matchCount == 0) return;
+  const Int share = (max - lineSize(line, orientation)) / line.matchCount;
+  for (size_t i = line.start; i < line.start + line.count; i++) {
+    ConstraintWidget& widget = *shown_[i];
+    if (widget.behaviour[orientation] != Behaviour::MatchConstraint ||
+        widget.matchStyle[orientation] != MatchStyle::Spread) {
+      continue;
+    }
+    PerOrientation<Behaviour> behaviours = widget.behaviour;
+    PerOrientation<Int> sizes{widget.getWidth(), widget.getHeight()};
+    behaviours[orientation] = Behaviour::Fixed;
+    sizes[orientation] = share;
+    measureWidget(widget, behaviours[kHorizontal], sizes[kHorizontal], behaviours[kVertical],
+                  sizes[kVertical]);
+  }
+
+  line.size = {};
+  line.biggest = nullptr;
+  line.biggestSize = 0;
+  for (size_t i = line.start; i < line.start + line.count; i++) {
+    ConstraintWidget& widget = *shown_[i];
+    PerOrientation<Int> widgetSize{};
+    // Android leaves the share out of the height of a vertical line.
+    widgetSize[kHorizontal] =
+        orientation == kHorizontal ? widget.getWidth() : sizeOf(widget, kHorizontal, max);
+    widgetSize[kVertical] = sizeOf(widget, kVertical, max);
+    include(line, widget, widgetSize);
+  }
+}
+
+size_t Flow::alignedIndex(size_t column, size_t row) const {
+  return orientation == kVertical ? column * biggestOfRows_.size() + row
+                                  : row * biggestOfColumns_.size() + column;
+}
+
+void Flow::measureAligned(Int max, PerOrientation<Int>& measured) {
+  // Any number that is larger than theirs does the same.
+  size_t perLine =
+      maxElements > 0 ? std::min(static_cast<size_t>(maxElements), shown_.size() + 1) : 0;
+  if (maxElements <= 0) {
+    Int length;
+    for (ConstraintWidget* widget : shown_) {
+      if (widget != shown_.front()) length += gap[orientation];
+      length += sizeOf(*widget, orientation, max);
+      if (length > max) break;
+      perLine++;
+    }
+  }
+  // One less in each line until they fit.
+  for (; perLine > 0; perLine--) {
+    const auto lineCount = static_cast<size_t>(
+        std::ceil(static_cast<float>(shown_.size()) / static_cast<float>(perLine)));
+    biggestOfColumns_.assign(orientation == kHorizontal ? perLine : lineCount, nullptr);
+    biggestOfRows_.assign(orientation == kHorizontal ? lineCount : perLine, nullptr);
+    for (size_t column = 0; column < biggestOfColumns_.size(); column++) {
+      for (size_t row = 0; row < biggestOfRows_.size(); row++) {
+        const size_t index = alignedIndex(column, row);
+        if (index >= shown_.size()) continue;
+        ConstraintWidget* const widget = shown_[index];
+        ConstraintWidget*& widest = biggestOfColumns_[column];
+        const Int width = sizeOf(*widget, kHorizontal, max);
+        if (!widest || widest->getWidth() < width) widest = widget;
+        ConstraintWidget*& highest = biggestOfRows_[row];
+        const Int height = sizeOf(*widget, kVertical, max);
+        if (!highest || highest->getHeight() < height) highest = widget;
+      }
+    }
+    measured = {};
+    for (const size_t each : {kHorizontal, kVertical}) {
+      const std::vector<ConstraintWidget*>& biggest =
+          each == kHorizontal ? biggestOfColumns_ : biggestOfRows_;
+      for (size_t i = 0; i < biggest.size(); i++) {
+        if (!biggest[i]) continue;
+        if (i > 0) measured[each] += gap[each];
+        measured[each] += sizeOf(*biggest[i], each, max);
+      }
+    }
+    if (measured[orientation] <= max || perLine == 1) break;
+  }
+}
+
+void Flow::addToSolver(LinearSystem& system) {
+  VirtualLayout::addToSolver(system);
+  const bool isRtl = parent && parent->isRtl;
+  if (wrapMode == WrapMode::Aligned) {
+    connectAligned(isRtl);
+  } else {
+    for (size_t i = 0; i < lines_.size(); i++) connectLine(lines_[i], i, isRtl);
+  }
+  needsSolverPass_ = false;
+}
+
+void Flow::connectLine(Line& line, size_t index, bool isRtl) {
+  for (size_t i = 0; i < line.count; i++) shown_[line.start + i]->resetAnchors();
+  const size_t across = 1 - orientation;
+  const bool isLast = index == lines_.size() - 1;
+  // The widgets of a horizontal line are the other way round, and vertical lines are.
+  const bool reversed = isRtl && orientation == kHorizontal;
+  const bool mirrored = isRtl && orientation == kVertical;
+  connectAcross(line, index, mirrored);
+
+  const auto widgetAt = [&](size_t i) -> ConstraintWidget& {
+    return *shown_[line.start + (reversed ? line.count - 1 - i : i)];
+  };
+  ConstraintWidget* baselineWidget = line.biggest;
+  if (across == kVertical && align[across] == Align::Baseline && !baselineWidget->hasBaseline) {
+    for (size_t i = 0; i < line.count; i++) {
+      if (!widgetAt(i).hasBaseline) continue;
+      baselineWidget = &widgetAt(i);
+      break;
+    }
+  }
+
+  ConstraintWidget* previous = nullptr;
+  for (size_t i = 0; i < line.count; i++) {
+    ConstraintWidget& widget = widgetAt(i);
+    if (i == 0) {
+      widget.connect(widget.begin(orientation), *line.from[orientation],
+                     line.fromPadding[orientation]);
+    }
+    if (&widget == shown_[line.start]) {
+      ChainStyle chain = style[orientation];
+      float chainBias = lineBias[orientation];
+      if (line.start == 0 && firstStyle[orientation]) {
+        chain = *firstStyle[orientation];
+        chainBias = firstBias[orientation];
+      } else if (isLast && lastStyle[orientation]) {
+        chain = *lastStyle[orientation];
+        chainBias = lastBias[orientation];
+      }
+      widget.chainStyle[orientation] = chain;
+      widget.bias[orientation] = reversed ? 1 - chainBias : chainBias;
+    }
+    if (i == line.count - 1) {
+      widget.connect(widget.end(orientation), *line.to[orientation], line.toPadding[orientation]);
+    }
+    if (previous) {
+      widget.begin(orientation).connect(&previous->end(orientation), gap[orientation]);
+      previous->end(orientation).connect(&widget.begin(orientation), 0);
+    }
+    if (&widget != line.biggest) {
+      alignInLine(line, widget, *baselineWidget, isLast && index == 0, mirrored);
+    }
+    previous = &widget;
+  }
+}
+
+// The biggest ones of the lines are a chain.
+void Flow::connectAcross(Line& line, size_t index, bool mirrored) {
+  const size_t across = 1 - orientation;
+  ConstraintWidget& biggest = *line.biggest;
+  biggest.chainStyle[across] = style[across];
+  Int padding = line.fromPadding[across];
+  if (index > 0) padding += gap[across];
+  ConstraintAnchor& nearSide = mirrored ? biggest.end(across) : biggest.begin(across);
+  ConstraintAnchor& farSide = mirrored ? biggest.begin(across) : biggest.end(across);
+  ConstraintAnchor* const nearTarget = mirrored ? line.to[across] : line.from[across];
+  ConstraintAnchor* const farTarget = mirrored ? line.from[across] : line.to[across];
+  nearSide.connect(nearTarget, padding);
+  if (index == lines_.size() - 1) farSide.connect(farTarget, line.toPadding[across]);
+  if (index > 0) {
+    ConstraintWidget& before = nearTarget->owner;
+    (mirrored ? before.begin(across) : before.end(across)).connect(&nearSide, 0);
+  }
+}
+
+void Flow::alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWidget& baselineWidget,
+                       bool isOnlyLine, bool mirrored) {
+  const size_t across = 1 - orientation;
+  if (across == kVertical && align[across] == Align::Baseline && baselineWidget.hasBaseline &&
+      &widget != &baselineWidget && widget.hasBaseline) {
+    widget.baseline.connect(&baselineWidget.baseline, 0);
+    return;
+  }
+  ConstraintAnchor& from = widget.begin(across);
+  ConstraintAnchor& to = widget.end(across);
+  switch (align[across]) {
+    case Align::Start:
+    case Align::End:
+      if ((align[across] == Align::Start) != mirrored) {
+        from.connect(&line.biggest->begin(across), 0);
+      } else {
+        to.connect(&line.biggest->end(across), 0);
+      }
+      return;
+    case Align::Center:
+    case Align::Baseline: break;
+  }
+  if (isOnlyLine && !mirrored) {
+    from.connect(line.from[across], line.fromPadding[across]);
+    to.connect(line.to[across], line.toPadding[across]);
+  } else {
+    from.connect(&line.biggest->begin(across), 0);
+    to.connect(&line.biggest->end(across), 0);
+  }
+}
+
+void Flow::connectAligned(bool isRtl) {
+  if (biggestOfColumns_.empty() || biggestOfRows_.empty()) return;
+  for (ConstraintWidget* widget : shown_) widget->resetAnchors();
+
+  // The biggest ones of the columns are a chain, and those of the rows.
+  const PerOrientation<ConstraintAnchor*> from{&left, &top};
+  const PerOrientation<ConstraintAnchor*> to{&right, &bottom};
+  const PerOrientation<Int> fromPadding{paddingLeft_, paddingTop_};
+  const PerOrientation<Int> toPadding{paddingRight_, paddingBottom_};
+  for (const size_t each : {kHorizontal, kVertical}) {
+    const bool reversed = isRtl && each == kHorizontal;
+    const std::vector<ConstraintWidget*>& biggest =
+        each == kHorizontal ? biggestOfColumns_ : biggestOfRows_;
+    ConstraintWidget* previous = nullptr;
+    for (size_t i = 0; i < biggest.size(); i++) {
+      ConstraintWidget* const widget = biggest[reversed ? biggest.size() - 1 - i : i];
+      if (!widget) continue;
+      if (i == 0) {
+        widget->connect(widget->begin(each), *from[each], fromPadding[each]);
+        widget->chainStyle[each] = style[each];
+        widget->bias[each] = reversed ? 1 - lineBias[each] : lineBias[each];
+      }
+      if (i == biggest.size() - 1) {
+        widget->connect(widget->end(each), *to[each], toPadding[each]);
+      }
+      if (previous) {
+        widget->connect(widget->begin(each), previous->end(each), gap[each]);
+        previous->connect(previous->end(each), widget->begin(each), 0);
+      }
+      previous = widget;
+    }
+  }
+
+  for (size_t column = 0; column < biggestOfColumns_.size(); column++) {
+    for (size_t row = 0; row < biggestOfRows_.size(); row++) {
+      const size_t index = alignedIndex(column, row);
+      if (index >= shown_.size()) continue;
+      ConstraintWidget& widget = *shown_[index];
+      for (const size_t each : {kHorizontal, kVertical}) {
+        ConstraintWidget& biggest =
+            each == kHorizontal ? *biggestOfColumns_[column] : *biggestOfRows_[row];
+        if (&widget == &biggest) continue;
+        widget.connect(widget.begin(each), biggest.begin(each), 0);
+        widget.connect(widget.end(each), biggest.end(each), 0);
+      }
+    }
+  }
+}
+
+}  // namespace hydroid::view::constraint
