@@ -21,6 +21,13 @@ uint64_t pack(int32_t high, int32_t low) {
   return static_cast<uint64_t>(static_cast<uint32_t>(high)) << 32 | static_cast<uint32_t>(low);
 }
 
+void forceLayoutOfTree(View& view) {
+  view.forceLayout();
+  if (const auto* group = dynamic_cast<const ViewGroup*>(&view)) {
+    for (int32_t i = 0; i < group->getChildCount(); ++i) forceLayoutOfTree(*group->getChildAt(i));
+  }
+}
+
 }  // namespace
 
 View::~View() {
@@ -126,6 +133,9 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
   if (parent_ || !isLayoutDirectionInherited()) return;
   resetRtlProperties();
   resolveRtlPropertiesIfNeeded();
+  // All of them, as Android does for a change that comes from the platform: a group may have its
+  // children elsewhere now and still be as large.
+  forceLayoutOfTree(*this);
   requestLayout();
 }
 
