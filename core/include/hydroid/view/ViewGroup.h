@@ -62,6 +62,7 @@ class ViewGroup : public View {
   friend class View;
 
   void detach(size_t index);
+  static void keepDirection(View& view);
 
   std::vector<View*> children_;
 };

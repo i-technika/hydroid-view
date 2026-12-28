@@ -182,6 +182,26 @@ TEST(ConstraintLayout, KeepsTheMarginsOfAViewThatIsAddedAgain) {
   EXPECT_EQ(view.getLeft(), 17);
 }
 
+TEST(ConstraintLayout, KeepsTheMarginsOfAViewInOneThatIsAddedAgain) {
+  ConstraintLayout layout;
+  layout.setLayoutDirection(LayoutDirection::Rtl);
+  ConstraintLayout inner;
+  add(layout, inner, 1, params(100, 100, atTopLeft));
+  TestView view(20, 10);
+  add(inner, view, 2, params(kWrap, kWrap, atTopLeft));
+  measureAndLayout(layout, 100, 100);
+
+  layout.removeView(&inner);
+  EXPECT_TRUE(view.isLayoutRtl());
+  const auto own = params(kWrap, kWrap, atTopLeft);
+  own->leftMargin = 17;
+  own->setMarginStart(1);
+  view.setLayoutParams(own);
+  layout.addView(&inner);
+  measureAndLayout(layout, 100, 100);
+  EXPECT_EQ(view.getLeft(), 17);
+}
+
 TEST(ConstraintLayout, MirrorsWhatIsRelative) {
   ConstraintLayout layout;
   TestView biased(20, 10);

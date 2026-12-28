@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -21,10 +22,17 @@ namespace {
 constexpr int32_t kGone = 8;
 constexpr int32_t kSizeMask = 0x00ffffff;
 
-std::vector<std::string> split(const std::string& text, char separator) {
+// What is between commas, the empty ones too.
+std::vector<std::string> split(const std::string& text, size_t count) {
   std::vector<std::string> parts;
-  std::istringstream in(text);
-  for (std::string part; std::getline(in, part, separator);) parts.push_back(part);
+  for (size_t from = 0; from != std::string::npos;) {
+    const size_t comma = text.find(',', from);
+    parts.push_back(text.substr(from, comma - from));
+    from = comma == std::string::npos ? comma : comma + 1;
+  }
+  if (count != 0 && parts.size() != count) {
+    throw std::invalid_argument(text + " is not " + std::to_string(count) + " values");
+  }
   return parts;
 }
 
@@ -35,13 +43,19 @@ int32_t toInt(const std::string& text) {
   return value;
 }
 
-std::vector<int32_t> toInts(const std::string& text) {
+// Any number of them for a count of 0.
+std::vector<int32_t> toInts(const std::string& text, size_t count) {
   std::vector<int32_t> values;
-  for (const std::string& part : split(text, ',')) values.push_back(toInt(part));
+  for (const std::string& part : split(text, count)) values.push_back(toInt(part));
   return values;
 }
 
-float toFloat(const std::string& text) { return std::strtof(text.c_str(), nullptr); }
+float toFloat(const std::string& text) {
+  char* end = nullptr;
+  const float value = std::strtof(text.c_str(), &end);
+  if (text.empty() || *end != '\0') throw std::invalid_argument(text + " is not a number");
+  return value;
+}
 
 // The Leaf of Tree.kt, or any other view.
 class Node {
@@ -109,11 +123,17 @@ void Node::apply(const std::string& token) {
   const std::string rest = token.substr(1);
   const size_t equals = rest.find('=');
   const bool hasKey = equals != std::string::npos;
+  if (hasKey != (std::strchr("ifwxabrgcd", token[0]) != nullptr)) {
+    throw std::invalid_argument("What is " + token + '?');
+  }
+  if (std::strchr("abrgcdR", token[0]) && !params_) {
+    throw std::invalid_argument("There are no params for " + token);
+  }
   const int32_t key = hasKey ? toInt(rest.substr(0, equals)) : 0;
   const std::string value = hasKey ? rest.substr(equals + 1) : rest;
   switch (token[0]) {
     case 'L': {
-      const auto leaf = toInts(rest);
+      const auto leaf = toInts(rest, 4);
       width_ = leaf.at(0);
       height_ = leaf.at(1);
       area_ = leaf.at(2);
@@ -121,34 +141,37 @@ void Node::apply(const std::string& token) {
       hydroid_view_request_layout(view);
       return;
     }
-    case 'l': hydroid_view_request_layout(view); return;
+    case 'l':
+      if (!rest.empty()) throw std::invalid_argument("What is " + token + '?');
+      hydroid_view_request_layout(view);
+      return;
     case 'i': hydroid_view_set_int(view, static_cast<hydroid_view_attr>(key), toInt(value)); return;
     case 'f':
       hydroid_view_set_float(view, static_cast<hydroid_view_attr>(key), toFloat(value));
       return;
     case 'P': {
-      const auto sides = toInts(rest);
+      const auto sides = toInts(rest, 4);
       hydroid_view_set_padding(view, sides.at(0), sides.at(1), sides.at(2), sides.at(3));
       return;
     }
     case 'Q': {
-      const auto sides = toInts(rest);
+      const auto sides = toInts(rest, 4);
       hydroid_view_set_padding_relative(view, sides.at(0), sides.at(1), sides.at(2), sides.at(3));
       return;
     }
     case 'D': {
-      const auto size = toInts(rest);
+      const auto size = toInts(rest, 2);
       hydroid_view_linear_set_divider_size(view, size.at(0), size.at(1));
       return;
     }
     case 't': {
-      const auto column = toInts(rest);
+      const auto column = toInts(rest, 2);
       hydroid_view_table_set_column(view, static_cast<hydroid_view_table_column>(column.at(0)),
                                     column.at(1), true);
       return;
     }
     case 'I': {
-      const auto ids = toInts(rest);
+      const auto ids = rest.empty() ? std::vector<int32_t>() : toInts(rest, 0);
       hydroid_view_helper_set_referenced_ids(view, ids.data(), static_cast<int32_t>(ids.size()));
       return;
     }
@@ -159,7 +182,8 @@ void Node::apply(const std::string& token) {
       hydroid_view_flow_set_float(view, static_cast<hydroid_view_flow_attr>(key), toFloat(value));
       return;
     case 'p': {
-      const auto size = toInts(rest);
+      const auto size = toInts(rest, 3);
+      if (params_) throw std::invalid_argument("There are params before " + token);
       params_ = hydroid_view_params_create(static_cast<hydroid_view_params_kind>(size.at(0)),
                                            size.at(1), size.at(2));
       return;
@@ -174,7 +198,7 @@ void Node::apply(const std::string& token) {
       return;
     case 'r': hydroid_view_params_set_rule(params_, key, toInt(value)); return;
     case 'g': {
-      const auto parts = split(value, ',');
+      const auto parts = split(value, 4);
       hydroid_view_params_set_grid_spec(
           params_, key != 0,
           {toInt(parts.at(0)), toInt(parts.at(1)), toInt(parts.at(2)), toFloat(parts.at(3))});
@@ -209,12 +233,18 @@ class Case {
     std::istringstream in(line);
     std::string what;
     in >> what;
+    if (hasMeasured_ != (what == "F")) {
+      throw std::invalid_argument("There is something missing before " + line);
+    }
     if (what == "V") {
       const auto depth = read<size_t>(in);
       // The last one before it that is one level up.
       const auto parent = std::find_if(nodes_.rbegin(), nodes_.rend(), [&](const auto& other) {
         return other->depth + 1 == depth;
       });
+      if (depth > 0 && parent == nodes_.rend()) {
+        throw std::invalid_argument("There is no parent for " + line);
+      }
       add(in, depth, depth > 0 ? parent->get() : nullptr, -1);
     } else if (what == "A") {
       Node& parent = *nodes_.at(read<size_t>(in));
@@ -243,12 +273,14 @@ class Case {
       const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
       const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
       hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+      hasMeasured_ = true;
       if (gotWidth != wantedWidth || gotHeight != wantedHeight) {
         problem = "measured " + std::to_string(gotWidth) + ' ' + std::to_string(gotHeight) +
                   " for " + line + frames();
         return false;
       }
     } else if (what == "F") {
+      hasMeasured_ = false;
       return compare(in);
     } else {
       throw std::invalid_argument("What is " + line + '?');
@@ -284,6 +316,7 @@ class Case {
   }
 
   static void remove(Node& node) {
+    if (!node.parent) throw std::invalid_argument("A view that is in none is to leave");
     hydroid_view_group_remove(node.parent->view, node.view);
     node.parent = nullptr;
   }
@@ -318,6 +351,8 @@ class Case {
   }
 
   std::vector<std::unique_ptr<Node>> nodes_;
+  // Where they are then comes next.
+  bool hasMeasured_ = false;
 };
 
 class Golden : public testing::TestWithParam<const char*> {};
@@ -329,7 +364,8 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   ASSERT_TRUE(file);
   std::vector<std::vector<std::string>> cases;
   for (std::string line; std::getline(file, line);) {
-    if (line[0] == 'C') cases.emplace_back();
+    if (line == "C " + std::to_string(cases.size())) cases.emplace_back();
+    ASSERT_FALSE(cases.empty()) << line;
     cases.back().push_back(line);
   }
   ASSERT_GT(cases.size(), 100u);
@@ -338,7 +374,11 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   size_t passes = 0;
   for (const auto& lines : cases) {
     // One that Android threw at.
-    if (lines.at(1)[0] == 'X') continue;
+    if (lines.at(1)[0] == 'X') {
+      EXPECT_EQ(lines.size(), 2u) << lines[0];
+      continue;
+    }
+    EXPECT_EQ(lines.back()[0], 'F') << lines[0];
     Case views;
     for (size_t index = 1; index < lines.size(); ++index) {
       if (views.run(lines[index])) {

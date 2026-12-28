@@ -63,6 +63,8 @@ class Tree(
         /** Where the view was at first, and how to make other params for it there. */
         var home: ViewGroup? = null
         var params: ((Node) -> ViewGroup.LayoutParams)? = null
+        /** The same for one that is something only to this very layout, as a guideline. */
+        var ownParams: ((Node) -> ViewGroup.LayoutParams)? = null
 
         fun put(token: String) {
             line.append(' ').append(token)
@@ -231,7 +233,8 @@ class Tree(
         if (chance(70)) param(103, margin()) { params.bottomMargin = it }
         // A view that comes to a parent with a direction gets its own later in Android than here, and
         // params that were resolved for the wrong one before have lost margins.
-        if (changing && params is ConstraintLayout.LayoutParams) return
+        val resolved = view.isLayoutDirectionResolved
+        if (changing && params is ConstraintLayout.LayoutParams && !resolved) return
         if (chance(30)) param(104, margin()) { params.marginStart = it }
         if (chance(30)) param(105, margin()) { params.marginEnd = it }
     }
@@ -597,11 +600,8 @@ class Tree(
         if (withHelpers && free.isNotEmpty() && chance(20)) adds += {
             make(Kind.PLACEHOLDER, depth + 1) { node ->
                 node.id(nextId++)
-                val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
-                node.margins(constraints.params)
-                constraints.connect(false, listOf(Target(0, false)))
-                constraints.connect(true, listOf(Target(0, false)))
-                layout.addView(node.view, constraints.params)
+                node.ownParams = ::placeholderParams
+                layout.addView(node.view, placeholderParams(node))
                 contents[node] = free.random(random)
             }
         }
@@ -661,16 +661,29 @@ class Tree(
     private fun guideline(layout: ConstraintLayout, depth: Int, id: Int, orientation: Int) {
         make(Kind.GUIDELINE, depth + 1) { node ->
             node.id(id)
-            val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
-            constraints.int(51, orientation)
-            when (random.nextInt(3)) {
-                0 -> constraints.int(52, random.nextInt(150))
-                1 -> constraints.int(53, random.nextInt(150))
-                else -> constraints.float(87, pick(0f, 0.3f, 0.5f, 1f))
-            }
-            if (chance(20)) constraints.int(54, 0)
-            layout.addView(node.view, constraints.params)
+            node.ownParams = { guidelineParams(it, orientation) }
+            layout.addView(node.view, guidelineParams(node, orientation))
         }
+    }
+
+    private fun guidelineParams(node: Node, orientation: Int): ConstraintLayout.LayoutParams {
+        val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
+        constraints.int(51, orientation)
+        when (random.nextInt(3)) {
+            0 -> constraints.int(52, random.nextInt(150))
+            1 -> constraints.int(53, random.nextInt(150))
+            else -> constraints.float(87, pick(0f, 0.3f, 0.5f, 1f))
+        }
+        if (chance(20)) constraints.int(54, 0)
+        return constraints.params
+    }
+
+    private fun placeholderParams(node: Node): ConstraintLayout.LayoutParams {
+        val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
+        node.margins(constraints.params)
+        constraints.connect(false, listOf(Target(0, false)))
+        constraints.connect(true, listOf(Target(0, false)))
+        return constraints.params
     }
 
     private fun barrier(layout: ConstraintLayout, depth: Int, id: Int, type: Int, members: List<Int>) {
@@ -886,12 +899,18 @@ class Tree(
         return node.line.toString()
     }
 
-    private fun changeParams() =
-        set(nodes.filter { it.params != null && it.view.parent === it.home }.randomOrNull(random)) {
+    /**
+     * Not of a barrier, a flow or a group: with other params Android does not have it as one, until it is
+     * added to the layout again.
+     */
+    private fun changeParams(): String? {
+        val nodes = nodes.filter { (it.params ?: it.ownParams) != null && it.view.parent === it.home }
+        return set(nodes.randomOrNull(random)) {
             disconnect(it.view)
-            it.view.layoutParams = it.params!!(it)
+            it.view.layoutParams = (it.params ?: it.ownParams)!!(it)
             (it.home as? TableRow)?.let(::findColumns)
         }
+    }
 
     private fun remove(): String? {
         val node = nodes.drop(1).filter { it.view.parent != null }.randomOrNull(random) ?: return null
@@ -961,10 +980,16 @@ class Tree(
             } else {
                 node.int(800, pick(-1, contents.getValue(node))) { view.setContentId(it) }
             }
-            is Barrier -> {
-                node.references(
-                    nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view.id })
-                requestLayout(view)
+            // A barrier, a flow or a group, which has the views it is about now changed the next time that
+            // its own visibility is set.
+            is ConstraintHelper -> {
+                val views = nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view }
+                // With none to show a flow in Android goes on with the largest it had, even if that is not
+                // one of its own any more.
+                if (view !is Flow || views.any { it.visibility != View.GONE }) {
+                    node.references(views.map { it.id })
+                    requestLayout(view)
+                }
             }
             is LinearLayout -> if (chance(70)) {
                 // Android throws for one with no baseline, but not for the first.
