@@ -53,7 +53,13 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   child->setLayoutParams(std::move(params));
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
-  if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  if (child->isLayoutDirectionInherited()) {
+    child->resetRtlProperties();
+    // Before the child is measured, as its parent reads its params before that, and a view that is
+    // gone is not measured at all. If the direction of this group is still to be resolved, that of
+    // the child is resolved with it.
+    if (directionResolved_) child->resolveRtlPropertiesIfNeeded();
+  }
   onViewAdded(*child);
 }
 

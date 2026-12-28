@@ -141,6 +141,23 @@ TEST(View, InheritsTheDirection) {
   EXPECT_EQ(inherits.getPaddingLeft(), 1);
 }
 
+TEST(View, HasTheDirectionOfTheParentOnceItIsAdded) {
+  FrameLayout root;
+  root.setLayoutDirection(LayoutDirection::Rtl);
+  FrameLayout group;
+  View child;
+  group.addView(&child);
+  EXPECT_FALSE(child.isLayoutRtl());
+  // Without being measured, which a view that is gone is not.
+  const auto params = std::make_shared<FrameLayout::LayoutParams>(1, 1);
+  params->setMarginStart(5);
+  root.addView(&group, -1, params);
+  EXPECT_TRUE(group.isLayoutRtl());
+  EXPECT_TRUE(child.isLayoutRtl());
+  EXPECT_EQ(params->rightMargin, 5);
+  EXPECT_EQ(params->leftMargin, 0);
+}
+
 TEST(View, HasTheDirectionOfTheLocale) {
   View view;
   View::setLocaleLayoutDirection(LayoutDirection::Rtl);

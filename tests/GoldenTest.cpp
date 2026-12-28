@@ -268,7 +268,7 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   }
   ASSERT_GT(cases.size(), 100u);
 
-  size_t failed = 0;
+  std::vector<std::string> failures;
   size_t passes = 0;
   for (const auto& lines : cases) {
     // One that Android threw at.
@@ -279,16 +279,19 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
         if (lines[index][0] == 'F') ++passes;
         continue;
       }
-      // The first ones are enough to look into.
-      if (++failed <= 5) {
-        std::string all;
-        for (size_t shown = 0; shown <= index; ++shown) all += lines[shown] + '\n';
-        ADD_FAILURE() << views.problem << '\n' << all;
-      }
+      std::string failure = views.problem + '\n';
+      for (size_t shown = 0; shown <= index; ++shown) failure += lines[shown] + '\n';
+      failures.push_back(std::move(failure));
       break;
     }
   }
-  EXPECT_EQ(failed, 0u) << "of " << cases.size() << " cases";
+  // Some of the shortest are enough to look into.
+  std::sort(failures.begin(), failures.end(),
+            [](const auto& a, const auto& b) { return a.size() < b.size(); });
+  for (size_t index = 0; index < std::min<size_t>(failures.size(), 8); ++index) {
+    ADD_FAILURE() << failures[index];
+  }
+  EXPECT_EQ(failures.size(), 0u) << "of " << cases.size() << " cases";
   EXPECT_GT(passes, cases.size());
 }
 
