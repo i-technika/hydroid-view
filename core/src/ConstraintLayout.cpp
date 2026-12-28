@@ -275,7 +275,9 @@ void ConstraintLayout::Solver::rebuild() {
     widget.inPlaceholder = false;
     widget.view = &view;
     // Before others are connected to it, as which of its anchors are there depends on it.
-    if (guideline) widget.asGuideline()->setOrientation(paramsOf(view).orientation);
+    if (constraint::Guideline* line = widget.asGuideline()) {
+      line->setOrientation(paramsOf(view).orientation);
+    }
     ids_[view.getId()] = &view;
   });
   forEach([this](View&, Child& child) {
