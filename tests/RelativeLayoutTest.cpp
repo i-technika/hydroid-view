@@ -170,9 +170,23 @@ TEST(RelativeLayout, FailsForACircle) {
   RelativeLayout layout;
   TestView a(1, 1);
   TestView b(1, 1);
+  auto c = std::make_unique<TestView>(1, 1);
   a.setId(1);
   b.setId(2);
-  layout.addView(&a, -1, params(kWrap, kWrap, {{RelativeLayout::kBelow, 2}}));
-  layout.addView(&b, -1, params(kWrap, kWrap, {{RelativeLayout::kBelow, 1}}));
-  EXPECT_THROW(layout.measure(MeasureSpec::exactly(1), MeasureSpec::exactly(1)), std::logic_error);
+  layout.addView(&a, -1, params(1, 1));
+  layout.addView(&b, -1, params(1, 1, {{RelativeLayout::kBelow, 1}}));
+  layout.addView(c.get());
+  measureAndLayout(layout, 9, 9);
+  EXPECT_EQ(b.getTop(), 1);
+
+  c.reset();
+  a.setLayoutParams(params(1, 1, {{RelativeLayout::kBelow, 2}}));
+  // Each time, and not with what there was before.
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_THROW(layout.measure(MeasureSpec::exactly(9), MeasureSpec::exactly(9)),
+                 std::logic_error);
+  }
+  a.setLayoutParams(params(1, 1));
+  measureAndLayout(layout, 9, 9);
+  EXPECT_EQ(b.getTop(), 1);
 }
