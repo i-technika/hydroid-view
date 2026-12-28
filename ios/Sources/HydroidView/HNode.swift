@@ -188,13 +188,27 @@ final class HNode {
   private func naturalSize(
     of view: UIView, width: CGFloat?, isWidthExact: Bool, height: CGFloat?
   ) -> CGSize {
-    let selector = #selector(UIView.sizeThatFits(_:))
-    if !(view is UIStackView)
-      && view.method(for: selector) != UIView.instanceMethod(for: selector)
-    {
-      return view.sizeThatFits(
-        CGSize(
-          width: width ?? .greatestFiniteMagnitude, height: height ?? .greatestFiniteMagnitude))
+    /// The intrinsic size, or that which it came with.
+    func ownSize() -> CGSize {
+      let size = view.intrinsicContentSize
+      return CGSize(
+        width: size.width >= 0 ? size.width : originalSize.width,
+        height: size.height >= 0 ? size.height : originalSize.height)
+    }
+    if !(view is UIStackView) {
+      if HNode.fitsBySizeThatFits(view) {
+        var size = view.sizeThatFits(
+          CGSize(
+            width: width ?? .greatestFiniteMagnitude, height: height ?? .greatestFiniteMagnitude))
+        // Some, as UISlider, take all there is, which is no size where there is no limit.
+        let limit = CGFloat(HNode.maxMeasuredSize) / view.pixelScale
+        if width == nil && size.width > limit { size.width = ownSize().width }
+        if height == nil && size.height > limit { size.height = ownSize().height }
+        return size
+      }
+      view.updateConstraintsIfNeeded()
+      // The solver would keep it at the size it has now. A label wraps its lines there.
+      if view.constraints.isEmpty && !(view is UILabel) { return ownSize() }
     }
 
     // One laid out by constraints, or with an intrinsic size.
@@ -207,6 +221,31 @@ final class HNode {
     var size = solve(width: isWidthExact ? width : nil)
     if let width = width, size.width > width { size = solve(width: width) }
     return size == .zero ? originalSize : size
+  }
+
+  /// What the core has room for in a measured size, in pixels.
+  private static let maxMeasuredSize: Int32 = 0xFF_FFFF
+
+  /// Whether `sizeThatFits(_:)` has the size of the view: a class overrides it, and there is no class
+  /// of the app below that one which overrides `intrinsicContentSize`.
+  private static func fitsBySizeThatFits(_ view: UIView) -> Bool {
+    let fits = lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view)
+    if fits == UIView.self { return false }
+    let intrinsic = lastOverride(of: #selector(getter: UIView.intrinsicContentSize), in: view)
+    let isBelow = intrinsic != fits && intrinsic.isSubclass(of: fits)
+    return !isBelow || Bundle(for: intrinsic) == Bundle(for: UIView.self)
+  }
+
+  /// The class that has the method the view uses for the selector.
+  private static func lastOverride(of selector: Selector, in view: UIView) -> UIView.Type {
+    let method = view.method(for: selector)
+    var result = type(of: view) as UIView.Type
+    while let next = class_getSuperclass(result) as? UIView.Type,
+      class_getMethodImplementation(next, selector) == method
+    {
+      result = next
+    }
+    return result
   }
 
   private func nativeBaseline(_ view: UIView) -> Int32 {

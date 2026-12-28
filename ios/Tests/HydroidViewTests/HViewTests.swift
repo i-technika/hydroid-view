@@ -74,6 +74,50 @@ private class Stairs: HViewGroup {
   }
 }
 
+/// Has room around its text, and only tells constraints of it.
+private class PaddedLabel: UILabel {
+  override func textRect(forBounds bounds: CGRect, limitedToNumberOfLines lines: Int) -> CGRect {
+    super.textRect(forBounds: bounds.insetBy(dx: 10, dy: 10), limitedToNumberOfLines: lines)
+      .insetBy(dx: -10, dy: -10)
+  }
+
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width: size.width + 40, height: size.height + 30)
+  }
+}
+
+private class PaddedButton: UIButton {
+  override var intrinsicContentSize: CGSize { CGSize(width: 123, height: 45) }
+}
+
+private class Line: UIView {
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: 3)
+  }
+}
+
+/// Makes its constraints as late as it can.
+private class Late: UIView {
+  private let content = UIView()
+
+  override func updateConstraints() {
+    if content.superview == nil {
+      content.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(content)
+      NSLayoutConstraint.activate([
+        content.leadingAnchor.constraint(equalTo: leadingAnchor),
+        content.trailingAnchor.constraint(equalTo: trailingAnchor),
+        content.topAnchor.constraint(equalTo: topAnchor),
+        content.bottomAnchor.constraint(equalTo: bottomAnchor),
+        content.widthAnchor.constraint(equalToConstant: 30),
+        content.heightAnchor.constraint(equalToConstant: 20),
+      ])
+    }
+    super.updateConstraints()
+  }
+}
+
 @MainActor
 final class HViewTests: XCTestCase {
   private let scale = UIView().pixelScale
@@ -176,6 +220,83 @@ final class HViewTests: XCTestCase {
     group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
     group.layoutIfNeeded()
     assertFrame(plain, 0, 0, 70, 80)
+  }
+
+  func testGivesWidgetsThatTakeAllThereIsASizeWithNoLimit() {
+    let widgets: [UIView] = [
+      UISlider(frame: CGRect(x: 0, y: 0, width: 70, height: 30)), UIProgressView(), UISearchBar(),
+      UIDatePicker(), UISwitch(), UISegmentedControl(items: ["a", "b"]), UITextField(),
+      UITextView(), UIButton(type: .system), UIStepper(), UIPageControl(), UIPickerView(),
+      UIActivityIndicatorView(), UIImageView(), UIToolbar(), UINavigationBar(), UITabBar(),
+    ]
+    for widget in widgets {
+      let group = HFrameLayout()
+      group.addView(widget, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      let size = group.sizeThatFits(.zero)
+      XCTAssertLessThan(size.width, 2000, "\(type(of: widget))")
+      XCTAssertLessThan(size.height, 2000, "\(type(of: widget))")
+    }
+    XCTAssertEqual(widgets[0].measuredWidth, Int32(70 * scale))
+
+    let column = HLinearLayout(.vertical)
+    column.frame = points(0, 0, 900, 900)
+    column.addView(widgets[0], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    column.layoutIfNeeded()
+    XCTAssertEqual(widgets[0].bounds.width, 900 / scale, accuracy: 0.001)
+  }
+
+  func testTakesTheIntrinsicSizeOfASubclass() {
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+    let label = PaddedLabel()
+    label.text = "text"
+    label.numberOfLines = 0
+    let button = PaddedButton(type: .custom)
+    for view in [label, button] {
+      group.addView(view, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    group.layoutIfNeeded()
+    let one = label.intrinsicContentSize
+    XCTAssertEqual(label.bounds.width, one.width, accuracy: 1)
+    XCTAssertEqual(label.bounds.height, one.height, accuracy: 1)
+    XCTAssertEqual(button.bounds.size, CGSize(width: 123, height: 45))
+
+    label.text = String(repeating: "many words ", count: 10)
+    label.requestLayout()
+    group.layoutIfNeeded()
+    let reference = PaddedLabel()
+    reference.text = label.text
+    reference.numberOfLines = 0
+    let stack = UIStackView(arrangedSubviews: [reference])
+    let expected = stack.systemLayoutSizeFitting(
+      CGSize(width: 200, height: 0), withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    XCTAssertGreaterThan(expected.height, one.height * 2)
+    XCTAssertEqual(label.bounds.height, expected.height, accuracy: 1)
+
+    label.text = "text"
+    label.requestLayout()
+    group.layoutIfNeeded()
+    XCTAssertEqual(label.bounds.width, one.width, accuracy: 1)
+    XCTAssertEqual(label.bounds.height, one.height, accuracy: 1)
+  }
+
+  func testGoesBackToTheSizeOfAPlainView() {
+    let group = HFrameLayout(frame: points(0, 0, 900, 900))
+    let plain = UIView(frame: points(0, 0, 60, 40))
+    let line = Line(frame: points(0, 0, 60, 40))
+    let late = Late()
+    for view in [plain, line, late] {
+      group.addView(view, HFrameLayout.LayoutParams(width: match, height: match))
+    }
+    group.layoutIfNeeded()
+    for view in [plain, line, late] {
+      assertFrame(view, 0, 0, 900, 900)
+      view.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+    }
+    group.layoutIfNeeded()
+    assertFrame(plain, 0, 0, 60, 40)
+    assertFrame(line, 0, 0, 60, 3 * scale)
+    assertFrame(late, 0, 0, 30 * scale, 20 * scale)
   }
 
   func testPutsTheBaselinesOfLabelsOnOneLine() {
