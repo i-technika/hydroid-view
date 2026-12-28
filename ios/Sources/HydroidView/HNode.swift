@@ -23,10 +23,12 @@ final class HNode {
     HNode.layingOut.removeLast()
   }
 
-  /// Whether a layout of the view or of one around it is running, which moves views about without
-  /// that being a request for another.
+  /// Whether a layout of the tree the view is in is running, which moves views about without that
+  /// being a request for another. One in a view of UIKit in that tree is in a tree of its own.
   static func isLayingOut(_ view: UIView) -> Bool {
-    layingOut.contains { root in root.view.map(view.isDescendant(of:)) ?? false }
+    var root = view
+    while let group = root.superview as? HViewGroup { root = group }
+    return layingOut.contains { $0.view === root }
   }
 
   init(view: UIView, kind: hydroid_view_kind) {

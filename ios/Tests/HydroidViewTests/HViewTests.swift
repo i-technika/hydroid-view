@@ -616,20 +616,30 @@ final class HViewTests: XCTestCase {
         tell()
       }
     }
-    let other = HFrameLayout(frame: points(0, 0, 900, 900))
-    let label = makeLabel("a")
-    other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
-    other.layoutIfNeeded()
-    let width = label.frame.width
+    for isNested in [false, true] {
+      let group = Telling(frame: points(0, 0, 900, 900))
+      let other = HFrameLayout(frame: points(0, 0, 900, 900))
+      let label = makeLabel("a")
+      other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      if isNested {
+        let card = UIView()
+        card.addSubview(other)
+        group.addView(card, HFrameLayout.LayoutParams(width: match, height: match))
+        group.layoutIfNeeded()
+      }
+      other.layoutIfNeeded()
+      let width = label.frame.width
 
-    let group = Telling(frame: points(0, 0, 90, 90))
-    group.tell = {
-      label.text = "a longer text"
-      other.setNeedsLayout()
+      group.tell = {
+        group.tell = {}
+        label.text = "a longer text"
+        other.setNeedsLayout()
+      }
+      group.requestLayout()
+      group.layoutIfNeeded()
+      other.layoutIfNeeded()
+      XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
     }
-    group.layoutIfNeeded()
-    other.layoutIfNeeded()
-    XCTAssertGreaterThan(label.frame.width, width)
   }
 
   // MARK: - Subviews
