@@ -16,15 +16,20 @@ namespace {
 
 // Also ends as a view throws. The helper has to be there still for that.
 struct Applying {
-  explicit Applying(bool*& of) : applying(of) { applying = &isThere; }
+  explicit Applying(std::shared_ptr<bool>& of) : applying(of) {
+    applying = std::make_shared<bool>(true);
+    helper = applying;
+  }
   ~Applying() {
-    if (isThere) applying = nullptr;
+    if (isThere()) applying = nullptr;
   }
   Applying(const Applying&) = delete;
   Applying& operator=(const Applying&) = delete;
 
-  bool*& applying;
-  bool isThere = true;
+  bool isThere() const { return !helper.expired(); }
+
+  std::shared_ptr<bool>& applying;
+  std::weak_ptr<bool> helper;
 };
 
 }  // namespace
@@ -32,9 +37,7 @@ struct Applying {
 ConstraintHelper::ConstraintHelper(std::unique_ptr<constraint::HelperWidget> widget)
     : widget_(std::move(widget)) {}
 
-ConstraintHelper::~ConstraintHelper() {
-  if (applying_) *applying_ = false;
-}
+ConstraintHelper::~ConstraintHelper() = default;
 
 void ConstraintHelper::setReferencedIds(const std::vector<int32_t>& ids) {
   ids_.clear();
@@ -68,14 +71,14 @@ void ConstraintHelper::addId(int32_t id) {
 void ConstraintHelper::applyVisibility() {
   // Two groups may be about each other.
   if (applying_) return;
-  Applying applying(applying_);
+  const Applying applying(applying_);
   // A copy, as a view may change what this is about, or have this leave or be destroyed.
   const std::vector<int32_t> ids = ids_;
   for (const int32_t id : ids) {
     const auto* layout = dynamic_cast<const ConstraintLayout*>(getParent());
     View* view = layout ? layout->getViewById(id) : nullptr;
     if (view && view != this) view->setVisibility(getVisibility());
-    if (!applying.isThere) return;
+    if (!applying.isThere()) return;
   }
 }
 
