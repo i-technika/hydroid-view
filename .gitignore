@@ -1,0 +1,17 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+xcuserdata/
+
+# Python
+__pycache__/
+
+# Claude Code personal settings
+.claude/settings.local.json
