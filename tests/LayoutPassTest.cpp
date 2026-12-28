@@ -421,8 +421,8 @@ TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
     barrier.setMargin(7);
     ConstraintHelper& helper = isFlow ? static_cast<ConstraintHelper&>(flow) : barrier;
     helper.setId(5);
-    std::vector<int32_t> ids{1, 3, 8};
-    if (hasActor) ids.push_back(2);
+    std::vector<int32_t> ids{2, 3, 8};
+    if (hasActor) ids.push_back(1);
     if (isFlow) ids.push_back(9);
     helper.setReferencedIds(ids);
     const auto own = paramsFor<ConstraintLayout>(1);
@@ -436,7 +436,7 @@ TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
       inner.views[1]->setLayoutParams(params);
     }
 
-    ActingView& actor = *tree.views[1];
+    ActingView& actor = *tree.views[0];
     actor.act(When::Measure, call, [&] {
       tree.root.removeView(&helper);
       inner.root.addView(&helper, -1,
