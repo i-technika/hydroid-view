@@ -259,11 +259,12 @@ open class HView: UIView {
     if layOut() {
       // A view that has its place already may ask for another one as the others get theirs. As on
       // Android it gets that at once, but one that asks again has to wait, as it may do so forever.
-      let asksAgain = layOut()
-      invalidateIntrinsicContentSize()
-      requestLayoutOfEnclosingGroup()
-      if asksAgain {
+      // So has the size of this view, or UIKit would lay it out again for each new one.
+      if layOut() {
         DispatchQueue.main.async { [weak self] in self?.onRootLayoutRequested() }
+      } else {
+        invalidateIntrinsicContentSize()
+        requestLayoutOfEnclosingGroup()
       }
     }
     if isLayoutRtl != wasLaidOutRtl {

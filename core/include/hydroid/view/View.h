@@ -178,6 +178,8 @@ class View {
   // measure() is done or has failed, and layout() has not begun, nor has a layout been requested
   // since.
   bool onlyMeasured_ = false;
+  // The layout() that was running when this view was added, if it was not measured since, or 0.
+  uint64_t addedInLayout_ = 0;
 };
 
 }  // namespace hydroid::view

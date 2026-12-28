@@ -15,22 +15,33 @@ namespace {
 
 // The innermost one: a view may have another tree laid out in its onLayout().
 thread_local LayoutRequests* current = nullptr;
+thread_local uint64_t lastId = 0;
 
 }  // namespace
 
-LayoutRequests::LayoutRequests(View& root) : root_(root), outer_(current) { current = this; }
+LayoutRequests::LayoutRequests(View& root) : root_(root), outer_(current), id_(++lastId) {
+  current = this;
+}
 
 LayoutRequests::~LayoutRequests() { current = outer_; }
 
 LayoutRequests* LayoutRequests::of(const View& view) {
-  if (!current) return nullptr;
-  const View* root = &view;
-  while (root->getParent()) root = root->getParent();
   for (LayoutRequests* running = current; running; running = running->outer_) {
-    if (&running->root_ == root && !running->finished_) return running;
+    if (running->finished_) continue;
+    // The root may have got a parent meanwhile.
+    for (const View* each = &view; each; each = each->getParent()) {
+      if (each == &running->root_) return running;
+    }
   }
   return nullptr;
 }
+
+uint64_t LayoutRequests::idOf(const View& view) {
+  const LayoutRequests* running = of(view);
+  return running ? running->id_ : 0;
+}
+
+bool LayoutRequests::isKept() { return current && current->keeping_; }
 
 void LayoutRequests::forget(const View& view) {
   for (LayoutRequests* running = current; running; running = running->outer_) {
@@ -46,14 +57,19 @@ View* LayoutRequests::startOfRequest(View& view) const {
   if (!view.isLayoutRequested()) return nullptr;
   View* start = &view;
   for (View* each = &view; each; each = each->getParent()) {
-    if (each->getVisibility() == Visibility::Gone) start = each->getParent();
-    if (!each->getParent() && each != &root_) return nullptr;
+    const bool isGone = each->getVisibility() == Visibility::Gone;
+    if (each == &root_) return isGone ? nullptr : start;
+    if (isGone) start = each->getParent();
   }
-  return start;
+  return nullptr;
 }
 
 void LayoutRequests::finish() {
   finished_ = true;
+  requestAgain();
+}
+
+void LayoutRequests::requestAgain() {
   std::vector<View*> starts;
   for (View*& view : views_) {
     View* start = view ? startOfRequest(*view) : nullptr;
@@ -64,6 +80,7 @@ void LayoutRequests::finish() {
   for (View* start : starts) {
     for (View* view = start; view && view->forceLayout_; view = view->parent_) {
       view->forceLayout_ = false;
+      if (view == &root_) break;
     }
   }
   // By index, as what hears of it may destroy others.
@@ -82,6 +99,18 @@ LayoutRequests::Request::Request(View& view) : requests_(LayoutRequests::of(view
 
 LayoutRequests::Request::~Request() {
   if (requests_) requests_->requesting_ = false;
+}
+
+LayoutRequests::Placing::Placing(const View& view) {
+  if (!view.addedInLayout_ || isKept()) return;
+  LayoutRequests* running = of(view);
+  if (!running || running != current || running->id_ != view.addedInLayout_) return;
+  requests_ = running;
+  requests_->keeping_ = true;
+}
+
+LayoutRequests::Placing::~Placing() {
+  if (requests_) requests_->keeping_ = false;
 }
 
 }  // namespace hydroid::view

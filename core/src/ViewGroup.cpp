@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "LayoutPass.h"
+#include "LayoutRequests.h"
 
 namespace hydroid::view {
 
@@ -62,6 +63,7 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   child->params_->resolveLayoutDirection(child->direction_);
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
+  child->addedInLayout_ = LayoutRequests::idOf(*this);
   // Now that it has a parent, as it is no root that asks the platform for a layout.
   child->requestLayout();
   if (child->isLayoutDirectionInherited()) {

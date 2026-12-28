@@ -909,6 +909,58 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// UIKit lays out a view again within the same layout as its size changes.
+  func testWaitsWithTheSizeForAViewThatAsksEveryTime() {
+    for isInGroup in [false, true] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+      window.isHidden = false
+      let row = HLinearLayout(.horizontal)
+      let box = Box(10, 10)
+      let asking = Asking(10, 10)
+      row.addView(box)
+      row.addView(asking)
+      row.translatesAutoresizingMaskIntoConstraints = false
+      let card = UIView()
+      card.addSubview(row)
+      var constraints = [
+        row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+        row.topAnchor.constraint(equalTo: card.topAnchor),
+      ]
+      if isInGroup {
+        constraints.append(row.trailingAnchor.constraint(equalTo: card.trailingAnchor))
+        constraints.append(row.bottomAnchor.constraint(equalTo: card.bottomAnchor))
+        let group = HFrameLayout(frame: window.bounds)
+        group.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+        window.addSubview(group)
+      } else {
+        card.frame = window.bounds
+        window.addSubview(card)
+      }
+      NSLayoutConstraint.activate(constraints)
+      window.layoutIfNeeded()
+
+      var count = 0
+      asking.action = {
+        count += 1
+        // It would not come to an end otherwise.
+        guard count < 100 else { return }
+        box.wanted.width += 1
+        box.requestLayout()
+      }
+      asking.requestLayout()
+      window.layoutIfNeeded()
+      XCTAssertGreaterThan(count, 0, "in a group: \(isInGroup)")
+      XCTAssertLessThan(count, 10, "in a group: \(isInGroup)")
+
+      // Once it no longer asks the sizes are right.
+      asking.action = nil
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      window.layoutIfNeeded()
+      assertFrame(row, 0, 0, CGFloat(box.wanted.width + 10), 10)
+      if isInGroup { assertFrame(card, 0, 0, CGFloat(box.wanted.width + 10), 10) }
+    }
+  }
+
   func testHearsOfARequestAfterOneFromTheLayoutAround() {
     let outer = Telling(frame: points(0, 0, 900, 900))
     let middle = HFrameLayout()

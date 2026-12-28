@@ -627,15 +627,21 @@ TEST(LayoutPass, LetsAChildOfAFlowChangeTheChildren) {
 
 // It has no place of its own in the running layout() any more, only in the next one.
 TYPED_TEST(LayoutPassTest, LaysOutAChildThatIsAddedInALayout) {
-  for (const int32_t index : {0, -1}) {
-    Tree<TypeParam> tree({1, 2, 3});
-    ActingView& actor = *tree.views[1];
-    actor.act(When::Layout, 1, [&] { tree.add(4, index); });
-    tree.run();
-    ASSERT_TRUE(actor.hasActed());
-    EXPECT_EQ(tree.views[3]->getHeight(), 0);
-    tree.run();
-    EXPECT_GT(tree.views[3]->getHeight(), 0);
+  for (size_t of = 0; of < 3; ++of) {
+    for (const int32_t index : {0, 1, 2, 3, -1}) {
+      SCOPED_TRACE(std::to_string(of) + ", " + std::to_string(index));
+      Tree<TypeParam> tree({1, 2, 3});
+      ActingView& actor = *tree.views[of];
+      actor.act(When::Layout, 1, [&] { tree.add(4, index); });
+      tree.run();
+      ASSERT_TRUE(actor.hasActed());
+      EXPECT_EQ(tree.views[3]->getHeight(), 0);
+      tree.run();
+      EXPECT_GT(tree.views[3]->getHeight(), 0);
+      // It has what it asked for.
+      EXPECT_FALSE(tree.root.isLayoutRequested());
+      EXPECT_FALSE(tree.views[3]->isLayoutRequested());
+    }
   }
 }
 
@@ -747,6 +753,122 @@ TEST(LayoutPass, ForgetsTheRequestOfAViewThatIsDestroyed) {
   row.requestLayout();
   measureAndLayout(row, 200, 100);
   EXPECT_EQ(actor.getLeft(), 0);
+}
+
+// Where it is laid out in the same layout, before it was measured.
+TEST(LayoutPass, LaysOutAChildThatIsAddedToAGroupThatComesLater) {
+  for (const bool isInAnother : {false, true}) {
+    SCOPED_TRACE(isInAnother);
+    ActingView actor(1);
+    ActingView added(2);
+    LinearLayout later;
+    // Has sizes from another tree, and a view that asked for a new one since.
+    LinearLayout group;
+    if (isInAnother) {
+      group.addView(&added);
+      FrameLayout before;
+      before.addView(&group);
+      measureAndLayout(before, 200, 100);
+      measureAndLayout(before, 200, 100);
+      before.removeView(&group);
+      added.wantedWidth = 90;
+      added.requestLayout();
+    }
+    Row row({&actor, &later});
+    row.layOutFirst();
+    measureAndLayout(row, 200, 100);
+    row.requests = 0;
+    actor.act(When::Layout, 1, [&] {
+      later.addView(isInAnother ? static_cast<View*>(&group) : &added, -1,
+                    std::make_shared<LinearLayout::LayoutParams>(
+                        LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+    });
+    actor.requestLayout();
+    measureAndLayout(row, 200, 100);
+    ASSERT_TRUE(actor.hasActed());
+    EXPECT_GE(row.requests, 1);
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(added.getWidth(), isInAnother ? 90 : 20);
+    EXPECT_EQ(later.getWidth(), isInAnother ? 90 : 20);
+  }
+}
+
+// A layout that throws leaves it to the next request to tell the platform.
+TEST(LayoutPass, KeepsTheRequestsOfALayoutThatThrew) {
+  ActingView asking(1);
+  ActingView actor(2);
+  LinearLayout inner;
+  inner.addView(&asking, -1,
+                std::make_shared<LinearLayout::LayoutParams>(
+                    LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+  Row row({&inner, &actor});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  row.requests = 0;
+  actor.act(When::Layout, 1, [&] {
+    asking.wantedWidth = 90;
+    asking.requestLayout();
+    throw std::runtime_error("test");
+  });
+  actor.requestLayout();
+  row.requests = 0;
+  EXPECT_THROW(measureAndLayout(row, 200, 100), std::runtime_error);
+  EXPECT_EQ(row.requests, 0);
+  actor.requestLayout();
+  EXPECT_EQ(row.requests, 1);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 90);
+}
+
+TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
+  ActingView asking(1);
+  ActingView actor(2);
+  Row row({&asking, &actor});
+  Row around({});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  actor.act(When::Layout, 1, [&] {
+    asking.wantedWidth = 90;
+    asking.requestLayout();
+    around.addView(&row, -1,
+                   std::make_shared<LinearLayout::LayoutParams>(
+                       LayoutParams(LayoutParams::kMatchParent, LayoutParams::kMatchParent)));
+  });
+  actor.requestLayout();
+  measureAndLayout(row, 200, 100);
+  ASSERT_TRUE(actor.hasActed());
+  EXPECT_GE(around.requests, 1);
+  measureAndLayout(around, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 90);
+
+  measureAndLayout(around, 200, 100);
+  around.requests = 0;
+  asking.wantedWidth = 50;
+  asking.requestLayout();
+  EXPECT_EQ(around.requests, 1);
+  measureAndLayout(around, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 50);
+}
+
+// As the platform does to have a size for its own layout.
+TEST(LayoutPass, TellsOfARequestAtTheEndIfTheRootIsMeasuredMeanwhile) {
+  ActingView views[2] = {ActingView(1), ActingView(2)};
+  Row row({&views[0], &views[1]});
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  views[1].act(When::Layout, 1, [&] {
+    row.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    views[0].wantedWidth = 90;
+    views[0].requestLayout();
+    EXPECT_EQ(row.requests, 0);
+  });
+  views[1].requestLayout();
+  row.requests = 0;
+  measureAndLayout(row, 200, 100);
+  ASSERT_TRUE(views[1].hasActed());
+  EXPECT_EQ(row.requests, 1);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(views[0].getWidth(), 90);
 }
 
 // Each root hears of those in its own tree.
