@@ -73,8 +73,9 @@ open class HView: UIView {
   public enum LayoutDirection: Int32 {
     case ltr = 0
     case rtl = 1
-    /// That of the `HViewGroup` the view is in, or the `effectiveUserInterfaceLayoutDirection` of one
-    /// that is in no such group.
+    /// That of the closest `HViewGroup` around the view, also through views of UIKit, or the
+    /// `effectiveUserInterfaceLayoutDirection` where there is none. In a view of UIKit its own
+    /// `semanticContentAttribute` comes first.
     case inherit = 2
     case locale = 3
   }
@@ -82,7 +83,10 @@ open class HView: UIView {
   /// The direction as it was set.
   public var layoutDirection: LayoutDirection {
     get { LayoutDirection(rawValue: node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION]) ?? .inherit }
-    set { node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue }
+    set {
+      node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue
+      HView.requestLayoutOfRoots(in: self)
+    }
   }
 
   /// Whether the view goes from right to left. The view has to be measured for one that is inherited.
@@ -144,9 +148,44 @@ open class HView: UIView {
     }
   }
 
+  /// The direction this view had when it was last laid out by itself.
+  private var wasLaidOutRtl = false
+
   private func updateInheritedDirection() {
-    hydroid_view_set_inherited_layout_direction(
-      node.handle, effectiveUserInterfaceLayoutDirection == .rightToLeft)
+    hydroid_view_set_inherited_layout_direction(node.handle, inheritsRtl)
+  }
+
+  /// From what is set on the groups around the view, as their own directions may only be found out
+  /// once they are measured.
+  private var inheritsRtl: Bool {
+    var view: HView = self
+    while !view.isLayoutRoot || view.semanticContentAttribute == .unspecified {
+      guard let group = view.enclosingGroup else { break }
+      switch group.layoutDirection {
+      case .ltr: return false
+      case .rtl: return true
+      case .locale: return HNode.isLocaleRtl
+      case .inherit: view = group
+      }
+    }
+    return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+  }
+
+  private var enclosingGroup: HViewGroup? {
+    var outer = superview
+    while let view = outer {
+      if let group = view as? HViewGroup { return group }
+      outer = view.superview
+    }
+    return nil
+  }
+
+  /// Those in views of UIKit in this one, which look for their direction as they are laid out.
+  static func requestLayoutOfRoots(in view: UIView) {
+    for subview in view.subviews {
+      if let root = subview as? HView, root.isLayoutRoot { root.requestLayout() }
+      requestLayoutOfRoots(in: subview)
+    }
   }
 
   open override func layoutSubviews() {
@@ -170,6 +209,10 @@ open class HView: UIView {
     node.whileLayingOut {
       node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
       node.layout(0, 0, width, height)
+    }
+    if isLayoutRtl != wasLaidOutRtl {
+      wasLaidOutRtl = isLayoutRtl
+      HView.requestLayoutOfRoots(in: self)
     }
   }
 
@@ -214,6 +257,13 @@ open class HView: UIView {
   open override func didMoveToSuperview() {
     super.didMoveToSuperview()
     if superview != nil && isLayoutRoot { requestLayout() }
+  }
+
+  /// A view of UIKit around this one may have come to a group with another direction. Nothing tells
+  /// of it where that goes from one to the other in the same window without leaving the first.
+  open override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if isLayoutRoot && layoutDirection == .inherit && inheritsRtl != isLayoutRtl { requestLayout() }
   }
 
   open override func traitCollectionDidChange(_ previous: UITraitCollection?) {

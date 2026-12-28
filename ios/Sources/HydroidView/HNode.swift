@@ -50,11 +50,14 @@ final class HNode {
 
   private let context: UnsafeMutablePointer<Unmanaged<HNode>?>
 
-  private static let setLocaleLayoutDirection: Void = {
+  /// The direction of the language the app is in.
+  static let isLocaleRtl: Bool = {
     let language = Bundle.main.preferredLocalizations.first ?? "en"
-    hydroid_view_set_locale_layout_direction(
-      Locale.characterDirection(forLanguage: language) == .rightToLeft)
+    return Locale.characterDirection(forLanguage: language) == .rightToLeft
   }()
+
+  private static let setLocaleLayoutDirection: Void =
+    hydroid_view_set_locale_layout_direction(isLocaleRtl)
 
   private static func from(_ context: UnsafeMutableRawPointer?) -> HNode? {
     context?.assumingMemoryBound(to: Unmanaged<HNode>?.self).pointee?.takeUnretainedValue()
