@@ -4,7 +4,7 @@
 
 #include "hydroid/view/Placeholder.h"
 
-#include "hydroid/view/ViewGroup.h"
+#include "hydroid/view/ConstraintLayout.h"
 
 namespace hydroid::view {
 
@@ -13,8 +13,10 @@ void Placeholder::setContentId(int32_t id) {
   if (content_) content_->setVisibility(Visibility::Visible);
   content_ = nullptr;
   contentId_ = id;
-  // Until the next layout.
-  View* content = getParent() ? getParent()->findViewById(id) : nullptr;
+  // Until the next layout. Android looks for it further in as well, but what it finds there never
+  // comes here, and would stay gone.
+  const auto* layout = dynamic_cast<const ConstraintLayout*>(getParent());
+  View* content = layout ? layout->getViewById(id) : nullptr;
   if (content && content != this) content->setVisibility(Visibility::Gone);
   requestLayout();
 }
