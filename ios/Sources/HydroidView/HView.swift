@@ -73,8 +73,9 @@ open class HView: UIView {
   public enum LayoutDirection: Int32 {
     case ltr = 0
     case rtl = 1
-    /// That of the `HViewGroup` the view is in, or the `effectiveUserInterfaceLayoutDirection` of one
-    /// that is in no such group.
+    /// That of the closest `HViewGroup` around the view, also through views of UIKit, or the
+    /// `effectiveUserInterfaceLayoutDirection` where there is none. In a view of UIKit its own
+    /// `semanticContentAttribute` comes first.
     case inherit = 2
     case locale = 3
   }
@@ -82,7 +83,10 @@ open class HView: UIView {
   /// The direction as it was set.
   public var layoutDirection: LayoutDirection {
     get { LayoutDirection(rawValue: node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION]) ?? .inherit }
-    set { node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue }
+    set {
+      node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue
+      HView.requestLayoutOfRoots(in: self)
+    }
   }
 
   /// Whether the view goes from right to left. The view has to be measured for one that is inherited.
@@ -120,6 +124,21 @@ open class HView: UIView {
 
   // MARK: - In a view that is not an HViewGroup
 
+  /// The most the `intrinsicContentSize` is wide, in points, or 0 for no limit, as that of `UILabel`.
+  /// Until the view is laid out its height is that for this width, where it would be the one of
+  /// lines that do not wrap. It does nothing in an `HViewGroup`.
+  public var preferredMaxLayoutWidth: CGFloat = 0 {
+    didSet {
+      guard preferredMaxLayoutWidth != oldValue else { return }
+      hasWidth = preferredMaxLayoutWidth <= 0
+      requestLayout()
+    }
+  }
+
+  /// Whether the width the view has counts for its height, and not `preferredMaxLayoutWidth`: there
+  /// is none, or the view was laid out since it was set.
+  private var hasWidth = true
+
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
   private var isLayoutRoot: Bool { !(superview is HViewGroup) }
 
@@ -153,9 +172,58 @@ open class HView: UIView {
     }
   }
 
+  /// A cell that sizes itself did so with the height for another width, and only does it again when
+  /// it is told.
+  private func invalidateSizeOfEnclosingCell() {
+    guard #available(iOS 16, *) else { return }
+    var outer = superview
+    while let view = outer {
+      if view is UITableViewCell || view is UICollectionViewCell {
+        // The cell of a collection view would be seen to grow otherwise.
+        return UIView.performWithoutAnimation { view.invalidateIntrinsicContentSize() }
+      }
+      outer = view.superview
+    }
+  }
+
+  /// The direction this view had when it was last laid out by itself.
+  private var wasLaidOutRtl = false
+
   private func updateInheritedDirection() {
-    hydroid_view_set_inherited_layout_direction(
-      node.handle, effectiveUserInterfaceLayoutDirection == .rightToLeft)
+    hydroid_view_set_inherited_layout_direction(node.handle, inheritsRtl)
+  }
+
+  /// From what is set on the groups around the view, as their own directions may only be found out
+  /// once they are measured.
+  private var inheritsRtl: Bool {
+    var view: HView = self
+    while !view.isLayoutRoot || view.semanticContentAttribute == .unspecified {
+      guard let group = view.enclosingGroup else { break }
+      switch group.layoutDirection {
+      case .ltr: return false
+      case .rtl: return true
+      case .locale: return HNode.isLocaleRtl
+      case .inherit: view = group
+      }
+    }
+    return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+  }
+
+  private var enclosingGroup: HViewGroup? {
+    var outer = superview
+    while let view = outer {
+      if let group = view as? HViewGroup { return group }
+      outer = view.superview
+    }
+    return nil
+  }
+
+  /// Those in views of UIKit in this one, which look for their direction as they are laid out.
+  static func requestLayoutOfRoots(in view: UIView) {
+    for subview in view.subviews {
+      if let root = subview as? HView, root.isLayoutRoot { root.requestLayout() }
+      requestLayoutOfRoots(in: subview)
+    }
   }
 
   open override func layoutSubviews() {
@@ -174,8 +242,10 @@ open class HView: UIView {
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
+        invalidateSizeOfEnclosingCell()
       }
     }
+    hasWidth = true
     /// Whether another one was requested during it.
     func layOut() -> Bool {
       node.whileLayingOut {
@@ -186,14 +256,19 @@ open class HView: UIView {
       defer { pass = nil }
       return pass == .runningAndRequested
     }
-    guard layOut() else { return }
-    // A view that has its place already may ask for another one as the others get theirs. As on
-    // Android it gets that at once, but one that asks again has to wait, as it may do so forever.
-    let asksAgain = layOut()
-    invalidateIntrinsicContentSize()
-    requestLayoutOfEnclosingGroup()
-    if asksAgain {
-      DispatchQueue.main.async { [weak self] in self?.onRootLayoutRequested() }
+    if layOut() {
+      // A view that has its place already may ask for another one as the others get theirs. As on
+      // Android it gets that at once, but one that asks again has to wait, as it may do so forever.
+      let asksAgain = layOut()
+      invalidateIntrinsicContentSize()
+      requestLayoutOfEnclosingGroup()
+      if asksAgain {
+        DispatchQueue.main.async { [weak self] in self?.onRootLayoutRequested() }
+      }
+    }
+    if isLayoutRtl != wasLaidOutRtl {
+      wasLaidOutRtl = isLayoutRtl
+      HView.requestLayoutOfRoots(in: self)
     }
   }
 
@@ -201,14 +276,21 @@ open class HView: UIView {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     updateInheritedDirection()
     let scale = pixelScale
-    node.whileLayingOut { node.measure(.unspecified, .unspecified) }
+    let most = preferredMaxLayoutWidth.pixels(scale)
+    let widthSpec =
+      most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
+    node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
-    if bounds.width > 0 {
+    if hasWidth && bounds.width > 0 {
       forWidth = bounds.width.nearestPixels(scale)
-      let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
-      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+    } else if most > 0 {
+      forWidth = most
     }
+    // Even if that is the width it came to, as what fills it may have been measured before that was
+    // known, and still have the height for less.
+    let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
+    node.whileLayingOut { node.measure(exactWidth, .unspecified) }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
     return CGSize(width: intrinsicSide(width) / scale, height: intrinsicSide(height) / scale)
@@ -238,6 +320,13 @@ open class HView: UIView {
   open override func didMoveToSuperview() {
     super.didMoveToSuperview()
     if superview != nil && isLayoutRoot { requestLayout() }
+  }
+
+  /// A view of UIKit around this one may have come to a group with another direction. Nothing tells
+  /// of it where that goes from one to the other in the same window without leaving the first.
+  open override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if isLayoutRoot && layoutDirection == .inherit && inheritsRtl != isLayoutRtl { requestLayout() }
   }
 
   open override func traitCollectionDidChange(_ previous: UITraitCollection?) {

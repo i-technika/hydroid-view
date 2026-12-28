@@ -38,6 +38,14 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   Call `requestLayout()` on the view then. An `HView` does that by itself.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for the view
   itself and those it is in. Call it later from there, as with `DispatchQueue.main.async`.
+- In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
+  know its width, and has the height of lines that do not wrap. It corrects that at once, also in a
+  `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set
+  `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: before iOS 16,
+  in a header or footer of a table or a collection view, or for `systemLayoutSizeFitting`.
+- A `layoutDirection` that is set on an `HViewGroup` goes for all of the `HView`s in it, but not for
+  the views of UIKit. Set the `semanticContentAttribute` of those. To take one with an `HView` in it
+  to a group with another direction, call `removeFromSuperview()` on it first.
 - `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
   invisible one does in Android.
 

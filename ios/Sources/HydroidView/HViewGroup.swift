@@ -91,11 +91,15 @@ open class HViewGroup: HView {
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
     matchSubviews()
+    HView.requestLayoutOfRoots(in: subview)
   }
 
   open override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
     node.remove(subview.hydroidNode)
+    HView.requestLayoutOfRoots(in: subview)
+    // Those have it requested as well, but it is still in this view and does not tell UIKit.
+    if subview is HView { subview.setNeedsLayout() }
   }
 
   open override func bringSubviewToFront(_ view: UIView) {
