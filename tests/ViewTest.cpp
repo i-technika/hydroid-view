@@ -127,6 +127,38 @@ TEST(View, AsksTheRootAgainAfterAMeasureWithNoLayout) {
   EXPECT_EQ(root.requests, 2);
 }
 
+TEST(View, AsksTheRootAgainAfterAMeasureThatHasFailed) {
+  class Failing : public View {
+   public:
+    bool fails = false;
+
+   protected:
+    void onMeasure(MeasureSpec, MeasureSpec) override {
+      if (fails) throw std::runtime_error("Cannot be measured");
+      setMeasuredDimension(20, 10);
+    }
+  };
+  for (const bool hasLayout : {false, true}) {
+    Root root;
+    FrameLayout group;
+    Failing view;
+    root.addView(&group);
+    group.addView(&view);
+    if (hasLayout) measureAndLayout(root, 100, 100);
+
+    view.fails = true;
+    root.requests = 0;
+    EXPECT_THROW(root.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(50)),
+                 std::runtime_error);
+    EXPECT_EQ(root.requests, 0);
+    view.fails = false;
+    view.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    view.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+  }
+}
+
 TEST(View, ForgetsTheSizesFromBeforeAChangeAfterAMeasureWithNoLayout) {
   Root root;
   FrameLayout groups[2];

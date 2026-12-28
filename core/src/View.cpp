@@ -192,11 +192,20 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
     const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
     if (cached == measureCache_.end()) {
-      onMeasure(widthSpec, heightSpec);
-      measureNeededBeforeLayout_ = false;
-      if (!measuredDimensionSet_) {
-        throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+      try {
+        onMeasure(widthSpec, heightSpec);
+        if (!measuredDimensionSet_) {
+          throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+        }
+      } catch (...) {
+        // Some of the children may have the sizes of these specs already, which the last specs that
+        // did not fail would not tell.
+        forceLayout();
+        // The parents have it as requested too now, and the platform does not know.
+        onlyMeasured_ = true;
+        throw;
       }
+      measureNeededBeforeLayout_ = false;
     } else {
       setMeasuredDimension(static_cast<int32_t>(static_cast<uint32_t>(cached->second >> 32)),
                            static_cast<int32_t>(static_cast<uint32_t>(cached->second)));
