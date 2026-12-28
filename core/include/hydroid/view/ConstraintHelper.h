@@ -17,7 +17,8 @@ class HelperWidget;
 }
 
 // As androidx.constraintlayout.widget.ConstraintHelper: a child of a ConstraintLayout that does
-// something with other children of it. It shows nothing itself.
+// something with other children of it. It shows nothing itself. There are no others than Barrier,
+// Flow and Group, as what they do is up to the solver, which is not for use from outside.
 class ConstraintHelper : public View {
  public:
   ~ConstraintHelper() override;
@@ -32,9 +33,6 @@ class ConstraintHelper : public View {
   int32_t removeView(const View& view);
 
  protected:
-  // Null for one that does not take part in the layout.
-  explicit ConstraintHelper(std::unique_ptr<constraint::HelperWidget> widget);
-
   void onMeasure(MeasureSpec, MeasureSpec) override { setMeasuredDimension(0, 0); }
 
   // Gives those it is about its own visibility.
@@ -52,7 +50,13 @@ class ConstraintHelper : public View {
   const std::unique_ptr<constraint::HelperWidget> widget_;
 
  private:
+  friend class Barrier;
   friend class ConstraintLayout;
+  friend class Flow;
+  friend class Group;
+
+  // Null for one that does not take part in the layout.
+  explicit ConstraintHelper(std::unique_ptr<constraint::HelperWidget> widget);
 
   void addId(int32_t id);
 

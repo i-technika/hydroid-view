@@ -67,7 +67,8 @@ class View {
 
   void setLayoutDirection(LayoutDirection direction);
   LayoutDirection getRawLayoutDirection() const { return rawDirection_; }
-  // Ltr or Rtl. Ltr until it is resolved, which measure() does.
+  // Ltr or Rtl. Ltr until it is resolved. That is once it is set, for one that is inherited as the
+  // view comes into a parent whose own is resolved, and in measure() at the latest.
   LayoutDirection getLayoutDirection() const { return direction_; }
   bool isLayoutRtl() const { return direction_ == LayoutDirection::Rtl; }
   bool isLayoutDirectionInherited() const { return rawDirection_ == LayoutDirection::Inherit; }
