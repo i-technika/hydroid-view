@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include "hydroid/view/ConstraintHelper.h"
 #include "hydroid/view/ConstraintLayout.h"
 #include "hydroid/view/Flow.h"
+#include "hydroid/view/FrameLayout.h"
 #include "hydroid/view/Guideline.h"
 #include "hydroid/view/Placeholder.h"
 
@@ -308,6 +310,31 @@ TEST(ConstraintLayout, ForgetsTheContentOfAPlaceholder) {
   EXPECT_EQ(placeholder.getContent(), nullptr);
   measureAndLayout(layout, 100, 100);
   placeholder.setContentId(3);
+}
+
+TEST(ConstraintLayout, HasOnlyItsOwnChildrenInAPlaceholder) {
+  ConstraintLayout layout;
+  layout.setId(1);
+  FrameLayout frame;
+  ConstraintLayout inner;
+  TestView inFrame(10, 20);
+  TestView inInner(10, 20);
+  inFrame.setId(4);
+  frame.addView(&inFrame);
+  add(inner, inInner, 5, params(kWrap, kWrap, atTopLeft));
+  add(layout, frame, 2, params(kWrap, kWrap, atTopLeft));
+  add(layout, inner, 3, params(kWrap, kWrap, atTopLeft));
+  Placeholder placeholder;
+  add(layout, placeholder, 6, params(kWrap, kWrap, atTopLeft));
+
+  for (const int32_t id : {1, 4, 5}) {
+    placeholder.setContentId(id);
+    for (const View* view : std::initializer_list<const View*>{&layout, &inFrame, &inInner}) {
+      EXPECT_EQ(view->getVisibility(), Visibility::Visible) << id;
+    }
+    measureAndLayout(layout, 100, 100);
+    EXPECT_EQ(placeholder.getContent(), nullptr);
+  }
 }
 
 TEST(ConstraintLayout, FlowsItsChildren) {
