@@ -72,8 +72,9 @@ open class HView: UIView {
   public enum LayoutDirection: Int32 {
     case ltr = 0
     case rtl = 1
-    /// That of the `HViewGroup` the view is in, or the `effectiveUserInterfaceLayoutDirection` of one
-    /// that is in no such group.
+    /// That of the closest `HViewGroup` around the view, also through views of UIKit, or the
+    /// `effectiveUserInterfaceLayoutDirection` where there is none. In a view of UIKit its own
+    /// `semanticContentAttribute` comes first.
     case inherit = 2
     case locale = 3
   }
@@ -81,7 +82,10 @@ open class HView: UIView {
   /// The direction as it was set.
   public var layoutDirection: LayoutDirection {
     get { LayoutDirection(rawValue: node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION]) ?? .inherit }
-    set { node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue }
+    set {
+      node[HYDROID_VIEW_RAW_LAYOUT_DIRECTION] = newValue.rawValue
+      HView.requestLayoutOfRoots(in: self)
+    }
   }
 
   /// Whether the view goes from right to left. The view has to be measured for one that is inherited.
@@ -139,8 +143,28 @@ open class HView: UIView {
   }
 
   private func updateInheritedDirection() {
-    hydroid_view_set_inherited_layout_direction(
-      node.handle, effectiveUserInterfaceLayoutDirection == .rightToLeft)
+    var isRtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+    if semanticContentAttribute == .unspecified, let group = enclosingGroup {
+      isRtl = group.isLayoutRtl
+    }
+    hydroid_view_set_inherited_layout_direction(node.handle, isRtl)
+  }
+
+  private var enclosingGroup: HViewGroup? {
+    var outer = superview
+    while let view = outer {
+      if let group = view as? HViewGroup { return group }
+      outer = view.superview
+    }
+    return nil
+  }
+
+  /// Those in views of UIKit in this one, which look for their direction as they are laid out.
+  static func requestLayoutOfRoots(in view: UIView) {
+    for subview in view.subviews {
+      if let root = subview as? HView, root.isLayoutRoot { root.requestLayout() }
+      requestLayoutOfRoots(in: subview)
+    }
   }
 
   open override func layoutSubviews() {

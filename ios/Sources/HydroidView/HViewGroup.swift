@@ -91,6 +91,7 @@ open class HViewGroup: HView {
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
     matchSubviews()
+    HView.requestLayoutOfRoots(in: subview)
   }
 
   open override func willRemoveSubview(_ subview: UIView) {

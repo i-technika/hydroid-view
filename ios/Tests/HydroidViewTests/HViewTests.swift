@@ -465,6 +465,48 @@ final class HViewTests: XCTestCase {
     assertFrame(box, 5, 0, 10, 10)
   }
 
+  func testHasTheDirectionOfTheGroupAroundTheViewItIsIn() {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    middle.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    group.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(card, 100, 0, 100, 100)
+    XCTAssertTrue(row.isLayoutRtl)
+    assertFrame(box, 80, 0, 10, 10)
+
+    group.layoutDirection = .ltr
+    group.layoutIfNeeded()
+    XCTAssertFalse(row.isLayoutRtl)
+    assertFrame(box, 0, 0, 10, 10)
+
+    row.semanticContentAttribute = .forceRightToLeft
+    row.requestLayout()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.semanticContentAttribute = .unspecified
+    row.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.layoutDirection = .inherit
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    let other = HFrameLayout(frame: points(0, 0, 200, 200))
+    other.layoutDirection = .rtl
+    other.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    other.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
   func testLetsAGroupLayOutInItsOwnWay() {
     let stairs = Stairs(frame: points(0, 0, 90, 90))
     let label = makeLabel("text")
