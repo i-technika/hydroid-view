@@ -253,7 +253,8 @@ open class HView: UIView {
     if superview != nil && isLayoutRoot { requestLayout() }
   }
 
-  /// A view of UIKit around this one may have come to a group with another direction.
+  /// A view of UIKit around this one may have come to a group with another direction. Nothing tells
+  /// of it where that goes from one to the other in the same window without leaving the first.
   open override func didMoveToWindow() {
     super.didMoveToWindow()
     if isLayoutRoot && layoutDirection == .inherit && inheritsRtl != isLayoutRtl { requestLayout() }

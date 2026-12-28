@@ -37,7 +37,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the view then. An `HView` does that by itself.
 - A `layoutDirection` that is set on an `HViewGroup` goes for all of the `HView`s in it, but not for
-  the views of UIKit. Set the `semanticContentAttribute` of those.
+  the views of UIKit. Set the `semanticContentAttribute` of those. To take one with an `HView` in it
+  to a group with another direction, call `removeFromSuperview()` on it first.
 - `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
   invisible one does in Android.
 

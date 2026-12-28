@@ -811,20 +811,37 @@ final class HViewTests: XCTestCase {
   }
 
   func testFollowsTheGroupAroundInAWindow() {
-    let (group, card, row, box) = makeCard()
-    group.layoutIfNeeded()
-    card.removeFromSuperview()
-    row.layoutIfNeeded()
+    let (group, card, _, box) = makeCard()
     let outer = HFrameLayout(frame: points(0, 0, 300, 300))
     outer.layoutDirection = .rtl
     let holder = UIView()
     outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
     let window = UIWindow(frame: points(0, 0, 300, 300))
+    window.addSubview(group)
     window.addSubview(outer)
     window.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    card.removeFromSuperview()
     holder.addSubview(card)
     window.layoutIfNeeded()
     assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testHearsOfItsSubviewsOnceItIsInNoGroup() {
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    let card = UIView()
+    card.addSubview(HFrameLayout())
+    row.addView(box)
+    row.addView(card, HLinearLayout.LayoutParams(width: 20, height: 20))
+    outer.addView(row, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    row.removeFromSuperview()
+    box.wanted.width = 30
+    box.requestLayout()
+    row.layoutIfNeeded()
+    assertFrame(box, 0, 0, 30, 10)
   }
 
   func testHasItsDirectionBeforeTheGroupAroundIsMeasured() {
