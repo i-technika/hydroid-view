@@ -1,0 +1,296 @@
+// Makes the views of golden/data/ with the C API, and wants them where Android puts them.
+// golden/README.md says what the lines of those files are.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "hydroid_view.h"
+
+namespace {
+
+constexpr int32_t kGone = 8;
+constexpr int32_t kSizeMask = 0x00ffffff;
+
+std::vector<std::string> split(const std::string& text, char separator) {
+  std::vector<std::string> parts;
+  std::istringstream in(text);
+  for (std::string part; std::getline(in, part, separator);) parts.push_back(part);
+  return parts;
+}
+
+int32_t toInt(const std::string& text) { return static_cast<int32_t>(std::stol(text)); }
+
+std::vector<int32_t> toInts(const std::string& text) {
+  std::vector<int32_t> values;
+  for (const std::string& part : split(text, ',')) values.push_back(toInt(part));
+  return values;
+}
+
+float toFloat(const std::string& text) { return std::strtof(text.c_str(), nullptr); }
+
+// The Leaf of Tree.kt, or any other view.
+class Node {
+ public:
+  Node(size_t level, hydroid_view_kind kind) : depth(level) {
+    hydroid_view_callbacks callbacks{};
+    if (kind == HYDROID_VIEW_KIND_VIEW) {
+      callbacks.on_measure = [](void* self, int32_t width, int32_t height) {
+        static_cast<Node*>(self)->measure(width, height);
+      };
+      callbacks.get_baseline = [](void* self) { return static_cast<Node*>(self)->baseline_; };
+    }
+    view = hydroid_view_create(kind, &callbacks, this);
+  }
+  Node(const Node&) = delete;
+  Node& operator=(const Node&) = delete;
+  ~Node() {
+    if (params) hydroid_view_params_destroy(params);
+    hydroid_view_destroy(view);
+  }
+
+  void apply(const std::string& token);
+
+  std::string frame() const {
+    return std::to_string(get(HYDROID_VIEW_LEFT)) + ',' + std::to_string(get(HYDROID_VIEW_TOP)) +
+           ',' + std::to_string(get(HYDROID_VIEW_RIGHT)) + ',' +
+           std::to_string(get(HYDROID_VIEW_BOTTOM));
+  }
+
+  int32_t get(hydroid_view_attr attr) const { return hydroid_view_get_int(view, attr); }
+
+  size_t depth;
+  hydroid_view* view;
+  // Until the view is in its parent.
+  hydroid_view_layout_params* params = nullptr;
+
+ private:
+  void measure(int32_t widthSpec, int32_t heightSpec) {
+    const int32_t width = hydroid_view_resolve_size_and_state(
+        std::max(width_, get(HYDROID_VIEW_MINIMUM_WIDTH)), widthSpec, 0);
+    const int32_t got = std::max(width & kSizeMask, 1);
+    const int32_t height = area_ == 0 ? height_ : (area_ + got - 1) / got;
+    hydroid_view_set_measured_dimension(
+        view, width,
+        hydroid_view_resolve_size_and_state(std::max(height, get(HYDROID_VIEW_MINIMUM_HEIGHT)),
+                                            heightSpec, 0));
+  }
+
+  int32_t width_ = 0;
+  int32_t height_ = 0;
+  int32_t area_ = 0;
+  int32_t baseline_ = -1;
+};
+
+void Node::apply(const std::string& token) {
+  const std::string rest = token.substr(1);
+  const size_t equals = rest.find('=');
+  const bool hasKey = equals != std::string::npos;
+  const int32_t key = hasKey ? toInt(rest.substr(0, equals)) : 0;
+  const std::string value = hasKey ? rest.substr(equals + 1) : rest;
+  switch (token[0]) {
+    case 'L': {
+      const auto leaf = toInts(rest);
+      width_ = leaf.at(0);
+      height_ = leaf.at(1);
+      area_ = leaf.at(2);
+      baseline_ = leaf.at(3);
+      hydroid_view_request_layout(view);
+      return;
+    }
+    case 'i': hydroid_view_set_int(view, static_cast<hydroid_view_attr>(key), toInt(value)); return;
+    case 'f':
+      hydroid_view_set_float(view, static_cast<hydroid_view_attr>(key), toFloat(value));
+      return;
+    case 'P': {
+      const auto sides = toInts(rest);
+      hydroid_view_set_padding(view, sides.at(0), sides.at(1), sides.at(2), sides.at(3));
+      return;
+    }
+    case 'Q': {
+      const auto sides = toInts(rest);
+      hydroid_view_set_padding_relative(view, sides.at(0), sides.at(1), sides.at(2), sides.at(3));
+      return;
+    }
+    case 'D': {
+      const auto size = toInts(rest);
+      hydroid_view_linear_set_divider_size(view, size.at(0), size.at(1));
+      return;
+    }
+    case 't': {
+      const auto column = toInts(rest);
+      hydroid_view_table_set_column(view, static_cast<hydroid_view_table_column>(column.at(0)),
+                                    column.at(1), true);
+      return;
+    }
+    case 'I': {
+      const auto ids = toInts(rest);
+      hydroid_view_helper_set_referenced_ids(view, ids.data(), static_cast<int32_t>(ids.size()));
+      return;
+    }
+    case 'w':
+      hydroid_view_flow_set_int(view, static_cast<hydroid_view_flow_attr>(key), toInt(value));
+      return;
+    case 'x':
+      hydroid_view_flow_set_float(view, static_cast<hydroid_view_flow_attr>(key), toFloat(value));
+      return;
+    case 'p': {
+      const auto size = toInts(rest);
+      params = hydroid_view_params_create(static_cast<hydroid_view_params_kind>(size.at(0)),
+                                          size.at(1), size.at(2));
+      return;
+    }
+    case 'a':
+      hydroid_view_params_set_int(params, static_cast<hydroid_view_params_attr>(key), toInt(value));
+      return;
+    case 'b':
+      hydroid_view_params_set_float(params, static_cast<hydroid_view_params_attr>(key),
+                                    toFloat(value));
+      return;
+    case 'r': hydroid_view_params_set_rule(params, key, toInt(value)); return;
+    case 'g': {
+      const auto parts = split(value, ',');
+      hydroid_view_params_set_grid_spec(
+          params, key != 0,
+          {toInt(parts.at(0)), toInt(parts.at(1)), toInt(parts.at(2)), toFloat(parts.at(3))});
+      return;
+    }
+    case 'c':
+      hydroid_view_params_set_constraint(params, static_cast<hydroid_view_constraint_attr>(key),
+                                         toInt(value));
+      return;
+    case 'd':
+      hydroid_view_params_set_constraint_float(
+          params, static_cast<hydroid_view_constraint_attr>(key), toFloat(value));
+      return;
+    case 'R': hydroid_view_params_set_dimension_ratio(params, rest.c_str()); return;
+    default: FAIL() << "What is " << token << '?';
+  }
+}
+
+// One case of a file.
+class Case {
+ public:
+  Case() = default;
+  Case(const Case&) = delete;
+  Case& operator=(const Case&) = delete;
+  ~Case() {
+    // Parents are before their children, which leave first.
+    while (!nodes_.empty()) nodes_.pop_back();
+  }
+
+  // Whether the views still are where Android has them.
+  bool run(const std::string& line) {
+    std::istringstream in(line);
+    std::string what;
+    in >> what;
+    if (what == "V") {
+      add(in);
+    } else if (what == "S") {
+      size_t index = 0;
+      in >> index;
+      for (std::string token; in >> token;) nodes_.at(index)->apply(token);
+    } else if (what == "M") {
+      int32_t width = 0, height = 0, wantedWidth = 0, wantedHeight = 0;
+      in >> width >> height >> wantedWidth >> wantedHeight;
+      const Node& root = *nodes_.at(0);
+      hydroid_view_measure(root.view, width, height);
+      const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
+      const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
+      hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+      if (gotWidth != wantedWidth || gotHeight != wantedHeight) {
+        problem = "measured " + std::to_string(gotWidth) + ' ' + std::to_string(gotHeight) +
+                  " for " + line;
+        return false;
+      }
+    } else if (what == "F") {
+      return compare(in);
+    }
+    return true;
+  }
+
+  std::string problem;
+
+ private:
+  void add(std::istringstream& in) {
+    size_t depth = 0;
+    int kind = 0;
+    in >> depth >> kind;
+    auto node = std::make_unique<Node>(depth, static_cast<hydroid_view_kind>(kind));
+    for (std::string token; in >> token;) node->apply(token);
+    if (depth > 0) {
+      const auto parent = std::find_if(nodes_.rbegin(), nodes_.rend(), [&](const auto& other) {
+        return other->depth == depth - 1;
+      });
+      hydroid_view_set_layout_params(node->view, node->params);
+      hydroid_view_group_add((*parent)->view, node->view, -1);
+    }
+    nodes_.push_back(std::move(node));
+  }
+
+  bool compare(std::istringstream& in) {
+    for (size_t index = 0; index < nodes_.size(); ++index) {
+      std::string wanted;
+      in >> wanted;
+      const Node& node = *nodes_[index];
+      const bool gone = node.get(HYDROID_VIEW_VISIBILITY) == kGone;
+      const std::string got = gone ? "-" : wanted == "." ? "." : node.frame();
+      if (got == wanted) continue;
+      problem = "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted;
+      return false;
+    }
+    return true;
+  }
+
+  std::vector<std::unique_ptr<Node>> nodes_;
+};
+
+class Golden : public testing::TestWithParam<const char*> {};
+
+}  // namespace
+
+TEST_P(Golden, PutsViewsWhereAndroidDoes) {
+  std::ifstream file(std::string(HYDROID_VIEW_GOLDEN_DIR "/") + GetParam() + ".txt");
+  ASSERT_TRUE(file);
+  std::vector<std::vector<std::string>> cases;
+  for (std::string line; std::getline(file, line);) {
+    if (line[0] == 'C') cases.emplace_back();
+    cases.back().push_back(line);
+  }
+  ASSERT_GT(cases.size(), 100u);
+
+  size_t failed = 0;
+  size_t passes = 0;
+  for (const auto& lines : cases) {
+    // One that Android threw at.
+    if (lines.at(1)[0] == 'X') continue;
+    Case views;
+    for (size_t index = 1; index < lines.size(); ++index) {
+      if (views.run(lines[index])) {
+        if (lines[index][0] == 'F') ++passes;
+        continue;
+      }
+      // The first ones are enough to look into.
+      if (++failed <= 5) {
+        std::string all;
+        for (size_t shown = 0; shown <= index; ++shown) all += lines[shown] + '\n';
+        ADD_FAILURE() << views.problem << '\n' << all;
+      }
+      break;
+    }
+  }
+  EXPECT_EQ(failed, 0u) << "of " << cases.size() << " cases";
+  EXPECT_GT(passes, cases.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(Layouts, Golden,
+                         testing::Values("frame", "linear", "relative", "table", "grid",
+                                         "constraint", "helpers", "mixed"),
+                         [](const auto& info) { return std::string(info.param); });

@@ -5,6 +5,7 @@ add_executable(hydroid-view-tests
   ConstraintLayoutTest.cpp
   ConstraintWidgetTest.cpp
   FrameLayoutTest.cpp
+  GoldenTest.cpp
   GravityTest.cpp
   GridLayoutTest.cpp
   IntTest.cpp
@@ -18,6 +19,7 @@ target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest
 # ConstraintLayout's solver is not in the public headers.
 target_include_directories(hydroid-view-tests PRIVATE ../core/src)
 target_compile_definitions(hydroid-view-tests PRIVATE
+  HYDROID_VIEW_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../golden/data"
   HYDROID_VIEW_PROJECT_VERSION="${PROJECT_VERSION}")
 hydroid_view_set_warnings(hydroid-view-tests)
 gtest_discover_tests(hydroid-view-tests DISCOVERY_MODE PRE_TEST)
