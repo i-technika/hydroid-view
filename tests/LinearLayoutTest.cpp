@@ -247,6 +247,23 @@ TEST(LinearLayout, TellsWhenAChildIsTooSmall) {
   EXPECT_EQ(column.getMeasuredState(), 0x01000000);
 }
 
+TEST(LinearLayout, MeasuresAgainAfterAChildHasFailed) {
+  Vertical column;
+  TestView line(5, 10);
+  Failing child;
+  column.addView(&line, -1, params(kMatch, kWrap));
+  column.addView(&child, -1, params(kMatch, kWrap));
+  measureAndLayout(column, 100, 100);
+
+  child.failsAt = 1;
+  EXPECT_THROW(column.measure(MeasureSpec::exactly(50), MeasureSpec::exactly(100)),
+               std::runtime_error);
+  // As before, where nothing would be measured if it had not failed.
+  measureAndLayout(column, 100, 100);
+  EXPECT_EQ(line.getMeasuredWidth(), 100);
+  EXPECT_EQ(line.getWidth(), 100);
+}
+
 TEST(LinearLayout, LeavesTheParamsAsTheyWereWhenAChildFails) {
   for (const bool vertical : {false, true}) {
     // The second is as large as the layout across it, which measures it again for that.
