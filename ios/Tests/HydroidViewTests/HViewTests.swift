@@ -324,6 +324,21 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(column.bounds.height, 32 / scale, accuracy: 0.001)
   }
 
+  func testTakesASizeThatIsLargerThanThereIsRoomFor() {
+    let limit = CGFloat(0x3FFF_FFFF) / scale
+    let column = HLinearLayout(.vertical)
+    let box = HView()
+    column.addView(box, HLinearLayout.LayoutParams(width: match, height: match))
+    column.frame = CGRect(x: 0, y: 0, width: 50, height: CGFloat.greatestFiniteMagnitude)
+    column.layoutIfNeeded()
+    XCTAssertEqual(box.frame.height, limit, accuracy: 1)
+
+    column.frame = CGRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: 50)
+    XCTAssertEqual(column.intrinsicContentSize.height, 0)
+    column.layoutIfNeeded()
+    XCTAssertEqual(box.frame.width, limit, accuracy: 1)
+  }
+
   func testTellsTheGroupAroundTheViewItIsIn() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let card = UIView()

@@ -30,6 +30,15 @@ final class HLayoutsTests: XCTestCase {
     }
   }
 
+  func testHasNoBaselineChildWithMinusOne() {
+    let column = HLinearLayout(.vertical)
+    column.addSubview(box(10, 10))
+    column.baselineAlignedChildIndex = 0
+    XCTAssertEqual(column.baselineAlignedChildIndex, 0)
+    column.baselineAlignedChildIndex = -1
+    XCTAssertEqual(column.baselineAlignedChildIndex, -1)
+  }
+
   // MARK: - HRelativeLayout
 
   func testLaysOutByRules() {
