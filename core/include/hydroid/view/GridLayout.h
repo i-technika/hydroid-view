@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "hydroid/view/ViewGroup.h"
@@ -134,7 +135,7 @@ class GridLayout : public ViewGroup {
     void reset();
     void include(Int newBefore, Int newAfter);
     Int size(bool least) const;
-    Int getOffset(View& child, Alignment alignment, Int size) const;
+    Int getOffset(Int alignmentValue) const;
   };
 
   // That the line at `span.max` is at least `*value` after the one at `span.min`.
@@ -218,7 +219,6 @@ class GridLayout : public ViewGroup {
 
   static LayoutParams& paramsOf(const View& child);
   static const Spec& specOf(const View& child, bool horizontal);
-  static Int alignmentValue(Alignment alignment, View& child, Int size);
   static Int gravityOffset(Alignment alignment, const View& child, Int space);
 
   Axis& axisOf(bool horizontal) { return horizontal ? horizontal_ : vertical_; }
@@ -234,6 +234,8 @@ class GridLayout : public ViewGroup {
   std::vector<Spec> getSpecs() const;
   void invalidateStructure();
   void invalidateValues();
+  void findBaselines();
+  Int alignmentValue(Alignment alignment, const View& child, Int size) const;
   void measureCells(MeasureSpec widthSpec, MeasureSpec heightSpec, bool firstPass);
   void measureInCells(View& child, MeasureSpec widthSpec, MeasureSpec heightSpec, Int width,
                       Int height);
@@ -247,6 +249,8 @@ class GridLayout : public ViewGroup {
   // The rows and columns the children were placed by, in pairs. An app may change those of params
   // without setting them again. None where the children have to be placed.
   std::optional<std::vector<Spec>> placedSpecs_;
+  // Of the children that have one and are aligned by it.
+  std::unordered_map<const View*, Int> baselines_;
 };
 
 }  // namespace hydroid::view

@@ -28,6 +28,13 @@ class Barrier : public HelperWidget {
 
   void addToSolver(LinearSystem& system) override;
 
+  std::unique_ptr<HelperWidget> makeSame() const override {
+    auto same = std::make_unique<Barrier>();
+    same->allowsGone = allowsGone;
+    same->margin = margin;
+    return same;
+  }
+
   Side side = Side::Left;
   // Whether widgets that are gone count.
   bool allowsGone = true;
