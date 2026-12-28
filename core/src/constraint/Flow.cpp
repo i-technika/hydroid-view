@@ -22,11 +22,39 @@ Int limitSize(Int size, MeasureSpec spec) {
   return size;
 }
 
+// Of a guideline as well, which has the same one for its begin() and end().
+ConstraintAnchor& beginOf(ConstraintWidget& widget, size_t orientation) {
+  return orientation == kHorizontal ? widget.left : widget.top;
+}
+
+ConstraintAnchor& endOf(ConstraintWidget& widget, size_t orientation) {
+  return orientation == kHorizontal ? widget.right : widget.bottom;
+}
+
 }  // namespace
 
 void Flow::updateConstraints() {
   VirtualLayout::updateConstraints();
-  // Android keeps what the last measure() found, even of widgets that are not there any more.
+  // The solver may run before the next measure(), with the lines of the last one. Android has them
+  // even once the flow is not about one of the widgets any more, but here that may be gone for
+  // good.
+  const auto isThere = [this](const ConstraintWidget* widget) {
+    return !widget || std::find(widgets.begin(), widgets.end(), widget) != widgets.end();
+  };
+  const auto areThere = [&isThere](const std::vector<ConstraintWidget*>& of) {
+    return std::all_of(of.begin(), of.end(), isThere);
+  };
+  // The biggest ones may not be in shown_, where the order was changed below since.
+  const bool areAllThere = shown_.size() <= widgets.size() && areThere(shown_) &&
+                           areThere(biggestOfColumns_) && areThere(biggestOfRows_) &&
+                           std::all_of(lines_.begin(), lines_.end(), [&isThere](const Line& line) {
+                             return isThere(line.biggest);
+                           });
+  if (areAllThere) {
+    // As in Android, where these are those in `widgets` themselves then.
+    if (!hadGone_) std::copy_n(widgets.begin(), shown_.size(), shown_.begin());
+    return;
+  }
   shown_.clear();
   lines_.clear();
   biggestOfColumns_.clear();
@@ -65,6 +93,15 @@ Int Flow::sizeOf(ConstraintWidget& widget, size_t sizeOrientation, Int max) {
 void Flow::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   measuredSize_ = {};
   needsSolverPass_ = false;
+  // Two of them may have each other. The one that is asked again is empty then, where Android has
+  // its stack overflow.
+  if (measuring_) return;
+  struct Measuring {
+    explicit Measuring(bool& now) : flag(now) { flag = true; }
+    ~Measuring() { flag = false; }
+    bool& flag;
+  };
+  const Measuring measuring(measuring_);
   if (!widgets.empty() && !measureChildren()) return;
 
   shown_.clear();
@@ -74,6 +111,7 @@ void Flow::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   for (ConstraintWidget* widget : widgets) {
     if (widget->visibility != Visibility::Gone) shown_.push_back(widget);
   }
+  hadGone_ = shown_.size() < widgets.size();
   const PerOrientation<Int> padding{paddingLeft_ + paddingRight_, paddingTop_ + paddingBottom_};
   const PerOrientation<MeasureSpec> specs{widthSpec, heightSpec};
   const Int max = specs[orientation].size() - padding[orientation];
@@ -114,6 +152,7 @@ void Flow::measureLines(Int max, PerOrientation<Int>& measured) {
     }
     if (startsLine) {
       lines_.emplace_back();
+      lines_.back().orientation = orientation;
       lines_.back().start = i;
       countInLine = 0;
     }
@@ -134,12 +173,12 @@ void Flow::measureLines(Int max, PerOrientation<Int>& measured) {
     line.fromPadding = {paddingLeft_, paddingTop_};
     line.toPadding = {paddingRight_, paddingBottom_};
     if (i > 0) {
-      line.from[across] = &lines_[i - 1].biggest->end(across);
+      line.from[across] = &endOf(*lines_[i - 1].biggest, across);
       line.fromPadding[across] = 0;
       measured[across] += gap[across];
     }
     if (i < lines_.size() - 1) {
-      line.to[across] = &lines_[i + 1].biggest->begin(across);
+      line.to[across] = &beginOf(*lines_[i + 1].biggest, across);
       line.toPadding[across] = 0;
     }
     measured[orientation] = hydroid::view::max(measured[orientation], lineSize(line, orientation));
@@ -228,6 +267,7 @@ void Flow::measureAligned(Int max, PerOrientation<Int>& measured) {
   for (; perLine > 0; perLine--) {
     const auto lineCount = static_cast<size_t>(
         std::ceil(static_cast<float>(shown_.size()) / static_cast<float>(perLine)));
+    wasAligned_ = true;
     biggestOfColumns_.assign(orientation == kHorizontal ? perLine : lineCount, nullptr);
     biggestOfRows_.assign(orientation == kHorizontal ? lineCount : perLine, nullptr);
     for (size_t column = 0; column < biggestOfColumns_.size(); column++) {
@@ -263,19 +303,22 @@ void Flow::addToSolver(LinearSystem& system) {
   if (wrapMode == WrapMode::Aligned) {
     connectAligned(isRtl);
   } else {
-    for (size_t i = 0; i < lines_.size(); i++) connectLine(lines_[i], i, isRtl);
+    // There may be more from before the mode was changed.
+    const size_t count =
+        wrapMode == WrapMode::None ? std::min<size_t>(lines_.size(), 1) : lines_.size();
+    for (size_t i = 0; i < count; i++) connectLine(lines_[i], i, i == count - 1, isRtl);
   }
   needsSolverPass_ = false;
 }
 
-void Flow::connectLine(Line& line, size_t index, bool isRtl) {
+void Flow::connectLine(const Line& line, size_t index, bool isLast, bool isRtl) {
   for (size_t i = 0; i < line.count; i++) shown_[line.start + i]->resetAnchors();
-  const size_t across = 1 - orientation;
-  const bool isLast = index == lines_.size() - 1;
+  const size_t along = line.orientation;
+  const size_t across = 1 - along;
   // The widgets of a horizontal line are the other way round, and vertical lines are.
-  const bool reversed = isRtl && orientation == kHorizontal;
-  const bool mirrored = isRtl && orientation == kVertical;
-  connectAcross(line, index, mirrored);
+  const bool reversed = isRtl && along == kHorizontal;
+  const bool mirrored = isRtl && along == kVertical;
+  connectAcross(line, index, isLast, mirrored);
 
   const auto widgetAt = [&](size_t i) -> ConstraintWidget& {
     return *shown_[line.start + (reversed ? line.count - 1 - i : i)];
@@ -289,32 +332,46 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
     }
   }
 
+  // Some may be gone since they were measured. In a vertical line for right to left Android counts
+  // these from the wrong end.
+  std::optional<size_t> firstVisible;
+  std::optional<size_t> lastVisible;
+  for (size_t i = 0; i < line.count; i++) {
+    const size_t at = line.start + (isRtl ? line.count - 1 - i : i);
+    if (shown_[at]->visibility != Visibility::Visible) continue;
+    if (!firstVisible) firstVisible = i;
+    lastVisible = i;
+  }
+
   ConstraintWidget* previous = nullptr;
   for (size_t i = 0; i < line.count; i++) {
     ConstraintWidget& widget = widgetAt(i);
     if (i == 0) {
-      widget.connect(widget.begin(orientation), *line.from[orientation],
-                     line.fromPadding[orientation]);
+      widget.connect(beginOf(widget, along), *line.from[along], line.fromPadding[along]);
     }
     if (&widget == shown_[line.start]) {
-      ChainStyle chain = style[orientation];
-      float chainBias = lineBias[orientation];
-      if (line.start == 0 && firstStyle[orientation]) {
-        chain = *firstStyle[orientation];
-        chainBias = firstBias[orientation];
-      } else if (isLast && lastStyle[orientation]) {
-        chain = *lastStyle[orientation];
-        chainBias = lastBias[orientation];
+      ChainStyle chain = style[along];
+      float chainBias = lineBias[along];
+      if (line.start == 0 && firstStyle[along]) {
+        chain = *firstStyle[along];
+        chainBias = firstBias[along];
+      } else if (isLast && lastStyle[along]) {
+        chain = *lastStyle[along];
+        chainBias = lastBias[along];
       }
-      widget.chainStyle[orientation] = chain;
-      widget.bias[orientation] = reversed ? 1 - chainBias : chainBias;
+      widget.chainStyle[along] = chain;
+      widget.bias[along] = reversed ? 1 - chainBias : chainBias;
     }
     if (i == line.count - 1) {
-      widget.connect(widget.end(orientation), *line.to[orientation], line.toPadding[orientation]);
+      widget.connect(endOf(widget, along), *line.to[along], line.toPadding[along]);
     }
     if (previous) {
-      widget.begin(orientation).connect(&previous->end(orientation), gap[orientation]);
-      previous->end(orientation).connect(&widget.begin(orientation), 0);
+      ConstraintAnchor& begin = beginOf(widget, along);
+      ConstraintAnchor& end = endOf(*previous, along);
+      begin.connect(&end, gap[along]);
+      if (firstVisible == i) begin.goneMargin = line.fromPadding[along];
+      end.connect(&begin, 0);
+      if (lastVisible && *lastVisible + 1 == i) end.goneMargin = line.toPadding[along];
     }
     if (&widget != line.biggest) {
       alignInLine(line, widget, *baselineWidget, isLast && index == 0, mirrored);
@@ -324,41 +381,41 @@ void Flow::connectLine(Line& line, size_t index, bool isRtl) {
 }
 
 // The biggest ones of the lines are a chain.
-void Flow::connectAcross(Line& line, size_t index, bool mirrored) {
-  const size_t across = 1 - orientation;
+void Flow::connectAcross(const Line& line, size_t index, bool isLast, bool mirrored) {
+  const size_t across = 1 - line.orientation;
   ConstraintWidget& biggest = *line.biggest;
   biggest.chainStyle[across] = style[across];
   Int padding = line.fromPadding[across];
   if (index > 0) padding += gap[across];
-  ConstraintAnchor& nearSide = mirrored ? biggest.end(across) : biggest.begin(across);
-  ConstraintAnchor& farSide = mirrored ? biggest.begin(across) : biggest.end(across);
+  ConstraintAnchor& nearSide = mirrored ? endOf(biggest, across) : beginOf(biggest, across);
+  ConstraintAnchor& farSide = mirrored ? beginOf(biggest, across) : endOf(biggest, across);
   ConstraintAnchor* const nearTarget = mirrored ? line.to[across] : line.from[across];
   ConstraintAnchor* const farTarget = mirrored ? line.from[across] : line.to[across];
   nearSide.connect(nearTarget, padding);
-  if (index == lines_.size() - 1) farSide.connect(farTarget, line.toPadding[across]);
+  if (isLast) farSide.connect(farTarget, line.toPadding[across]);
   if (index > 0) {
     ConstraintWidget& before = nearTarget->owner;
-    (mirrored ? before.begin(across) : before.end(across)).connect(&nearSide, 0);
+    (mirrored ? beginOf(before, across) : endOf(before, across)).connect(&nearSide, 0);
   }
 }
 
 void Flow::alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWidget& baselineWidget,
                        bool isOnlyLine, bool mirrored) {
-  const size_t across = 1 - orientation;
+  const size_t across = 1 - line.orientation;
   if (across == kVertical && align[across] == Align::Baseline && baselineWidget.hasBaseline &&
       &widget != &baselineWidget && widget.hasBaseline) {
     widget.baseline.connect(&baselineWidget.baseline, 0);
     return;
   }
-  ConstraintAnchor& from = widget.begin(across);
-  ConstraintAnchor& to = widget.end(across);
+  ConstraintAnchor& from = beginOf(widget, across);
+  ConstraintAnchor& to = endOf(widget, across);
   switch (align[across]) {
     case Align::Start:
     case Align::End:
       if ((align[across] == Align::Start) != mirrored) {
-        from.connect(&line.biggest->begin(across), 0);
+        from.connect(&beginOf(*line.biggest, across), 0);
       } else {
-        to.connect(&line.biggest->end(across), 0);
+        to.connect(&endOf(*line.biggest, across), 0);
       }
       return;
     case Align::Center:
@@ -368,13 +425,15 @@ void Flow::alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWid
     from.connect(line.from[across], line.fromPadding[across]);
     to.connect(line.to[across], line.toPadding[across]);
   } else {
-    from.connect(&line.biggest->begin(across), 0);
-    to.connect(&line.biggest->end(across), 0);
+    from.connect(&beginOf(*line.biggest, across), 0);
+    to.connect(&endOf(*line.biggest, across), 0);
   }
 }
 
 void Flow::connectAligned(bool isRtl) {
-  if (biggestOfColumns_.empty() || biggestOfRows_.empty()) return;
+  // With no widget that fits in a line there are no columns and no rows. As in Android the widgets
+  // stay as they are connected then, but not after a measure() that had some.
+  if (!wasAligned_) return;
   for (ConstraintWidget* widget : shown_) widget->resetAnchors();
 
   // The biggest ones of the columns are a chain, and those of the rows.
@@ -382,25 +441,26 @@ void Flow::connectAligned(bool isRtl) {
   const PerOrientation<ConstraintAnchor*> to{&right, &bottom};
   const PerOrientation<Int> fromPadding{paddingLeft_, paddingTop_};
   const PerOrientation<Int> toPadding{paddingRight_, paddingBottom_};
+  // Android goes on with the last one of the columns where there is none in the first row.
+  ConstraintWidget* previous = nullptr;
   for (const size_t each : {kHorizontal, kVertical}) {
     const bool reversed = isRtl && each == kHorizontal;
     const std::vector<ConstraintWidget*>& biggest =
         each == kHorizontal ? biggestOfColumns_ : biggestOfRows_;
-    ConstraintWidget* previous = nullptr;
     for (size_t i = 0; i < biggest.size(); i++) {
       ConstraintWidget* const widget = biggest[reversed ? biggest.size() - 1 - i : i];
-      if (!widget) continue;
+      if (!widget || widget->visibility == Visibility::Gone) continue;
       if (i == 0) {
-        widget->connect(widget->begin(each), *from[each], fromPadding[each]);
+        widget->connect(beginOf(*widget, each), *from[each], fromPadding[each]);
         widget->chainStyle[each] = style[each];
         widget->bias[each] = reversed ? 1 - lineBias[each] : lineBias[each];
       }
       if (i == biggest.size() - 1) {
-        widget->connect(widget->end(each), *to[each], toPadding[each]);
+        widget->connect(endOf(*widget, each), *to[each], toPadding[each]);
       }
-      if (previous) {
-        widget->connect(widget->begin(each), previous->end(each), gap[each]);
-        previous->connect(previous->end(each), widget->begin(each), 0);
+      if (i > 0 && previous) {
+        widget->connect(beginOf(*widget, each), endOf(*previous, each), gap[each]);
+        previous->connect(endOf(*previous, each), beginOf(*widget, each), 0);
       }
       previous = widget;
     }
@@ -411,12 +471,13 @@ void Flow::connectAligned(bool isRtl) {
       const size_t index = alignedIndex(column, row);
       if (index >= shown_.size()) continue;
       ConstraintWidget& widget = *shown_[index];
+      if (widget.visibility == Visibility::Gone) continue;
       for (const size_t each : {kHorizontal, kVertical}) {
         ConstraintWidget& biggest =
             each == kHorizontal ? *biggestOfColumns_[column] : *biggestOfRows_[row];
         if (&widget == &biggest) continue;
-        widget.connect(widget.begin(each), biggest.begin(each), 0);
-        widget.connect(widget.end(each), biggest.end(each), 0);
+        widget.connect(beginOf(widget, each), beginOf(biggest, each), 0);
+        widget.connect(endOf(widget, each), endOf(biggest, each), 0);
       }
     }
   }

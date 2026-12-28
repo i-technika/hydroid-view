@@ -82,7 +82,7 @@ void LinearLayout::setGravity(int32_t gravity) {
 }
 
 void LinearLayout::setBaselineAlignedChildIndex(int32_t index) {
-  if (index < 0 || index >= getChildCount()) {
+  if (index < -1 || index >= getChildCount()) {
     throw std::out_of_range("The index of the baseline aligned child is out of range");
   }
   baselineAlignedChildIndex_ = index;
