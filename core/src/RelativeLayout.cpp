@@ -539,8 +539,11 @@ const RelativeLayout::LayoutParams* RelativeLayout::getRelatedViewParams(const R
 
 Int RelativeLayout::getRelatedViewBaselineOffset(const Rules& rules) const {
   if (View* view = getRelatedView(rules, kAlignBaseline)) {
+    // Kept, as the view may go to another kind of parent as it is asked.
+    const auto held = view->getLayoutParams();
+    const LayoutParams& params = paramsOf(*view);
     const int32_t baseline = view->getBaseline();
-    if (baseline != -1) return paramsOf(*view).top_ + baseline;
+    if (baseline != -1) return params.top_ + baseline;
   }
   return -1;
 }

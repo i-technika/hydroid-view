@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -269,19 +270,59 @@ TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildrenAsItIsAskedForItsBaseline)
 
 // The params of the new parent have none of what the old one looks for in them.
 TYPED_TEST(LayoutPassTest, LetsAChildGoToAnotherKindOfParent) {
-  for (const When when : {When::Measure, When::Layout}) {
-    Tree<TypeParam> tree({1, 2, 3});
-    ViewGroup other;
-    ActingView& child = *tree.views[1];
-    child.act(when, 1, [&] {
-      tree.root.removeView(&child);
-      other.addView(&child, -1, std::make_shared<LayoutParams>(1, 1));
-      child.setLayoutParams(std::make_shared<LayoutParams>(1, 1));
+  for (const When when : {When::Measure, When::Layout, When::Baseline}) {
+    for (int call = 1; call <= 3; ++call) {
+      Tree<TypeParam> tree({1, 2, 3});
+      if (when == When::Baseline) alignBaselines(tree);
+      ViewGroup other;
+      ActingView& child = *tree.views[1];
+      child.act(when, call, [&] {
+        tree.root.removeView(&child);
+        other.addView(&child, -1, std::make_shared<LayoutParams>(1, 1));
+        child.setLayoutParams(std::make_shared<LayoutParams>(1, 1));
+      });
+      tree.run();
+      if (when != When::Baseline && call == 1) {
+        EXPECT_TRUE(child.hasActed());
+      }
+      if (!child.hasActed()) continue;
+      EXPECT_EQ(child.getParent(), &other);
+      EXPECT_EQ(tree.root.getChildCount(), 2);
+    }
+  }
+}
+
+TEST(LayoutPass, LetsAChildGoAsALinearLayoutIsAskedForItsBaseline) {
+  Tree<LinearLayout> tree({1, 2});
+  tree.root.setOrientation(LinearLayout::Orientation::Vertical);
+  tree.root.setBaselineAlignedChildIndex(1);
+  tree.run();
+  ViewGroup other;
+  ActingView& child = *tree.views[1];
+  child.act(When::Baseline, 1, [&] {
+    tree.root.removeView(&child);
+    other.addView(&child, -1, std::make_shared<LayoutParams>(1, 1));
+  });
+  EXPECT_EQ(tree.root.getBaseline(), 5 + 2);
+  EXPECT_EQ(child.getParent(), &other);
+}
+
+// The cells are found out again for the second one, and the baselines with them.
+TEST(LayoutPass, LetsAChildOfAGridGoAsItIsPlacedAgain) {
+  for (int call = 1; call <= 6; ++call) {
+    Tree<GridLayout> tree({1, 2, 3});
+    alignBaselines(tree);
+    tree.views[1]->act(When::Layout, 1, [&] {
+      const auto params = std::make_shared<GridLayout::LayoutParams>(
+          LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+      tree.views[0]->act(When::Baseline, call, [&] { tree.root.removeView(tree.views[2].get()); });
+      tree.views[1]->setLayoutParams(params);
     });
     tree.run();
-    EXPECT_TRUE(child.hasActed());
-    EXPECT_EQ(child.getParent(), &other);
-    EXPECT_EQ(tree.root.getChildCount(), 2);
+    EXPECT_TRUE(tree.views[1]->hasActed());
+    if (call == 1) {
+      EXPECT_EQ(tree.root.getChildCount(), 2);
+    }
   }
 }
 
@@ -388,6 +429,110 @@ TEST(LayoutPass, LetsAChildChangeTheGroupThatHidesIt) {
       EXPECT_TRUE(tree.views[0]->hasActed());
       EXPECT_EQ(tree.views[0]->getVisibility(), Visibility::Gone);
     }
+  }
+}
+
+TEST(LayoutPass, HidesTheViewsOfAGroupAgainAfterOneThrew) {
+  Tree<ConstraintLayout> tree({1, 2});
+  auto group = std::make_unique<Group>();
+  group->setReferencedIds({1, 2});
+  tree.root.addView(group.get());
+  tree.views[0]->act(When::Visibility, 1, [] { throw std::runtime_error("no"); });
+  EXPECT_THROW(group->setVisibility(Visibility::Gone), std::runtime_error);
+  group->setVisibility(Visibility::Invisible);
+  EXPECT_EQ(tree.views[1]->getVisibility(), Visibility::Invisible);
+  group.reset();
+}
+
+std::unique_ptr<ConstraintHelper> makeHelper(bool isFlow, const std::vector<int32_t>& ids) {
+  std::unique_ptr<ConstraintHelper> helper;
+  if (isFlow) {
+    helper = std::make_unique<Flow>();
+  } else {
+    helper = std::make_unique<Barrier>();
+  }
+  helper->setId(5);
+  helper->setReferencedIds(ids);
+  return helper;
+}
+
+std::shared_ptr<ConstraintLayout::LayoutParams> wrapContent() {
+  return std::make_shared<ConstraintLayout::LayoutParams>(
+      LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+}
+
+// It must not bring along what it was about there.
+TEST(LayoutPass, LetsAHelperComeFromALayoutThatIsDone) {
+  for (const bool isFlow : {false, true}) {
+    SCOPED_TRACE(isFlow);
+    Tree<ConstraintLayout> from({1, 2, 3});
+    const auto helper = makeHelper(isFlow, {1, 2, 3});
+    from.root.addView(helper.get(), -1, wrapContent());
+    from.run();
+
+    Tree<ConstraintLayout> tree({1, 2});
+    Placeholder placeholder;
+    placeholder.setContentId(2);
+    tree.root.addView(&placeholder);
+    ActingView& content = *tree.views[1];
+    content.setVisibility(Visibility::Invisible);
+    // After the helpers of the layout have found theirs.
+    content.act(When::Visibility, 1, [&] {
+      from.root.removeView(helper.get());
+      from.views.clear();
+      tree.root.addView(helper.get(), -1, wrapContent());
+    });
+    tree.run();
+    EXPECT_TRUE(content.hasActed());
+    tree.root.requestLayout();
+    tree.run();
+    EXPECT_EQ(helper->getParent(), &tree.root);
+  }
+}
+
+// What it was connected to there goes on to be solved. Only a standard library that checks its
+// iterators sees that go wrong.
+TEST(LayoutPass, LetsAHelperThatHasLeftBeDestroyed) {
+  for (const bool isFlow : {false, true}) {
+    for (int call = 1; call <= 3; ++call) {
+      SCOPED_TRACE(std::to_string(call) + (isFlow ? ", flow" : ", barrier"));
+      Tree<ConstraintLayout> tree({1, 2, 3});
+      auto helper = makeHelper(isFlow, {2, 3});
+      const auto params = paramsFor<ConstraintLayout>(1);
+      params->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
+      tree.root.addView(helper.get(), 0, params);
+      tree.run();
+      tree.root.removeView(helper.get());
+      tree.views[0]->act(When::Measure, call, [&] { helper.reset(); });
+      tree.root.requestLayout();
+      tree.views[0]->requestLayout();
+      tree.run();
+      EXPECT_EQ(tree.root.getChildCount(), 3);
+    }
+  }
+}
+
+TEST(LayoutPass, MovesAHelperToALayoutInItsLayout) {
+  for (const bool isFlow : {false, true}) {
+    SCOPED_TRACE(isFlow);
+    Tree<ConstraintLayout> tree({1, 2, 3});
+    Tree<ConstraintLayout> inner({8, 9});
+    inner.root.setId(4);
+    const auto fill = paramsFor<ConstraintLayout>(4);
+    ASSERT_EQ(fill->width, 0);
+    tree.root.addView(&inner.root, -1, fill);
+    const auto helper = makeHelper(isFlow, {2, 3});
+    const auto params = paramsFor<ConstraintLayout>(1);
+    params->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
+    tree.root.addView(helper.get(), 0, params);
+    tree.run();
+
+    tree.root.removeView(helper.get());
+    helper->setReferencedIds({8, 9});
+    inner.root.addView(helper.get(), -1, wrapContent());
+    tree.run();
+    EXPECT_EQ(helper->getParent(), &inner.root);
+    EXPECT_EQ(inner.views[1]->getHeight(), 45);
   }
 }
 
