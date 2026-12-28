@@ -348,6 +348,33 @@ final class HViewTests: XCTestCase {
     assertFrame(card, 0, 0, 90, 45)
   }
 
+  func testKeepsARequestFromTheLayoutOfAnotherTree() {
+    class Telling: HFrameLayout {
+      var tell: () -> Void = {}
+
+      override func onLayout(
+        _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+      ) {
+        super.onLayout(changed, left, top, right, bottom)
+        tell()
+      }
+    }
+    let other = HFrameLayout(frame: points(0, 0, 900, 900))
+    let label = makeLabel("a")
+    other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    other.layoutIfNeeded()
+    let width = label.frame.width
+
+    let group = Telling(frame: points(0, 0, 90, 90))
+    group.tell = {
+      label.text = "a longer text"
+      other.setNeedsLayout()
+    }
+    group.layoutIfNeeded()
+    other.layoutIfNeeded()
+    XCTAssertGreaterThan(label.frame.width, width)
+  }
+
   // MARK: - Subviews
 
   func testKeepsTheOrderOfTheSubviews() {

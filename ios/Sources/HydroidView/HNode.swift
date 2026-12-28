@@ -13,14 +13,20 @@ final class HNode {
   /// The size a native view came with, for one that has no other.
   private let originalSize: CGSize
 
-  /// Whether a layout is running, which moves views about without that being a request for another.
-  private(set) static var isLayingOut = false
+  /// The roots whose layouts are running, the innermost one last.
+  private static var layingOut: [HNode] = []
 
-  static func whileLayingOut(_ body: () -> Void) {
-    let wasLayingOut = isLayingOut
-    isLayingOut = true
+  /// For a root to measure or lay out itself in.
+  func whileLayingOut(_ body: () -> Void) {
+    HNode.layingOut.append(self)
     body()
-    isLayingOut = wasLayingOut
+    HNode.layingOut.removeLast()
+  }
+
+  /// Whether a layout of the view or of one around it is running, which moves views about without
+  /// that being a request for another.
+  static func isLayingOut(_ view: UIView) -> Bool {
+    layingOut.contains { root in root.view.map(view.isDescendant(of:)) ?? false }
   }
 
   init(view: UIView, kind: hydroid_view_kind) {
