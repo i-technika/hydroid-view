@@ -353,8 +353,8 @@ TEST(ConstraintLayout, DisconnectsWhatNoLongerFitsInAnAlignedFlow) {
     Flow flow;
     flow.setReferencedIds({1, 2});
     flow.setWrapMode(Flow::WrapMode::Aligned);
-    add(layout, a, 1, params(kWrap, kWrap));
-    add(layout, b, 2, params(kWrap, kWrap));
+    add(layout, a, 1, params(80, 10));
+    add(layout, b, 2, params(80, 10));
     add(layout, flow, 3, params(Params::kMatchConstraint, kWrap, [](Params& p) {
           atTopLeft(p);
           p.rightToRight = kParent;
@@ -381,13 +381,17 @@ TEST(ConstraintLayout, HasTwoFlowsWithEachOther) {
   add(layout, a, 1, params(kWrap, kWrap));
   add(layout, flows[0], 2, params(kWrap, kWrap, atTopLeft));
   add(layout, flows[1], 3, params(kWrap, kWrap, atTopLeft));
-  for (const int32_t width : {200, 100}) {
-    measureAndLayout(layout, width, 100);
-    EXPECT_EQ(a.getWidth(), 20);
-    EXPECT_EQ(a.getHeight(), 10);
-  }
+  // Android has a stack overflow here. This one only has to end.
+  measureAndLayout(layout, 200, 100);
+  measureAndLayout(layout, 100, 100);
+
+  // What Android gives for a flow with one that is empty, which it has the size of from the second
+  // measure on.
   flows[1].setReferencedIds({});
   measureAndLayout(layout, 200, 100);
+  EXPECT_EQ(frameOf(flows[0]), (Frame{0, 0, 20, 10}));
+  EXPECT_EQ(frameOf(a), (Frame{-19, 0, 0, 10}));
+  measureAndLayout(layout, 100, 100);
   EXPECT_EQ(frameOf(flows[0]), (Frame{0, 0, 20, 10}));
   EXPECT_EQ(frameOf(a), (Frame{0, 0, 20, 10}));
 }
