@@ -29,6 +29,9 @@ public struct HMeasureSpec: Equatable {
     rawValue = hydroid_view_measure_spec_make(size, coreMode)
   }
 
+  /// As large as the view likes.
+  public static let unspecified = HMeasureSpec(size: 0, mode: .unspecified)
+
   public var size: Int32 { hydroid_view_measure_spec_size(rawValue) }
 
   public var mode: Mode {

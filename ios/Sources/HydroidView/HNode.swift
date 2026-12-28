@@ -1,0 +1,245 @@
+import CHydroidView
+import UIKit
+
+/// The view of the core behind a view of UIKit, which owns it: an `HView`, or any other view that is
+/// in an `HViewGroup`, which the core only sees as a view with a size.
+@MainActor
+final class HNode {
+  let handle: OpaquePointer
+  private(set) weak var view: UIView?
+  private(set) var children: [HNode] = []
+  /// Those last set or read, to give back the same object.
+  private var params: HViewGroup.LayoutParams?
+  /// The size a native view came with, for one that has no other.
+  private let originalSize: CGSize
+
+  /// Whether a layout is running, which moves views about without that being a request for another.
+  private(set) static var isLayingOut = false
+
+  static func whileLayingOut(_ body: () -> Void) {
+    let wasLayingOut = isLayingOut
+    isLayingOut = true
+    body()
+    isLayingOut = wasLayingOut
+  }
+
+  init(view: UIView, kind: hydroid_view_kind) {
+    _ = HNode.setLocaleLayoutDirection
+    self.view = view
+    originalSize = view.bounds.size
+    // The context is only known once the node is there.
+    let box = UnsafeMutablePointer<Unmanaged<HNode>?>.allocate(capacity: 1)
+    box.initialize(to: nil)
+    context = box
+    handle = withUnsafePointer(to: HNode.callbacks) { hydroid_view_create(kind, $0, box) }
+    box.pointee = Unmanaged.passUnretained(self)
+  }
+
+  deinit {
+    hydroid_view_destroy(handle)
+    context.deallocate()
+  }
+
+  private let context: UnsafeMutablePointer<Unmanaged<HNode>?>
+
+  private static let setLocaleLayoutDirection: Void = {
+    let language = Bundle.main.preferredLocalizations.first ?? "en"
+    hydroid_view_set_locale_layout_direction(
+      Locale.characterDirection(forLanguage: language) == .rightToLeft)
+  }()
+
+  private static func from(_ context: UnsafeMutableRawPointer?) -> HNode? {
+    context?.assumingMemoryBound(to: Unmanaged<HNode>?.self).pointee?.takeUnretainedValue()
+  }
+
+  private static let callbacks = hydroid_view_callbacks(
+    on_measure: { context, width, height in
+      HNode.from(context)?.onMeasure(
+        HMeasureSpec(rawValue: width), HMeasureSpec(rawValue: height))
+    },
+    on_layout: { context, changed, left, top, right, bottom in
+      HNode.from(context)?.onLayout(changed, left, top, right, bottom)
+    },
+    on_size_changed: { context, width, height, oldWidth, oldHeight in
+      (HNode.from(context)?.view as? HView)?.onSizeChanged(width, height, oldWidth, oldHeight)
+    },
+    get_baseline: { context in HNode.from(context)?.baseline ?? -1 },
+    on_frame_changed: { context in HNode.from(context)?.applyFrame() },
+    on_root_layout_requested: { context in
+      (HNode.from(context)?.view as? HView)?.onRootLayoutRequested()
+    })
+
+  // MARK: - Attributes
+
+  subscript(attr: hydroid_view_attr) -> Int32 {
+    get { hydroid_view_get_int(handle, attr) }
+    set { hydroid_view_set_int(handle, attr, newValue) }
+  }
+
+  var layoutParams: HViewGroup.LayoutParams? {
+    get {
+      guard let current = hydroid_view_get_layout_params(handle) else { return nil }
+      if let params = params, hydroid_view_params_same(params.handle, current) {
+        hydroid_view_params_destroy(current)
+        return params
+      }
+      params = HViewGroup.LayoutParams.wrap(current)
+      return params
+    }
+    set {
+      guard let newValue = newValue else { return }
+      params = newValue
+      hydroid_view_set_layout_params(handle, newValue.handle)
+    }
+  }
+
+  // MARK: - Children
+
+  func insert(_ child: HNode, at index: Int) {
+    children.insert(child, at: index)
+    hydroid_view_group_add(handle, child.handle, Int32(index))
+  }
+
+  func remove(_ child: HNode) {
+    guard let index = children.firstIndex(where: { $0 === child }) else { return }
+    children.remove(at: index)
+    hydroid_view_group_remove(handle, child.handle)
+  }
+
+  // MARK: - Layout
+
+  func measure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
+    hydroid_view_measure(handle, width.rawValue, height.rawValue)
+  }
+
+  func layout(_ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32) {
+    hydroid_view_layout(handle, left, top, right, bottom)
+  }
+
+  var measuredWidth: Int32 { self[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE] & 0xFF_FFFF }
+  var measuredHeight: Int32 { self[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE] & 0xFF_FFFF }
+
+  private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
+    if let view = view as? HView {
+      view.onMeasure(width, height)
+    } else if let view = view {
+      let size = measureNative(view, width, height)
+      hydroid_view_set_measured_dimension(handle, size.width, size.height)
+    } else {
+      hydroid_view_base_on_measure(handle, width.rawValue, height.rawValue)
+    }
+  }
+
+  private func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    (view as? HView)?.onLayout(changed, left, top, right, bottom)
+    // One that was somewhere else until now may be where it was in the core.
+    for child in children where child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue {
+      child.applyFrame()
+    }
+  }
+
+  private var baseline: Int32 {
+    if let view = view as? HView { return view.baseline }
+    guard let view = view else { return -1 }
+    return nativeBaseline(view)
+  }
+
+  /// Puts the view where the core has it. A view that is not in an `HViewGroup` is where what it is
+  /// in puts it.
+  private func applyFrame() {
+    guard let view = view, view.superview is HViewGroup else { return }
+    let scale = view.pixelScale
+    let left = CGFloat(self[HYDROID_VIEW_LEFT])
+    let top = CGFloat(self[HYDROID_VIEW_TOP])
+    let size = CGSize(
+      width: max(0, CGFloat(self[HYDROID_VIEW_RIGHT]) - left) / scale,
+      height: max(0, CGFloat(self[HYDROID_VIEW_BOTTOM]) - top) / scale)
+    // Not the frame, which is not to be set on a view with a transform.
+    if view.bounds.size != size { view.bounds.size = size }
+    let anchor = view.layer.anchorPoint
+    let center = CGPoint(
+      x: left / scale + size.width * anchor.x, y: top / scale + size.height * anchor.y)
+    if view.center != center { view.center = center }
+  }
+
+  // MARK: - Native views
+
+  private func measureNative(
+    _ view: UIView, _ width: HMeasureSpec, _ height: HMeasureSpec
+  ) -> (width: Int32, height: Int32) {
+    if width.mode == .exactly && height.mode == .exactly { return (width.size, height.size) }
+    let scale = view.pixelScale
+    let fitting = naturalSize(
+      of: view, width: width.points(scale), isWidthExact: width.mode == .exactly,
+      height: height.points(scale))
+    return (
+      hydroid_view_resolve_size_and_state(fitting.width.pixels(scale), width.rawValue, 0),
+      hydroid_view_resolve_size_and_state(fitting.height.pixels(scale), height.rawValue, 0)
+    )
+  }
+
+  /// The size the view wants, in points, where `width` and `height` are the most it can have.
+  private func naturalSize(
+    of view: UIView, width: CGFloat?, isWidthExact: Bool, height: CGFloat?
+  ) -> CGSize {
+    let selector = #selector(UIView.sizeThatFits(_:))
+    if !(view is UIStackView)
+      && view.method(for: selector) != UIView.instanceMethod(for: selector)
+    {
+      return view.sizeThatFits(
+        CGSize(
+          width: width ?? .greatestFiniteMagnitude, height: height ?? .greatestFiniteMagnitude))
+    }
+
+    // One laid out by constraints, or with an intrinsic size.
+    func solve(width: CGFloat?) -> CGSize {
+      view.systemLayoutSizeFitting(
+        CGSize(width: width ?? 0, height: 0),
+        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
+        verticalFittingPriority: .fittingSizeLevel)
+    }
+    var size = solve(width: isWidthExact ? width : nil)
+    if let width = width, size.width > width { size = solve(width: width) }
+    return size == .zero ? originalSize : size
+  }
+
+  private func nativeBaseline(_ view: UIView) -> Int32 {
+    let scale = view.pixelScale
+    let height = CGFloat(measuredHeight) / scale
+    let offset: CGFloat
+    switch view {
+    case let label as UILabel:
+      guard label.text?.isEmpty == false else { return -1 }
+      let bounds = CGRect(x: 0, y: 0, width: CGFloat(measuredWidth) / scale, height: height)
+      let text = label.textRect(forBounds: bounds, limitedToNumberOfLines: label.numberOfLines)
+      offset = (height - text.height) / 2 + label.font.ascender
+    case let field as UITextField:
+      guard let font = field.font else { return -1 }
+      offset = (height - font.lineHeight) / 2 + font.ascender
+    case let text as UITextView:
+      guard let font = text.font else { return -1 }
+      offset = text.textContainerInset.top + font.ascender
+    case let button as UIButton:
+      guard let label = button.titleLabel, label.text?.isEmpty == false else { return -1 }
+      offset = (height - label.font.lineHeight) / 2 + label.font.ascender
+    default: return -1
+    }
+    return Int32((offset * scale).rounded())
+  }
+}
+
+extension HMeasureSpec {
+  /// The size, where there is one.
+  fileprivate func points(_ scale: CGFloat) -> CGFloat? {
+    mode == .unspecified ? nil : CGFloat(size) / scale
+  }
+}
+
+extension CGFloat {
+  /// The pixels that hold this many points, without one more for an error in the last digits.
+  func pixels(_ scale: CGFloat) -> Int32 {
+    Int32(Swift.min(Swift.max((self * scale - 0.01).rounded(.up), 0), 0x3FFF_FFFF))
+  }
+}

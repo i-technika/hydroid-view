@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <utility>
+
 #include "hydroid/view/MeasureSpec.h"
 #include "hydroid_view.h"
 
@@ -19,4 +21,185 @@ TEST(CApi, HasTheSpecsOfTheCore) {
   EXPECT_EQ(hydroid_view_resolve_size_and_state(5, spec, hydroid::view::kMeasuredStateTooSmall),
             5 | hydroid::view::kMeasuredStateTooSmall);
   EXPECT_EQ(hydroid_view_get_default_size(3, spec), 7);
+}
+
+namespace {
+
+// Asks for what it is given, and tells what it was asked.
+struct Host {
+  explicit Host(hydroid_view_kind kind) {
+    hydroid_view_callbacks callbacks{};
+    callbacks.on_measure = [](void* self, int32_t width, int32_t height) {
+      auto& host = *static_cast<Host*>(self);
+      ++host.measures;
+      if (host.wantedWidth < 0) {
+        hydroid_view_base_on_measure(host.view, width, height);
+      } else {
+        hydroid_view_set_measured_dimension(
+            host.view, hydroid_view_resolve_size_and_state(host.wantedWidth, width, 0),
+            hydroid_view_resolve_size_and_state(host.wantedHeight, height, 0));
+      }
+    };
+    callbacks.on_layout = [](void* self, bool changed, int32_t left, int32_t top, int32_t right,
+                             int32_t bottom) {
+      auto& host = *static_cast<Host*>(self);
+      ++host.layouts;
+      hydroid_view_base_on_layout(host.view, changed, left, top, right, bottom);
+    };
+    callbacks.on_size_changed = [](void* self, int32_t width, int32_t height, int32_t, int32_t) {
+      static_cast<Host*>(self)->size = {width, height};
+    };
+    callbacks.get_baseline = [](void* self) {
+      auto& host = *static_cast<Host*>(self);
+      return host.baseline < 0 ? hydroid_view_base_get_baseline(host.view) : host.baseline;
+    };
+    callbacks.on_frame_changed = [](void* self) { ++static_cast<Host*>(self)->frames; };
+    callbacks.on_root_layout_requested = [](void* self) { ++static_cast<Host*>(self)->requests; };
+    view = hydroid_view_create(kind, &callbacks, this);
+  }
+  Host(const Host&) = delete;
+  Host& operator=(const Host&) = delete;
+  ~Host() { hydroid_view_destroy(view); }
+
+  hydroid_view* view;
+  int32_t wantedWidth = -1;
+  int32_t wantedHeight = -1;
+  int32_t baseline = -1;
+  int measures = 0;
+  int layouts = 0;
+  int frames = 0;
+  int requests = 0;
+  std::pair<int32_t, int32_t> size;
+};
+
+int32_t exactly(int32_t size) {
+  return hydroid_view_measure_spec_make(size, HYDROID_VIEW_MEASURE_EXACTLY);
+}
+
+}  // namespace
+
+TEST(CApi, LaysOutViewsOfThePlatform) {
+  Host row(HYDROID_VIEW_KIND_LINEAR_LAYOUT);
+  Host a(HYDROID_VIEW_KIND_VIEW);
+  Host b(HYDROID_VIEW_KIND_VIEW);
+  a.wantedWidth = b.wantedWidth = 10;
+  a.wantedHeight = b.wantedHeight = 20;
+  a.baseline = 15;
+  b.baseline = 5;
+  hydroid_view_set_padding(row.view, 1, 2, 3, 4);
+  hydroid_view_group_add(row.view, b.view, -1);
+  hydroid_view_group_add(row.view, a.view, 0);
+  EXPECT_GT(row.requests, 0);
+
+  hydroid_view_measure(row.view, exactly(100), exactly(50));
+  hydroid_view_layout(row.view, 0, 0, 100, 50);
+  EXPECT_EQ(row.measures, 1);
+  EXPECT_EQ(row.layouts, 1);
+  EXPECT_EQ(row.size, std::make_pair(100, 50));
+  EXPECT_EQ(row.frames, 1);
+  EXPECT_EQ(a.frames, 1);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_LEFT), 1);
+  EXPECT_EQ(hydroid_view_get_int(a.view, HYDROID_VIEW_TOP), 2);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_LEFT), 11);
+  EXPECT_EQ(hydroid_view_get_int(b.view, HYDROID_VIEW_TOP), 12);
+  EXPECT_EQ(hydroid_view_get_baseline(row.view), -1);
+
+  row.requests = a.requests = 0;
+  hydroid_view_request_layout(a.view);
+  EXPECT_EQ(row.requests, 1);
+  EXPECT_EQ(hydroid_view_get_int(row.view, HYDROID_VIEW_LAYOUT_REQUESTED), 1);
+  hydroid_view_group_remove(row.view, a.view);
+  hydroid_view_request_layout(a.view);
+  EXPECT_EQ(a.requests, 1);
+}
+
+TEST(CApi, HasTheLayoutParamsOfTheParent) {
+  Host group(HYDROID_VIEW_KIND_FRAME_LAYOUT);
+  Host child(HYDROID_VIEW_KIND_VIEW);
+  EXPECT_EQ(hydroid_view_get_layout_params(child.view), nullptr);
+
+  hydroid_view_layout_params* linear = hydroid_view_params_create(HYDROID_VIEW_PARAMS_LINEAR, 5, 6);
+  hydroid_view_params_set_float(linear, HYDROID_VIEW_PARAMS_WEIGHT, 1.5f);
+  EXPECT_EQ(hydroid_view_params_get_float(linear, HYDROID_VIEW_PARAMS_WEIGHT), 1.5f);
+  hydroid_view_params_set_int(linear, HYDROID_VIEW_PARAMS_MARGIN_START, 7);
+  EXPECT_FALSE(hydroid_view_group_check_params(group.view, linear));
+  hydroid_view_set_layout_params(child.view, linear);
+  hydroid_view_group_add(group.view, child.view, -1);
+
+  hydroid_view_layout_params* frame = hydroid_view_get_layout_params(child.view);
+  EXPECT_EQ(hydroid_view_params_get_kind(linear), HYDROID_VIEW_PARAMS_LINEAR);
+  EXPECT_EQ(hydroid_view_params_get_kind(frame), HYDROID_VIEW_PARAMS_FRAME);
+  EXPECT_FALSE(hydroid_view_params_same(linear, frame));
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_WIDTH), 5);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_LEFT_MARGIN), 7);
+
+  hydroid_view_params_set_int(frame, HYDROID_VIEW_PARAMS_GRAVITY, 0x55);
+  hydroid_view_set_layout_params(child.view, frame);
+  hydroid_view_layout_params* again = hydroid_view_get_layout_params(child.view);
+  EXPECT_TRUE(hydroid_view_params_same(again, frame));
+
+  child.wantedWidth = child.wantedHeight = 1;
+  hydroid_view_measure(group.view, exactly(50), exactly(40));
+  hydroid_view_layout(group.view, 0, 0, 50, 40);
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_RIGHT), 50);
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_TOP), 34);
+
+  for (hydroid_view_layout_params* params : {linear, frame, again}) {
+    hydroid_view_params_destroy(params);
+  }
+}
+
+TEST(CApi, GivesBackTheAttributesSet) {
+  Host linear(HYDROID_VIEW_KIND_LINEAR_LAYOUT);
+  Host frame(HYDROID_VIEW_KIND_FRAME_LAYOUT);
+  for (const hydroid_view_attr attr :
+       {HYDROID_VIEW_MINIMUM_WIDTH, HYDROID_VIEW_MINIMUM_HEIGHT, HYDROID_VIEW_RAW_LAYOUT_DIRECTION,
+        HYDROID_VIEW_LINEAR_ORIENTATION, HYDROID_VIEW_LINEAR_GRAVITY,
+        HYDROID_VIEW_LINEAR_BASELINE_ALIGNED, HYDROID_VIEW_LINEAR_MEASURE_WITH_LARGEST_CHILD,
+        HYDROID_VIEW_LINEAR_SHOW_DIVIDERS}) {
+    const int32_t value = hydroid_view_get_int(linear.view, attr) == 1 ? 0 : 1;
+    hydroid_view_set_int(linear.view, attr, value);
+    if (attr != HYDROID_VIEW_LINEAR_GRAVITY) {
+      EXPECT_EQ(hydroid_view_get_int(linear.view, attr), value) << attr;
+    }
+  }
+  // As in Android, one with no horizontal or vertical part gets START or TOP for it.
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_LINEAR_GRAVITY), 0x31);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_LAYOUT_DIRECTION), 1);
+  hydroid_view_set_int(linear.view, HYDROID_VIEW_VISIBILITY, 8);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_VISIBILITY), 8);
+  hydroid_view_set_float(linear.view, HYDROID_VIEW_LINEAR_WEIGHT_SUM, 2.5f);
+  EXPECT_EQ(hydroid_view_get_float(linear.view, HYDROID_VIEW_LINEAR_WEIGHT_SUM), 2.5f);
+  hydroid_view_set_int(frame.view, HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN, 1);
+  EXPECT_EQ(hydroid_view_get_int(frame.view, HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN), 1);
+
+  hydroid_view_set_padding_relative(linear.view, 1, 2, 3, 4);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_PADDING_LEFT), 3);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_PADDING_TOP), 2);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_PADDING_RIGHT), 1);
+  EXPECT_EQ(hydroid_view_get_int(linear.view, HYDROID_VIEW_PADDING_BOTTOM), 4);
+}
+
+TEST(CApi, MeasuresTheChildrenOfAGroupOfThePlatform) {
+  Host group(HYDROID_VIEW_KIND_GROUP);
+  Host child(HYDROID_VIEW_KIND_VIEW);
+  child.wantedWidth = child.wantedHeight = 100;
+  hydroid_view_set_padding(group.view, 1, 1, 1, 1);
+  hydroid_view_layout_params* params =
+      hydroid_view_params_create(HYDROID_VIEW_PARAMS_MARGIN, -2, -1);
+  hydroid_view_params_set_int(params, HYDROID_VIEW_PARAMS_RIGHT_MARGIN, 10);
+  hydroid_view_set_layout_params(child.view, params);
+  hydroid_view_group_add(group.view, child.view, -1);
+  hydroid_view_params_destroy(params);
+
+  hydroid_view_group_measure_child(group.view, child.view, exactly(50), exactly(40));
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_MEASURED_WIDTH_AND_STATE),
+            48 | hydroid::view::kMeasuredStateTooSmall);
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE), 38);
+  hydroid_view_group_measure_child_with_margins(group.view, child.view, exactly(50), 5, exactly(40),
+                                                6);
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_MEASURED_WIDTH_AND_STATE),
+            33 | hydroid::view::kMeasuredStateTooSmall);
+  EXPECT_EQ(hydroid_view_get_int(child.view, HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE), 32);
+  EXPECT_EQ(hydroid_view_group_child_measure_spec(exactly(50), 5, -1), exactly(45));
 }

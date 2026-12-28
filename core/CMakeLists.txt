@@ -7,7 +7,8 @@ add_library(hydroid-view-core
   src/MeasureSpec.cpp
   src/View.cpp
   src/ViewGroup.cpp
-  src/hydroid_view.cpp)
+  src/hydroid_view.cpp
+  src/hydroid_view_views.cpp)
 add_library(hydroid::view-core ALIAS hydroid-view-core)
 target_include_directories(hydroid-view-core PUBLIC include)
 target_compile_features(hydroid-view-core PUBLIC cxx_std_17)

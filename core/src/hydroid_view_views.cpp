@@ -1,0 +1,473 @@
+// The views and layout params of the C API.
+
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+
+#include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/LinearLayout.h"
+#include "hydroid/view/ViewGroup.h"
+#include "hydroid_view.h"
+
+using namespace hydroid::view;
+
+struct hydroid_view_layout_params {
+  std::shared_ptr<LayoutParams> value;
+};
+
+// The handle of a view is the view itself, of a class that asks the callbacks first.
+struct hydroid_view {
+  virtual ~hydroid_view() = default;
+
+  virtual View& view() = 0;
+  const View& view() const { return const_cast<hydroid_view*>(this)->view(); }
+  virtual void setMeasured(int32_t width, int32_t height) = 0;
+  virtual void baseOnMeasure(MeasureSpec width, MeasureSpec height) = 0;
+  virtual void baseOnLayout(bool changed, int32_t left, int32_t top, int32_t right,
+                            int32_t bottom) = 0;
+  virtual int32_t baseGetBaseline() = 0;
+
+  // Those of a group.
+  virtual std::shared_ptr<LayoutParams> defaultParams() = 0;
+  virtual std::shared_ptr<LayoutParams> paramsFrom(const std::shared_ptr<LayoutParams>& source) = 0;
+  virtual bool checkParams(const LayoutParams& params) const = 0;
+  virtual void measureOne(View& child, MeasureSpec width, MeasureSpec height) = 0;
+  virtual void measureOneWithMargins(View& child, MeasureSpec width, int32_t widthUsed,
+                                     MeasureSpec height, int32_t heightUsed) = 0;
+
+  hydroid_view_callbacks callbacks{};
+  void* context = nullptr;
+};
+
+namespace {
+
+[[noreturn]] void failNotAGroup() { throw std::invalid_argument("The view is not a ViewGroup"); }
+
+[[noreturn]] void failNoKind() { throw std::invalid_argument("There is no such kind"); }
+
+template <class Base>
+class Hosted final : public hydroid_view, public Base {
+  static constexpr bool kIsGroup = std::is_base_of_v<ViewGroup, Base>;
+
+ public:
+  View& view() override { return *this; }
+  void setMeasured(int32_t width, int32_t height) override {
+    this->setMeasuredDimension(width, height);
+  }
+  void baseOnMeasure(MeasureSpec width, MeasureSpec height) override {
+    Base::onMeasure(width, height);
+  }
+  void baseOnLayout(bool changed, int32_t left, int32_t top, int32_t right,
+                    int32_t bottom) override {
+    Base::onLayout(changed, left, top, right, bottom);
+  }
+  int32_t baseGetBaseline() override { return Base::getBaseline(); }
+
+  std::shared_ptr<LayoutParams> defaultParams() override {
+    if constexpr (kIsGroup) {
+      return this->generateDefaultLayoutParams();
+    } else {
+      failNotAGroup();
+    }
+  }
+  std::shared_ptr<LayoutParams> paramsFrom(const std::shared_ptr<LayoutParams>& source) override {
+    if constexpr (kIsGroup) {
+      return this->generateLayoutParams(source);
+    } else {
+      failNotAGroup();
+    }
+  }
+  bool checkParams(const LayoutParams& params) const override {
+    if constexpr (kIsGroup) {
+      return this->checkLayoutParams(params);
+    } else {
+      failNotAGroup();
+    }
+  }
+  void measureOne(View& child, MeasureSpec width, MeasureSpec height) override {
+    if constexpr (kIsGroup) {
+      return this->measureChild(child, width, height);
+    } else {
+      failNotAGroup();
+    }
+  }
+  void measureOneWithMargins(View& child, MeasureSpec width, int32_t widthUsed, MeasureSpec height,
+                             int32_t heightUsed) override {
+    if constexpr (kIsGroup) {
+      return this->measureChildWithMargins(child, width, widthUsed, height, heightUsed);
+    } else {
+      failNotAGroup();
+    }
+  }
+
+  int32_t getBaseline() override {
+    return callbacks.get_baseline ? callbacks.get_baseline(context) : Base::getBaseline();
+  }
+
+ protected:
+  void onMeasure(MeasureSpec width, MeasureSpec height) override {
+    if (!callbacks.on_measure) return Base::onMeasure(width, height);
+    callbacks.on_measure(context, width.bits(), height.bits());
+  }
+  void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
+    if (!callbacks.on_layout) return Base::onLayout(changed, left, top, right, bottom);
+    callbacks.on_layout(context, changed, left, top, right, bottom);
+  }
+  void onSizeChanged(Int width, Int height, Int oldWidth, Int oldHeight) override {
+    Base::onSizeChanged(width, height, oldWidth, oldHeight);
+    if (callbacks.on_size_changed) {
+      callbacks.on_size_changed(context, width, height, oldWidth, oldHeight);
+    }
+  }
+  void onFrameChanged() override {
+    if (callbacks.on_frame_changed) callbacks.on_frame_changed(context);
+  }
+  void onRootLayoutRequested() override {
+    if (callbacks.on_root_layout_requested) callbacks.on_root_layout_requested(context);
+  }
+};
+
+std::unique_ptr<hydroid_view> makeView(hydroid_view_kind kind) {
+  switch (kind) {
+    case HYDROID_VIEW_KIND_VIEW: return std::make_unique<Hosted<View>>();
+    case HYDROID_VIEW_KIND_GROUP: return std::make_unique<Hosted<ViewGroup>>();
+    case HYDROID_VIEW_KIND_FRAME_LAYOUT: return std::make_unique<Hosted<FrameLayout>>();
+    case HYDROID_VIEW_KIND_LINEAR_LAYOUT: return std::make_unique<Hosted<LinearLayout>>();
+  }
+  failNoKind();
+}
+
+hydroid_view_layout_params* handleOf(std::shared_ptr<LayoutParams> params) {
+  return new hydroid_view_layout_params{std::move(params)};
+}
+
+// `object` as a `T`, which is what has the attribute asked for.
+template <class T, class U>
+T& as(U& object) {
+  if (T* found = dynamic_cast<T*>(&object)) return *found;
+  throw std::invalid_argument("There is no such attribute in an object of this kind");
+}
+
+[[noreturn]] void failNoAttribute() {
+  throw std::invalid_argument("There is no such attribute of this type, or it cannot be set");
+}
+
+MeasureSpec specOf(int32_t bits) { return MeasureSpec::fromBits(bits); }
+
+LayoutDirection directionOf(bool rtl) { return rtl ? LayoutDirection::Rtl : LayoutDirection::Ltr; }
+
+ViewGroup& groupOf(hydroid_view* view) {
+  if (auto* group = dynamic_cast<ViewGroup*>(&view->view())) return *group;
+  failNotAGroup();
+}
+
+}  // namespace
+
+hydroid_view_layout_params* hydroid_view_params_create(hydroid_view_params_kind kind, int32_t width,
+                                                       int32_t height) noexcept {
+  const hydroid_view_layout_params size{std::make_shared<LayoutParams>(width, height)};
+  return hydroid_view_params_convert(kind, &size);
+}
+
+hydroid_view_layout_params* hydroid_view_params_convert(
+    hydroid_view_params_kind kind, const hydroid_view_layout_params* source) noexcept {
+  const LayoutParams& from = *source->value;
+  switch (kind) {
+    case HYDROID_VIEW_PARAMS_PLAIN:
+      return handleOf(std::make_shared<LayoutParams>(from.width, from.height));
+    case HYDROID_VIEW_PARAMS_MARGIN: return handleOf(std::make_shared<MarginLayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_FRAME:
+      return handleOf(std::make_shared<FrameLayout::LayoutParams>(from));
+    case HYDROID_VIEW_PARAMS_LINEAR:
+      return handleOf(std::make_shared<LinearLayout::LayoutParams>(from));
+  }
+  failNoKind();
+}
+
+void hydroid_view_params_destroy(hydroid_view_layout_params* params) noexcept { delete params; }
+
+hydroid_view_params_kind hydroid_view_params_get_kind(
+    const hydroid_view_layout_params* params) noexcept {
+  const LayoutParams* value = params->value.get();
+  if (dynamic_cast<const LinearLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_LINEAR;
+  if (dynamic_cast<const FrameLayout::LayoutParams*>(value)) return HYDROID_VIEW_PARAMS_FRAME;
+  return value->asMargin() ? HYDROID_VIEW_PARAMS_MARGIN : HYDROID_VIEW_PARAMS_PLAIN;
+}
+
+bool hydroid_view_params_same(const hydroid_view_layout_params* a,
+                              const hydroid_view_layout_params* b) noexcept {
+  return a->value == b->value;
+}
+
+int32_t hydroid_view_params_get_int(const hydroid_view_layout_params* params,
+                                    hydroid_view_params_attr attr) noexcept {
+  LayoutParams& value = *params->value;
+  switch (attr) {
+    case HYDROID_VIEW_PARAMS_WIDTH: return value.width;
+    case HYDROID_VIEW_PARAMS_HEIGHT: return value.height;
+    case HYDROID_VIEW_PARAMS_LEFT_MARGIN: return as<MarginLayoutParams>(value).leftMargin;
+    case HYDROID_VIEW_PARAMS_TOP_MARGIN: return as<MarginLayoutParams>(value).topMargin;
+    case HYDROID_VIEW_PARAMS_RIGHT_MARGIN: return as<MarginLayoutParams>(value).rightMargin;
+    case HYDROID_VIEW_PARAMS_BOTTOM_MARGIN: return as<MarginLayoutParams>(value).bottomMargin;
+    case HYDROID_VIEW_PARAMS_MARGIN_START: return as<MarginLayoutParams>(value).getMarginStart();
+    case HYDROID_VIEW_PARAMS_MARGIN_END: return as<MarginLayoutParams>(value).getMarginEnd();
+    case HYDROID_VIEW_PARAMS_GRAVITY:
+      if (const auto* frame = dynamic_cast<FrameLayout::LayoutParams*>(&value)) {
+        return frame->gravity;
+      }
+      return as<LinearLayout::LayoutParams>(value).gravity;
+    case HYDROID_VIEW_PARAMS_WEIGHT: break;
+  }
+  failNoAttribute();
+}
+
+void hydroid_view_params_set_int(hydroid_view_layout_params* params, hydroid_view_params_attr attr,
+                                 int32_t value) noexcept {
+  LayoutParams& to = *params->value;
+  switch (attr) {
+    case HYDROID_VIEW_PARAMS_WIDTH: to.width = value; return;
+    case HYDROID_VIEW_PARAMS_HEIGHT: to.height = value; return;
+    case HYDROID_VIEW_PARAMS_LEFT_MARGIN: as<MarginLayoutParams>(to).leftMargin = value; return;
+    case HYDROID_VIEW_PARAMS_TOP_MARGIN: as<MarginLayoutParams>(to).topMargin = value; return;
+    case HYDROID_VIEW_PARAMS_RIGHT_MARGIN: as<MarginLayoutParams>(to).rightMargin = value; return;
+    case HYDROID_VIEW_PARAMS_BOTTOM_MARGIN: as<MarginLayoutParams>(to).bottomMargin = value; return;
+    case HYDROID_VIEW_PARAMS_MARGIN_START: as<MarginLayoutParams>(to).setMarginStart(value); return;
+    case HYDROID_VIEW_PARAMS_MARGIN_END: as<MarginLayoutParams>(to).setMarginEnd(value); return;
+    case HYDROID_VIEW_PARAMS_GRAVITY:
+      if (auto* frame = dynamic_cast<FrameLayout::LayoutParams*>(&to)) {
+        frame->gravity = value;
+      } else {
+        as<LinearLayout::LayoutParams>(to).gravity = value;
+      }
+      return;
+    case HYDROID_VIEW_PARAMS_WEIGHT: break;
+  }
+  failNoAttribute();
+}
+
+float hydroid_view_params_get_float(const hydroid_view_layout_params* params,
+                                    hydroid_view_params_attr attr) noexcept {
+  if (attr != HYDROID_VIEW_PARAMS_WEIGHT) failNoAttribute();
+  return as<LinearLayout::LayoutParams>(*params->value).weight;
+}
+
+void hydroid_view_params_set_float(hydroid_view_layout_params* params,
+                                   hydroid_view_params_attr attr, float value) noexcept {
+  if (attr != HYDROID_VIEW_PARAMS_WEIGHT) failNoAttribute();
+  as<LinearLayout::LayoutParams>(*params->value).weight = value;
+}
+
+hydroid_view* hydroid_view_create(hydroid_view_kind kind, const hydroid_view_callbacks* callbacks,
+                                  void* context) noexcept {
+  std::unique_ptr<hydroid_view> result = makeView(kind);
+  if (callbacks) result->callbacks = *callbacks;
+  result->context = context;
+  return result.release();
+}
+
+void hydroid_view_destroy(hydroid_view* view) noexcept {
+  view->callbacks = {};
+  delete view;
+}
+
+int32_t hydroid_view_get_int(hydroid_view* handle, hydroid_view_attr attr) noexcept {
+  View& view = handle->view();
+  switch (attr) {
+    case HYDROID_VIEW_VISIBILITY: return static_cast<int32_t>(view.getVisibility());
+    case HYDROID_VIEW_MINIMUM_WIDTH: return view.getMinimumWidth();
+    case HYDROID_VIEW_MINIMUM_HEIGHT: return view.getMinimumHeight();
+    case HYDROID_VIEW_RAW_LAYOUT_DIRECTION:
+      return static_cast<int32_t>(view.getRawLayoutDirection());
+    case HYDROID_VIEW_LAYOUT_DIRECTION: return static_cast<int32_t>(view.getLayoutDirection());
+    case HYDROID_VIEW_PADDING_LEFT: return view.getPaddingLeft();
+    case HYDROID_VIEW_PADDING_TOP: return view.getPaddingTop();
+    case HYDROID_VIEW_PADDING_RIGHT: return view.getPaddingRight();
+    case HYDROID_VIEW_PADDING_BOTTOM: return view.getPaddingBottom();
+    case HYDROID_VIEW_MEASURED_WIDTH_AND_STATE: return view.getMeasuredWidthAndState();
+    case HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE: return view.getMeasuredHeightAndState();
+    case HYDROID_VIEW_MEASURED_STATE: return view.getMeasuredState();
+    case HYDROID_VIEW_LEFT: return view.getLeft();
+    case HYDROID_VIEW_TOP: return view.getTop();
+    case HYDROID_VIEW_RIGHT: return view.getRight();
+    case HYDROID_VIEW_BOTTOM: return view.getBottom();
+    case HYDROID_VIEW_LAYOUT_REQUESTED: return view.isLayoutRequested();
+    case HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN:
+      return as<FrameLayout>(view).getMeasureAllChildren();
+    case HYDROID_VIEW_LINEAR_ORIENTATION:
+      return static_cast<int32_t>(as<LinearLayout>(view).getOrientation());
+    case HYDROID_VIEW_LINEAR_GRAVITY: return as<LinearLayout>(view).getGravity();
+    case HYDROID_VIEW_LINEAR_BASELINE_ALIGNED: return as<LinearLayout>(view).isBaselineAligned();
+    case HYDROID_VIEW_LINEAR_BASELINE_ALIGNED_CHILD_INDEX:
+      return as<LinearLayout>(view).getBaselineAlignedChildIndex();
+    case HYDROID_VIEW_LINEAR_MEASURE_WITH_LARGEST_CHILD:
+      return as<LinearLayout>(view).isMeasureWithLargestChildEnabled();
+    case HYDROID_VIEW_LINEAR_SHOW_DIVIDERS: return as<LinearLayout>(view).getShowDividers();
+    case HYDROID_VIEW_LINEAR_WEIGHT_SUM: break;
+  }
+  failNoAttribute();
+}
+
+void hydroid_view_set_int(hydroid_view* handle, hydroid_view_attr attr, int32_t value) noexcept {
+  View& view = handle->view();
+  switch (attr) {
+    case HYDROID_VIEW_VISIBILITY: view.setVisibility(static_cast<Visibility>(value)); return;
+    case HYDROID_VIEW_MINIMUM_WIDTH: view.setMinimumWidth(value); return;
+    case HYDROID_VIEW_MINIMUM_HEIGHT: view.setMinimumHeight(value); return;
+    case HYDROID_VIEW_RAW_LAYOUT_DIRECTION:
+      view.setLayoutDirection(static_cast<LayoutDirection>(value));
+      return;
+    case HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN:
+      as<FrameLayout>(view).setMeasureAllChildren(value != 0);
+      return;
+    case HYDROID_VIEW_LINEAR_ORIENTATION:
+      as<LinearLayout>(view).setOrientation(static_cast<LinearLayout::Orientation>(value));
+      return;
+    case HYDROID_VIEW_LINEAR_GRAVITY: as<LinearLayout>(view).setGravity(value); return;
+    case HYDROID_VIEW_LINEAR_BASELINE_ALIGNED:
+      as<LinearLayout>(view).setBaselineAligned(value != 0);
+      return;
+    case HYDROID_VIEW_LINEAR_BASELINE_ALIGNED_CHILD_INDEX:
+      as<LinearLayout>(view).setBaselineAlignedChildIndex(value);
+      return;
+    case HYDROID_VIEW_LINEAR_MEASURE_WITH_LARGEST_CHILD:
+      as<LinearLayout>(view).setMeasureWithLargestChildEnabled(value != 0);
+      return;
+    case HYDROID_VIEW_LINEAR_SHOW_DIVIDERS: as<LinearLayout>(view).setShowDividers(value); return;
+    case HYDROID_VIEW_LAYOUT_DIRECTION:
+    case HYDROID_VIEW_PADDING_LEFT:
+    case HYDROID_VIEW_PADDING_TOP:
+    case HYDROID_VIEW_PADDING_RIGHT:
+    case HYDROID_VIEW_PADDING_BOTTOM:
+    case HYDROID_VIEW_MEASURED_WIDTH_AND_STATE:
+    case HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE:
+    case HYDROID_VIEW_MEASURED_STATE:
+    case HYDROID_VIEW_LEFT:
+    case HYDROID_VIEW_TOP:
+    case HYDROID_VIEW_RIGHT:
+    case HYDROID_VIEW_BOTTOM:
+    case HYDROID_VIEW_LAYOUT_REQUESTED:
+    case HYDROID_VIEW_LINEAR_WEIGHT_SUM: break;
+  }
+  failNoAttribute();
+}
+
+float hydroid_view_get_float(hydroid_view* view, hydroid_view_attr attr) noexcept {
+  if (attr != HYDROID_VIEW_LINEAR_WEIGHT_SUM) failNoAttribute();
+  return as<LinearLayout>(view->view()).getWeightSum();
+}
+
+void hydroid_view_set_float(hydroid_view* view, hydroid_view_attr attr, float value) noexcept {
+  if (attr != HYDROID_VIEW_LINEAR_WEIGHT_SUM) failNoAttribute();
+  as<LinearLayout>(view->view()).setWeightSum(value);
+}
+
+void hydroid_view_set_padding(hydroid_view* view, int32_t left, int32_t top, int32_t right,
+                              int32_t bottom) noexcept {
+  view->view().setPadding(left, top, right, bottom);
+}
+
+void hydroid_view_set_padding_relative(hydroid_view* view, int32_t start, int32_t top, int32_t end,
+                                       int32_t bottom) noexcept {
+  view->view().setPaddingRelative(start, top, end, bottom);
+}
+
+void hydroid_view_linear_set_divider_size(hydroid_view* view, int32_t width,
+                                          int32_t height) noexcept {
+  as<LinearLayout>(view->view()).setDividerSize(width, height);
+}
+
+void hydroid_view_set_inherited_layout_direction(hydroid_view* view, bool rtl) noexcept {
+  view->view().setInheritedLayoutDirection(directionOf(rtl));
+}
+
+void hydroid_view_set_locale_layout_direction(bool rtl) noexcept {
+  View::setLocaleLayoutDirection(directionOf(rtl));
+}
+
+void hydroid_view_measure(hydroid_view* view, int32_t width_spec, int32_t height_spec) noexcept {
+  view->view().measure(specOf(width_spec), specOf(height_spec));
+}
+
+void hydroid_view_layout(hydroid_view* view, int32_t left, int32_t top, int32_t right,
+                         int32_t bottom) noexcept {
+  view->view().layout(left, top, right, bottom);
+}
+
+void hydroid_view_request_layout(hydroid_view* view) noexcept { view->view().requestLayout(); }
+
+void hydroid_view_force_layout(hydroid_view* view) noexcept { view->view().forceLayout(); }
+
+int32_t hydroid_view_get_baseline(hydroid_view* view) noexcept {
+  return view->view().getBaseline();
+}
+
+void hydroid_view_set_measured_dimension(hydroid_view* view, int32_t width,
+                                         int32_t height) noexcept {
+  view->setMeasured(width, height);
+}
+
+void hydroid_view_base_on_measure(hydroid_view* view, int32_t width_spec,
+                                  int32_t height_spec) noexcept {
+  view->baseOnMeasure(specOf(width_spec), specOf(height_spec));
+}
+
+void hydroid_view_base_on_layout(hydroid_view* view, bool changed, int32_t left, int32_t top,
+                                 int32_t right, int32_t bottom) noexcept {
+  view->baseOnLayout(changed, left, top, right, bottom);
+}
+
+int32_t hydroid_view_base_get_baseline(hydroid_view* view) noexcept {
+  return view->baseGetBaseline();
+}
+
+hydroid_view_layout_params* hydroid_view_get_layout_params(const hydroid_view* view) noexcept {
+  const auto& params = view->view().getLayoutParams();
+  return params ? handleOf(params) : nullptr;
+}
+
+void hydroid_view_set_layout_params(hydroid_view* view,
+                                    const hydroid_view_layout_params* params) noexcept {
+  view->view().setLayoutParams(params->value);
+}
+
+void hydroid_view_group_add(hydroid_view* group, hydroid_view* child, int32_t index) noexcept {
+  groupOf(group).addView(&child->view(), index);
+}
+
+void hydroid_view_group_remove(hydroid_view* group, hydroid_view* child) noexcept {
+  groupOf(group).removeView(&child->view());
+}
+
+hydroid_view_layout_params* hydroid_view_group_generate_default_params(
+    hydroid_view* group) noexcept {
+  return handleOf(group->defaultParams());
+}
+
+hydroid_view_layout_params* hydroid_view_group_generate_params(
+    hydroid_view* group, const hydroid_view_layout_params* source) noexcept {
+  return handleOf(group->paramsFrom(source->value));
+}
+
+bool hydroid_view_group_check_params(const hydroid_view* group,
+                                     const hydroid_view_layout_params* params) noexcept {
+  return group->checkParams(*params->value);
+}
+
+void hydroid_view_group_measure_child(hydroid_view* group, hydroid_view* child, int32_t width_spec,
+                                      int32_t height_spec) noexcept {
+  group->measureOne(child->view(), specOf(width_spec), specOf(height_spec));
+}
+
+void hydroid_view_group_measure_child_with_margins(hydroid_view* group, hydroid_view* child,
+                                                   int32_t width_spec, int32_t width_used,
+                                                   int32_t height_spec,
+                                                   int32_t height_used) noexcept {
+  group->measureOneWithMargins(child->view(), specOf(width_spec), width_used, specOf(height_spec),
+                               height_used);
+}
+
+int32_t hydroid_view_group_child_measure_spec(int32_t spec, int32_t padding,
+                                              int32_t dimension) noexcept {
+  return ViewGroup::getChildMeasureSpec(specOf(spec), padding, dimension).bits();
+}
