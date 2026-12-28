@@ -45,6 +45,7 @@ A token is a letter and what goes with it. The numbers before a `=` are those of
 | Token | What it sets |
 | --- | --- |
 | `L<width>,<height>,<area>,<baseline>` | what a leaf wants. With an area its height depends on its width, as that of a text |
+| `l` | nothing, but the view requests a layout |
 | `i<attr>=<int>`, `f<attr>=<float>` | a `hydroid_view_attr` |
 | `P<left>,<top>,<right>,<bottom>`, `Q<start>,<top>,<end>,<bottom>` | the padding |
 | `D<width>,<height>` | the size of the divider of a LinearLayout |

@@ -118,7 +118,7 @@ class GridLayout : public ViewGroup {
   void onViewAdded(View& child) override;
   void onViewRemoved(View& child) override;
   void onSetLayoutParams(View& child) override;
-  void onChildVisibilityChanged(View& child) override;
+  void onChildGoneChanged(View& child) override;
 
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
   void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override;

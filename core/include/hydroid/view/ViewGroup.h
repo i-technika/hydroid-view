@@ -49,7 +49,8 @@ class ViewGroup : public View {
   virtual void onViewRemoved(View& /*child*/) {}
   // A child has other params, or the same after a change to them.
   virtual void onSetLayoutParams(View& /*child*/) {}
-  virtual void onChildVisibilityChanged(View& /*child*/) {}
+  // A child is gone now, or was until now.
+  virtual void onChildGoneChanged(View& /*child*/) {}
 
   void measureChildren(MeasureSpec widthSpec, MeasureSpec heightSpec);
   void measureChild(View& child, MeasureSpec widthSpec, MeasureSpec heightSpec);

@@ -752,9 +752,10 @@ class Tree(
 
     // ---- After the views were laid out
 
-    /** Changes something, and gives the line that says what. */
-    fun change(): String {
+    /** Changes something, and gives the lines that say what. */
+    fun change(): List<String> {
         changing = true
+        after.clear()
         while (true) {
             val line = when (random.nextInt(100)) {
                 in 0..29 -> changeParams()
@@ -763,14 +764,79 @@ class Tree(
                 in 57..69 -> move()
                 in 70..81 -> set(nodes.random(random)) { node ->
                     node.int(3, random.nextInt(3)) { node.view.layoutDirection = it }
+                    connectAgain(node.view)
                 }
                 in 82..88 -> set(nodes.drop(1).filter(::hasOwnVisibility).randomOrNull(random)) { node ->
                     node.int(0, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { node.view.visibility = it }
                 }
+                in 89..91 -> changeOwn(nodes.filter { it.view is Placeholder }.randomOrNull(random))
                 else -> changeOwn(nodes.random(random))
             }
-            if (line != null) return line
+            if (line != null) return listOf(line) + after
         }
+    }
+
+    // Where hydroid-view does more after a change than Android, the lines after it have both do that.
+
+    private val after = ArrayList<String>()
+
+    private fun requestLayout(view: View) {
+        after += "S ${nodes.indexOfFirst { it.view === view }} l"
+        view.requestLayout()
+    }
+
+    /**
+     * A view that is gone keeps its request for a layout, so those above it do not hear of the ones of
+     * the views in it. Android then has the sizes they were measured with before.
+     */
+    private fun tellAbove(parent: View) {
+        val gone = generateSequence(parent) { it.parent as? View }.lastOrNull { it.visibility == View.GONE }
+        (gone?.parent as? View)?.let(::requestLayout)
+    }
+
+    /**
+     * A ConstraintLayout only makes its constraints again if one of its children has requested a layout,
+     * and not for one that has left, or for another direction.
+     */
+    private fun connectAgain(changed: View) {
+        for (node in nodes) {
+            val layout = node.view as? ConstraintLayout ?: continue
+            if (layout.childCount > 0 && isIn(layout, changed)) requestLayout(layout.getChildAt(0))
+        }
+    }
+
+    /** What a view was connected to in a ConstraintLayout goes on with that view, unless this ends it. */
+    private fun disconnect(view: View) {
+        (view.layoutParams as? ConstraintLayout.LayoutParams)?.reset()
+    }
+
+    /** A TableRow only finds out which child is in which column again as children come and go. */
+    private fun findColumns(row: TableRow) {
+        val child = View(context)
+        row.addView(child)
+        row.removeView(child)
+    }
+
+    /**
+     * What a table makes of the params of another layout. By itself Android leaves out all but the size,
+     * and has a span of 0 in a row.
+     */
+    private fun tableParams(parent: ViewGroup, old: ViewGroup.LayoutParams): ViewGroup.LayoutParams {
+        val margins = old as ViewGroup.MarginLayoutParams
+        val params = when {
+            parent is TableRow && old !is TableRow.LayoutParams ->
+                TableRow.LayoutParams(margins).apply {
+                    column = -1
+                    span = 1
+                }
+            parent is TableLayout && old !is TableLayout.LayoutParams -> TableLayout.LayoutParams(margins)
+            else -> return old
+        }
+        if (old is LinearLayout.LayoutParams) {
+            params.weight = old.weight
+            params.gravity = old.gravity
+        }
+        return params
     }
 
     private fun hasOwnVisibility(node: Node) =
@@ -781,18 +847,30 @@ class Tree(
         val start = "S ${nodes.indexOf(node)}"
         node.line = StringBuilder(start)
         change(node)
-        return node.line.toString().takeIf { it != start }
+        if (node.line.length == start.length) return null
+        (node.view.parent as? View)?.let(::tellAbove)
+        return node.line.toString()
     }
 
     private fun changeParams() =
         set(nodes.filter { it.params != null && it.view.parent === it.home }.randomOrNull(random)) {
+            disconnect(it.view)
             it.view.layoutParams = it.params!!(it)
+            (it.home as? TableRow)?.let(::findColumns)
         }
 
     private fun remove(): String? {
         val node = nodes.drop(1).filter { it.view.parent != null }.randomOrNull(random) ?: return null
-        (node.view.parent as ViewGroup).removeView(node.view)
+        removeFromParent(node.view)
         return "R ${nodes.indexOf(node)}"
+    }
+
+    private fun removeFromParent(view: View) {
+        val parent = view.parent as? ViewGroup ?: return
+        disconnect(view)
+        parent.removeView(view)
+        if (parent is ConstraintLayout && parent.childCount > 0) requestLayout(parent.getChildAt(0))
+        tellAbove(parent)
     }
 
     /** One with params as those of a view that is or was there. */
@@ -804,6 +882,7 @@ class Tree(
         return make(Kind.LEAF, 3, start) {
             it.params = like.params
             parent.addView(it.view, index, like.params!!(it))
+            tellAbove(parent)
         }.line.toString()
     }
 
@@ -817,9 +896,11 @@ class Tree(
             nodes.map { it.view }.filterIsInstance<ViewGroup>().filter { !isIn(it, view) }.random(random)
         }
         if (isIn(parent, view)) return null
-        (view.parent as? ViewGroup)?.removeView(view)
+        removeFromParent(view)
         val index = random.nextInt(-1, parent.childCount + 1)
-        parent.addView(view, index)
+        parent.addView(view, index, tableParams(parent, view.layoutParams))
+        connectAgain(view)
+        tellAbove(parent)
         return "B ${nodes.indexOf(node)} ${nodes.indexOfFirst { it.view === parent }} $index"
     }
 
@@ -827,7 +908,7 @@ class Tree(
         generateSequence(view) { it.parent as? View }.any { it === other }
 
     /** What only some views have. */
-    private fun changeOwn(node: Node) = set(node) {
+    private fun changeOwn(changed: Node?) = set(changed) { node ->
         when (val view = node.view) {
             is Leaf -> {
                 setUp(node, view)

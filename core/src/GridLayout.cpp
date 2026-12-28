@@ -590,7 +590,7 @@ void GridLayout::onViewRemoved(View&) { invalidateStructure(); }
 
 void GridLayout::onSetLayoutParams(View&) { invalidateStructure(); }
 
-void GridLayout::onChildVisibilityChanged(View&) { invalidateStructure(); }
+void GridLayout::onChildGoneChanged(View&) { invalidateStructure(); }
 
 Int GridLayout::getOwnMargin(const View& child, bool horizontal, bool leading) const {
   const LayoutParams& params = paramsOf(child);

@@ -121,6 +121,7 @@ void Node::apply(const std::string& token) {
       hydroid_view_request_layout(view);
       return;
     }
+    case 'l': hydroid_view_request_layout(view); return;
     case 'i': hydroid_view_set_int(view, static_cast<hydroid_view_attr>(key), toInt(value)); return;
     case 'f':
       hydroid_view_set_float(view, static_cast<hydroid_view_attr>(key), toFloat(value));

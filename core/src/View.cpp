@@ -50,8 +50,9 @@ void View::setVisibility(Visibility visibility) {
   const bool goneChanged = visibility == Visibility::Gone || visibility_ == Visibility::Gone;
   visibility_ = visibility;
   onVisibilityChanged();
-  if (goneChanged) requestLayout();
-  if (parent_) parent_->onChildVisibilityChanged(*this);
+  if (!goneChanged) return;
+  requestLayout();
+  if (parent_) parent_->onChildGoneChanged(*this);
 }
 
 void View::setMinimumWidth(int32_t width) {
