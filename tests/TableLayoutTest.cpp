@@ -56,6 +56,19 @@ TEST_F(TableTest, MeasuresAllRowsAgainForOneCell) {
   EXPECT_EQ(frameOf(b), (Frame{50, 0, 90, 10}));
 }
 
+TEST_F(TableTest, ForgetsTheSizesOfAllRowsAfterAMeasureWithNoLayout) {
+  c.wantedWidth = 100;
+  table.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+  EXPECT_EQ(table.getMeasuredWidth(), 140);
+
+  c.wantedWidth = 5;
+  c.requestLayout();
+  measureAndLayout(table, 50, 50);
+  table.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+  EXPECT_EQ(table.getMeasuredWidth(), 50);
+  EXPECT_EQ(first.getMeasuredWidth(), 50);
+}
+
 TEST_F(TableTest, StretchesColumns) {
   table.setColumnStretchable(1, true);
   measureAndLayout(table, 100, 100);
