@@ -124,6 +124,21 @@ open class HView: UIView {
 
   // MARK: - In a view that is not an HViewGroup
 
+  /// The most the `intrinsicContentSize` is wide, in points, or 0 for no limit, as that of `UILabel`.
+  /// Until the view is laid out its height is that for this width, where it would be the one of
+  /// lines that do not wrap. It does nothing in an `HViewGroup`.
+  public var preferredMaxLayoutWidth: CGFloat = 0 {
+    didSet {
+      guard preferredMaxLayoutWidth != oldValue else { return }
+      hasWidth = preferredMaxLayoutWidth <= 0
+      requestLayout()
+    }
+  }
+
+  /// Whether the width the view has counts for its height, and not `preferredMaxLayoutWidth`: there
+  /// is none, or the view was laid out since it was set.
+  private var hasWidth = true
+
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
   private var isLayoutRoot: Bool { !(superview is HViewGroup) }
 
@@ -145,6 +160,20 @@ open class HView: UIView {
         return
       }
       inner = outer
+    }
+  }
+
+  /// A cell that sizes itself did so with the height for another width, and only does it again when
+  /// it is told.
+  private func invalidateSizeOfEnclosingCell() {
+    guard #available(iOS 16, *) else { return }
+    var outer = superview
+    while let view = outer {
+      if view is UITableViewCell || view is UICollectionViewCell {
+        // The cell of a collection view would be seen to grow otherwise.
+        return UIView.performWithoutAnimation { view.invalidateIntrinsicContentSize() }
+      }
+      outer = view.superview
     }
   }
 
@@ -204,8 +233,10 @@ open class HView: UIView {
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
+        invalidateSizeOfEnclosingCell()
       }
     }
+    hasWidth = true
     node.whileLayingOut {
       node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
       node.layout(0, 0, width, height)
@@ -220,14 +251,21 @@ open class HView: UIView {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     updateInheritedDirection()
     let scale = pixelScale
-    node.whileLayingOut { node.measure(.unspecified, .unspecified) }
+    let most = preferredMaxLayoutWidth.pixels(scale)
+    let widthSpec =
+      most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
+    node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
-    if bounds.width > 0 {
+    if hasWidth && bounds.width > 0 {
       forWidth = bounds.width.nearestPixels(scale)
-      let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
-      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+    } else if most > 0 {
+      forWidth = most
     }
+    // Even if that is the width it came to, as what fills it may have been measured before that was
+    // known, and still have the height for less.
+    let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
+    node.whileLayingOut { node.measure(exactWidth, .unspecified) }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
     return CGSize(width: intrinsicSide(width) / scale, height: intrinsicSide(height) / scale)
