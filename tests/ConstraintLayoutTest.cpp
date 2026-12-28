@@ -372,6 +372,28 @@ TEST(ConstraintLayout, DisconnectsWhatNoLongerFitsInAnAlignedFlow) {
   }
 }
 
+// Before it is measured again a flow is solved with the lines it had.
+TEST(ConstraintLayout, KeepsTheSizeOfAFlowThatGetsAnotherOrientation) {
+  ConstraintLayout layout;
+  TestView views[3] = {{40, 10}, {40, 10}, {40, 10}};
+  for (int32_t i = 0; i < 3; ++i) add(layout, views[i], i + 1, params(kWrap, kWrap));
+  Flow flow;
+  flow.setReferencedIds({1, 2, 3});
+  flow.setWrapMode(Flow::WrapMode::Chain);
+  flow.setMaxElementsWrap(2);
+  add(layout, flow, 4, params(Params::kMatchConstraint, Params::kMatchConstraint, [](Params& p) {
+        atTopLeft(p);
+        p.rightToRight = kParent;
+        p.bottomToBottom = kParent;
+      }));
+  layout.measure(MeasureSpec::atMost(200), MeasureSpec::exactly(100));
+  flow.setOrientation(Flow::Orientation::Vertical);
+  for (int i = 0; i < 2; ++i) {
+    measureAndLayout(layout, MeasureSpec::atMost(200), MeasureSpec::exactly(101));
+    EXPECT_EQ(flow.getWidth(), 80);
+  }
+}
+
 TEST(ConstraintLayout, HasTwoFlowsWithEachOther) {
   ConstraintLayout layout;
   TestView a(20, 10);
