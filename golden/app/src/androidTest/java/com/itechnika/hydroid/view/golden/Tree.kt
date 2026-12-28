@@ -688,11 +688,8 @@ class Tree(
             if (chance(30)) int(3, random.nextInt(4), flow::setVerticalAlign)
             if (chance(50)) int(4, random.nextInt(20), flow::setHorizontalGap)
             if (chance(50)) int(5, random.nextInt(20), flow::setVerticalGap)
-            if (chance(40)) {
-                int(6, random.nextInt(1, 4), flow::setMaxElementsWrap)
-            } else if (wrapMode == Flow.WRAP_ALIGNED) {
-                measureOnce = true
-            }
+            if (wrapMode == Flow.WRAP_ALIGNED) measureOnce = true
+            if (chance(40)) int(6, random.nextInt(1, 4), flow::setMaxElementsWrap)
             if (chance(40)) int(7, random.nextInt(3), flow::setHorizontalStyle)
             if (chance(40)) int(8, random.nextInt(3), flow::setVerticalStyle)
             if (chance(10)) int(9, random.nextInt(3), flow::setFirstHorizontalStyle)

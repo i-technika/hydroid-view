@@ -7,7 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -39,6 +41,8 @@ class LayoutDumpTest {
         val file = File(context.filesDir, "golden/$name.txt")
         file.parentFile!!.mkdirs()
         var failed = 0
+        val console = System.err
+        System.setErr(solverErrors)
         file.bufferedWriter().use { out ->
             for (case in 0 until CASES) {
                 // A case only depends on its number.
@@ -49,6 +53,7 @@ class LayoutDumpTest {
                 for (line in lines) out.write("$line\n")
             }
         }
+        System.setErr(console)
         check(failed < CASES / 10) { "$failed cases of $name failed" }
     }
 
@@ -74,13 +79,27 @@ class LayoutDumpTest {
         return result
     }
 
+    /**
+     * A ConstraintLayout catches what its solver throws, prints it, and goes on with what is left of the
+     * equations, those of the next layout included. Where the views are then says nothing.
+     */
+    private val solverErrors = object : PrintStream(ByteArrayOutputStream()) {
+        @Volatile var any = false
+
+        override fun println(value: Any?) {
+            any = true
+        }
+    }
+
     private fun case(random: Random, root: Kind, nested: List<Kind>, helpers: Boolean): List<String> {
         val tree = Tree(context, random, root, nested, helpers)
         val lines = tree.lines.mapTo(ArrayList()) { it.toString() }
+        solverErrors.any = false
         fun pass(width: Int, height: Int) {
             val view = tree.root
             view.measure(width, height)
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            if (solverErrors.any) throw IllegalStateException("The solver has failed")
             lines += "M $width $height ${view.measuredWidthAndState} ${view.measuredHeightAndState}"
             lines += tree.nodes.joinToString(" ", "F ") { frame(it.view) }
         }
