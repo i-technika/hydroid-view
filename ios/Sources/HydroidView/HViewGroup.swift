@@ -97,6 +97,7 @@ open class HViewGroup: HView {
   open override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
     node.remove(subview.hydroidNode)
+    HView.requestLayoutOfRoots(in: subview)
   }
 
   open override func bringSubviewToFront(_ view: UIView) {

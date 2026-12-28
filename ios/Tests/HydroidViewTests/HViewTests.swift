@@ -764,6 +764,79 @@ final class HViewTests: XCTestCase {
     assertFrame(box, 80, 0, 10, 10)
   }
 
+  /// A group with a view of UIKit in it, which has a row in it with a box.
+  private func makeCard() -> (group: HFrameLayout, card: UIView, row: HLinearLayout, box: Box) {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    group.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    return (group, card, row, box)
+  }
+
+  func testFollowsTheGroupAroundWhenUIKitChangesItsDirection() {
+    let (group, _, _, box) = makeCard()
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    group.semanticContentAttribute = .forceRightToLeft
+    group.requestLayout()
+    group.layoutIfNeeded()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundWhenThatOneMoves() {
+    let (group, card, _, box) = makeCard()
+    group.layoutIfNeeded()
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    outer.layoutDirection = .rtl
+    let holder = UIView()
+    outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    holder.addSubview(group)
+    outer.layoutIfNeeded()
+    outer.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    // And once there is no group around it.
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    let plain = UIView(frame: points(0, 0, 200, 200))
+    plain.addSubview(card)
+    plain.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundInAWindow() {
+    let (group, card, row, box) = makeCard()
+    group.layoutIfNeeded()
+    card.removeFromSuperview()
+    row.layoutIfNeeded()
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    outer.layoutDirection = .rtl
+    let holder = UIView()
+    outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+    let window = UIWindow(frame: points(0, 0, 300, 300))
+    window.addSubview(outer)
+    window.layoutIfNeeded()
+    holder.addSubview(card)
+    window.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testHasItsDirectionBeforeTheGroupAroundIsMeasured() {
+    let (group, _, row, _) = makeCard()
+    group.semanticContentAttribute = .forceRightToLeft
+    _ = row.sizeThatFits(.zero)
+    XCTAssertTrue(row.isLayoutRtl)
+    group.layoutDirection = .ltr
+    _ = row.sizeThatFits(.zero)
+    XCTAssertFalse(row.isLayoutRtl)
+  }
+
   func testLetsAGroupLayOutInItsOwnWay() {
     let stairs = Stairs(frame: points(0, 0, 90, 90))
     let label = makeLabel("text")
