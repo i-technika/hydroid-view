@@ -77,6 +77,7 @@ open class HRelativeLayout: HViewGroup {
     }
 
     /// The `viewId` the rule is about, -1 for one about the layout, or 0 where there is none.
+    /// A layout turns the rules of the start and the end into those of the left and the right.
     public func getRule(_ rule: Rule) -> Int32 {
       hydroid_view_params_get_rule(handle, rule.rawValue)
     }

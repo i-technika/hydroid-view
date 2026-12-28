@@ -50,7 +50,9 @@ final class HLayoutsTests: XCTestCase {
     assertFrame(icon, 200, 20, 30, 30)
 
     XCTAssertEqual(below.getRule(.below), title.viewId)
-    XCTAssertEqual(atEnd.getRule(.alignParentEnd), HView.noId)
+    // The layout has resolved the end, as Android does.
+    XCTAssertEqual(atEnd.getRule(.alignParentEnd), 0)
+    XCTAssertEqual(atEnd.getRule(.alignParentRight), -1)
     below.removeRule(.alignLeft)
     XCTAssertEqual(below.getRule(.alignLeft), 0)
     icon.layoutParams = below

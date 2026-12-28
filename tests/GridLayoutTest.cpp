@@ -191,7 +191,7 @@ TEST(GridLayout, WorksWithManyLines) {
 TEST(GridLayout, RefusesCellsItCannotHave) {
   EXPECT_THROW(Spec(-1), std::invalid_argument);
   EXPECT_THROW(Spec(0, -1), std::invalid_argument);
-  EXPECT_THROW(Spec(std::numeric_limits<int32_t>::max()), std::invalid_argument);
+  EXPECT_THROW(Spec{std::numeric_limits<int32_t>::max()}, std::invalid_argument);
 
   GridLayout grid;
   grid.setColumnCount(2);
