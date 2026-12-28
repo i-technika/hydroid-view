@@ -2,6 +2,7 @@ package com.itechnika.hydroid.view.golden
 
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -58,7 +59,13 @@ class Tree(
     /** Whether a ConstraintLayout has guidelines, barriers and so on. */
     private val withHelpers: Boolean,
 ) {
-    class Node(val view: View, private val line: StringBuilder) {
+    class Node(val view: View, var line: StringBuilder) {
+        /** Where the view was at first, and how to make other params for it there. */
+        var home: ViewGroup? = null
+        var params: ((Node) -> ViewGroup.LayoutParams)? = null
+        /** The same for one that is something only to this very layout, as a guideline. */
+        var ownParams: ((Node) -> ViewGroup.LayoutParams)? = null
+
         fun put(token: String) {
             line.append(' ').append(token)
         }
@@ -69,6 +76,9 @@ class Tree(
     private var nextId = 1
     private val contents = HashMap<Node, Int>()
 
+    /** Whether the views were laid out, and are changed now. */
+    private var changing = false
+
     private fun chance(percent: Int) = random.nextInt(100) < percent
     private fun <T> pick(vararg values: T) = values[random.nextInt(values.size)]
     private fun flag(value: Boolean) = if (value) 1 else 0
@@ -76,7 +86,9 @@ class Tree(
     // ---- Views
 
     /** Makes a view, has [add] put it in its parent, and then makes its children. */
-    private fun make(kind: Kind, depth: Int, add: ((Node) -> Unit)?): Node {
+    private fun make(
+        kind: Kind, depth: Int, start: String = "V $depth", add: ((Node) -> Unit)?,
+    ): Node {
         val view = when (kind) {
             Kind.LEAF -> Leaf(context)
             Kind.FRAME -> FrameLayout(context)
@@ -93,7 +105,7 @@ class Tree(
             Kind.GROUP -> Group(context)
             Kind.FLOW -> Flow(context)
         }
-        val line = StringBuilder("V $depth ${kind.number}")
+        val line = StringBuilder("$start ${kind.number}")
         val node = Node(view, line)
         lines += line
         nodes += node
@@ -140,10 +152,12 @@ class Tree(
             is ConstraintLayout -> setUpConstraint(node, view)
         }
         add?.invoke(node)
+        node.home = view.parent as? ViewGroup
         when (view) {
             is TableRow -> repeat(random.nextInt(1, 5)) { child(depth, view) { rowParams(it) } }
             is TableLayout -> repeat(random.nextInt(1, 5)) {
                 make(if (chance(85)) Kind.TABLE_ROW else Kind.LEAF, depth + 1) { row ->
+                    row.params = ::tableParams
                     view.addView(row.view, tableParams(row))
                 }
             }
@@ -164,6 +178,7 @@ class Tree(
         }
         return make(kind, depth + 1) {
             if (id != 0) it.id(id)
+            it.params = params
             parent.addView(it.view, params(it))
         }
     }
@@ -216,6 +231,10 @@ class Tree(
         if (chance(70)) param(101, margin()) { params.topMargin = it }
         if (chance(70)) param(102, margin()) { params.rightMargin = it }
         if (chance(70)) param(103, margin()) { params.bottomMargin = it }
+        // A view that comes to a parent with a direction gets its own later in Android than here, and
+        // params that were resolved for the wrong one before have lost margins.
+        val resolved = view.isLayoutDirectionResolved
+        if (changing && params is ConstraintLayout.LayoutParams && !resolved) return
         if (chance(30)) param(104, margin()) { params.marginStart = it }
         if (chance(30)) param(105, margin()) { params.marginEnd = it }
     }
@@ -581,11 +600,8 @@ class Tree(
         if (withHelpers && free.isNotEmpty() && chance(20)) adds += {
             make(Kind.PLACEHOLDER, depth + 1) { node ->
                 node.id(nextId++)
-                val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
-                node.margins(constraints.params)
-                constraints.connect(false, listOf(Target(0, false)))
-                constraints.connect(true, listOf(Target(0, false)))
-                layout.addView(node.view, constraints.params)
+                node.ownParams = ::placeholderParams
+                layout.addView(node.view, placeholderParams(node))
                 contents[node] = free.random(random)
             }
         }
@@ -612,6 +628,7 @@ class Tree(
                 if (direction == 1 && rank > 0 && chance(12)) {
                     constraints.int(pick(12, 12, 13, 14), ranked[random.nextInt(rank)])
                     if (chance(30)) constraints.int(17, random.nextInt(20))
+                    if (changing && chance(40)) constraints.int(24, random.nextInt(30))
                 } else {
                     constraints.connect(direction == 1, targets)
                 }
@@ -644,16 +661,29 @@ class Tree(
     private fun guideline(layout: ConstraintLayout, depth: Int, id: Int, orientation: Int) {
         make(Kind.GUIDELINE, depth + 1) { node ->
             node.id(id)
-            val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
-            constraints.int(51, orientation)
-            when (random.nextInt(3)) {
-                0 -> constraints.int(52, random.nextInt(150))
-                1 -> constraints.int(53, random.nextInt(150))
-                else -> constraints.float(87, pick(0f, 0.3f, 0.5f, 1f))
-            }
-            if (chance(20)) constraints.int(54, 0)
-            layout.addView(node.view, constraints.params)
+            node.ownParams = { guidelineParams(it, orientation) }
+            layout.addView(node.view, guidelineParams(node, orientation))
         }
+    }
+
+    private fun guidelineParams(node: Node, orientation: Int): ConstraintLayout.LayoutParams {
+        val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
+        constraints.int(51, orientation)
+        when (random.nextInt(3)) {
+            0 -> constraints.int(52, random.nextInt(150))
+            1 -> constraints.int(53, random.nextInt(150))
+            else -> constraints.float(87, pick(0f, 0.3f, 0.5f, 1f))
+        }
+        if (chance(20)) constraints.int(54, 0)
+        return constraints.params
+    }
+
+    private fun placeholderParams(node: Node): ConstraintLayout.LayoutParams {
+        val constraints = Constraints(node, WRAP_CONTENT, WRAP_CONTENT)
+        node.margins(constraints.params)
+        constraints.connect(false, listOf(Target(0, false)))
+        constraints.connect(true, listOf(Target(0, false)))
+        return constraints.params
     }
 
     private fun barrier(layout: ConstraintLayout, depth: Int, id: Int, type: Int, members: List<Int>) {
@@ -737,8 +767,249 @@ class Tree(
         }
     }
 
+    // ---- After the views were laid out
+
+    /** Changes something, and gives the lines that say what. */
+    fun change(): List<String> {
+        changing = true
+        after.clear()
+        while (true) {
+            val line = when (random.nextInt(100)) {
+                in 0..29 -> changeParams()
+                in 30..41 -> remove()
+                in 42..56 -> addLeaf()
+                in 57..69 -> move()
+                in 70..81 -> set(nodes.random(random)) { node ->
+                    node.int(3, random.nextInt(3)) { node.view.layoutDirection = it }
+                    connectAgain(node.view)
+                }
+                in 82..88 -> set(nodes.drop(1).filter(::hasOwnVisibility).randomOrNull(random)) { node ->
+                    node.int(0, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { node.view.visibility = it }
+                }
+                in 89..91 -> changeOwn(nodes.filter { it.view is Placeholder }.randomOrNull(random))
+                else -> changeOwn(nodes.random(random))
+            }
+            if (line != null) return listOf(line) + after
+        }
+    }
+
+    // Where hydroid-view does more after a change than Android, the lines after it have both do that.
+
+    private val after = ArrayList<String>()
+
+    private fun requestLayout(view: View) {
+        after += "S ${nodes.indexOfFirst { it.view === view }} l"
+        view.requestLayout()
+    }
+
+    /**
+     * A view that is gone keeps its request for a layout, so those above it do not hear of the ones of
+     * the views in it. Android then has the sizes they were measured with before.
+     */
+    private fun tellAbove(parent: View) {
+        val gone = generateSequence(parent) { it.parent as? View }.lastOrNull { it.visibility == View.GONE }
+        (gone?.parent as? View)?.let(::requestLayout)
+    }
+
+    /**
+     * A ConstraintLayout only makes its constraints again if one of its children has requested a layout,
+     * and not for one that has left, or for another direction.
+     */
+    private fun connectAgain(changed: View) {
+        for (view in nodes.map { it.view }) {
+            if (view is TableRow && isIn(view, changed)) renewParams(view)
+            if (view !is ConstraintLayout || view.childCount == 0) continue
+            if (isIn(view, changed)) requestLayout(view.getChildAt(0))
+        }
+    }
+
+    /** What a view was connected to in a ConstraintLayout goes on with that view, unless this ends it. */
+    private fun disconnect(view: View) {
+        (view.layoutParams as? ConstraintLayout.LayoutParams)?.reset()
+    }
+
+    /** The content of a placeholder stays out of the layout, even without that placeholder, unless this ends it. */
+    private fun empty(placeholder: Placeholder) {
+        val content = placeholder.content ?: return
+        val visibility = content.visibility
+        val id = content.id
+        placeholder.setContentId(View.NO_ID)
+        placeholder.setContentId(id)
+        content.visibility = visibility
+    }
+
+    /**
+     * The params of a child with a gravity to the right keep how far that is once it is one to the left,
+     * as after a change of the direction, unless they are new ones.
+     */
+    private fun renewParams(row: TableRow) {
+        for (index in 0 until row.childCount) {
+            val child = row.getChildAt(index)
+            val old = child.layoutParams as TableRow.LayoutParams
+            if (!Gravity.isHorizontal(old.gravity)) continue
+            child.layoutParams = TableRow.LayoutParams(old as ViewGroup.MarginLayoutParams).apply {
+                column = old.column
+                span = old.span
+                weight = old.weight
+                gravity = old.gravity
+            }
+            requestLayout(child)
+        }
+    }
+
+    /** A TableRow only finds out which child is in which column again as children come and go. */
+    private fun findColumns(row: TableRow) {
+        val child = View(context)
+        row.addView(child)
+        row.removeView(child)
+    }
+
+    /**
+     * What a table makes of the params of another layout. By itself Android leaves out all but the size,
+     * and has a span of 0 in a row.
+     */
+    private fun tableParams(parent: ViewGroup, old: ViewGroup.LayoutParams): ViewGroup.LayoutParams {
+        val margins = old as ViewGroup.MarginLayoutParams
+        val params = when {
+            parent is TableRow && old !is TableRow.LayoutParams ->
+                TableRow.LayoutParams(margins).apply {
+                    column = -1
+                    span = 1
+                }
+            parent is TableLayout && old !is TableLayout.LayoutParams -> TableLayout.LayoutParams(margins)
+            else -> return old
+        }
+        if (old is LinearLayout.LayoutParams) {
+            params.weight = old.weight
+            params.gravity = old.gravity
+        }
+        return params
+    }
+
+    private fun hasOwnVisibility(node: Node) =
+        node.view is Leaf || node.view is ViewGroup || node.view is Group
+
+    private fun set(node: Node?, change: (Node) -> Unit): String? {
+        node ?: return null
+        val start = "S ${nodes.indexOf(node)}"
+        node.line = StringBuilder(start)
+        change(node)
+        if (node.line.length == start.length) return null
+        (node.view.parent as? View)?.let(::tellAbove)
+        return node.line.toString()
+    }
+
+    /**
+     * Not of a barrier, a flow or a group: with other params Android does not have it as one, until it is
+     * added to the layout again.
+     */
+    private fun changeParams(): String? {
+        val nodes = nodes.filter { (it.params ?: it.ownParams) != null && it.view.parent === it.home }
+        return set(nodes.randomOrNull(random)) {
+            disconnect(it.view)
+            it.view.layoutParams = (it.params ?: it.ownParams)!!(it)
+            (it.home as? TableRow)?.let(::findColumns)
+        }
+    }
+
+    private fun remove(): String? {
+        val node = nodes.drop(1).filter { it.view.parent != null }.randomOrNull(random) ?: return null
+        removeFromParent(node.view)
+        return "R ${nodes.indexOf(node)}"
+    }
+
+    private fun removeFromParent(view: View) {
+        val parent = view.parent as? ViewGroup ?: return
+        for (index in 0 until parent.childCount) {
+            val placeholder = parent.getChildAt(index) as? Placeholder ?: continue
+            if (view === placeholder || view === placeholder.content) empty(placeholder)
+        }
+        disconnect(view)
+        parent.removeView(view)
+        if (parent is ConstraintLayout && parent.childCount > 0) requestLayout(parent.getChildAt(0))
+        tellAbove(parent)
+    }
+
+    /** One with params as those of a view that is or was there. */
+    private fun addLeaf(): String? {
+        val like = nodes.filter { it.params != null }.randomOrNull(random) ?: return null
+        val parent = like.home!!
+        val index = random.nextInt(-1, parent.childCount + 1)
+        val start = "A ${nodes.indexOfFirst { it.view === parent }} $index"
+        return make(Kind.LEAF, 3, start) {
+            it.params = like.params
+            parent.addView(it.view, index, like.params!!(it))
+            tellAbove(parent)
+        }.line.toString()
+    }
+
+    /** Also takes back one that was removed. */
+    private fun move(): String? {
+        val node = nodes.drop(1).randomOrNull(random) ?: return null
+        val view = node.view
+        val parent = if (node.params == null || chance(70)) {
+            node.home!!
+        } else {
+            // A TableRow that has left its table still has the widths of the columns of that one.
+            nodes.map { it.view }.filterIsInstance<ViewGroup>()
+                .filter { !isIn(it, view) && (view !is TableRow || it is TableLayout) }
+                .randomOrNull(random) ?: return null
+        }
+        if (isIn(parent, view)) return null
+        removeFromParent(view)
+        val index = random.nextInt(-1, parent.childCount + 1)
+        parent.addView(view, index, tableParams(parent, view.layoutParams))
+        connectAgain(view)
+        tellAbove(parent)
+        return "B ${nodes.indexOf(node)} ${nodes.indexOfFirst { it.view === parent }} $index"
+    }
+
+    private fun isIn(view: View, other: View) =
+        generateSequence(view) { it.parent as? View }.any { it === other }
+
+    /** What only some views have. */
+    private fun changeOwn(changed: Node?) = set(changed) { node ->
+        when (val view = node.view) {
+            is Leaf -> {
+                setUp(node, view)
+                view.requestLayout()
+            }
+            is Placeholder -> if (chance(50)) {
+                node.int(801, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { view.emptyVisibility = it }
+                requestLayout(view)
+            } else {
+                node.int(800, pick(-1, contents.getValue(node))) { view.setContentId(it) }
+            }
+            // A barrier, a flow or a group, which has the views it is about now changed the next time that
+            // its own visibility is set.
+            is ConstraintHelper -> {
+                val views = nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view }
+                // With none to show a flow in Android goes on with the largest it had, even if that is not
+                // one of its own any more.
+                if (view !is Flow || views.any { it.visibility != View.GONE }) {
+                    node.references(views.map { it.id })
+                    requestLayout(view)
+                }
+            }
+            is LinearLayout -> if (chance(70)) {
+                // Android throws for one with no baseline, but not for the first.
+                val children = (0 until view.childCount).filter { it == 0 || view.getChildAt(it).baseline != -1 }
+                if (children.isNotEmpty()) {
+                    node.int(303, children.random(random)) { view.baselineAlignedChildIndex = it }
+                }
+            } else {
+                node.int(301, gravity()) { view.gravity = it }
+            }
+            is ViewGroup -> {
+                val sides = List(4) { random.nextInt(25) }
+                node.put("P${sides.joinToString(",")}")
+                view.setPadding(sides[0], sides[1], sides[2], sides[3])
+            }
+        }
+    }
+
     // Last, as it needs all of the above.
-    val root = make(rootKind, 0, null).view
+    val root = make(rootKind, 0, add = null).view
 
     init {
         for (index in nodes.indices) setUpLater(index)
