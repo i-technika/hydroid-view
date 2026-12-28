@@ -31,9 +31,10 @@ open class HView: UIView {
   /// The `viewId` of a view that has none.
   public static let noId: Int32 = -1
 
-  private static var lastGeneratedId: Int32 = 0
+  private static var lastGeneratedId: Int32 = 0x3FFF_FFFF
 
-  /// A `viewId` this has not given out before.
+  /// A `viewId` this has not given out before, from 0x40000000 on. The ones below are for the app to
+  /// choose, and those of resources, from 0x7F000000 on, are far above.
   public static func generateViewId() -> Int32 {
     lastGeneratedId += 1
     return lastGeneratedId
@@ -137,7 +138,12 @@ open class HView: UIView {
   private func requestLayoutOfEnclosingGroup() {
     var inner: UIView = self
     while let outer = inner.superview {
-      if outer is HViewGroup { return inner.requestLayout() }
+      if outer is HViewGroup {
+        // A layout that is running forgets it for the root, but not for the groups in between.
+        // Those would not tell the root of the next one then.
+        if !HNode.isLayingOut(outer) { inner.requestLayout() }
+        return
+      }
       inner = outer
     }
   }
@@ -187,20 +193,20 @@ open class HView: UIView {
     guard isLayoutRoot else { return }
     updateInheritedDirection()
     let scale = pixelScale
-    let width = Int32((bounds.width * scale).rounded())
-    let height = Int32((bounds.height * scale).rounded())
+    let width = bounds.width.nearestPixels(scale)
+    let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
 
     // The height was for another width, which matters to what wraps its lines.
     if let last = intrinsic, last.forWidth != width {
-      HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
       }
     }
-    HNode.whileLayingOut {
+    node.whileLayingOut {
       node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
       node.layout(0, 0, width, height)
     }
@@ -214,13 +220,13 @@ open class HView: UIView {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     updateInheritedDirection()
     let scale = pixelScale
-    HNode.whileLayingOut { node.measure(.unspecified, .unspecified) }
+    node.whileLayingOut { node.measure(.unspecified, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
     if bounds.width > 0 {
-      forWidth = Int32((bounds.width * scale).rounded())
+      forWidth = bounds.width.nearestPixels(scale)
       let widthSpec = HMeasureSpec(size: forWidth, mode: .exactly)
-      HNode.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
@@ -243,7 +249,7 @@ open class HView: UIView {
       return pixels > 0 && pixels < 0x3FFF_FFFF
         ? HMeasureSpec(size: Int32(pixels), mode: .atMost) : .unspecified
     }
-    HNode.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
+    node.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
     return CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
   }

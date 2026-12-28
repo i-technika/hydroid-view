@@ -13,14 +13,22 @@ final class HNode {
   /// The size a native view came with, for one that has no other.
   private let originalSize: CGSize
 
-  /// Whether a layout is running, which moves views about without that being a request for another.
-  private(set) static var isLayingOut = false
+  /// The roots whose layouts are running, the innermost one last.
+  private static var layingOut: [HNode] = []
 
-  static func whileLayingOut(_ body: () -> Void) {
-    let wasLayingOut = isLayingOut
-    isLayingOut = true
+  /// For a root to measure or lay out itself in.
+  func whileLayingOut(_ body: () -> Void) {
+    HNode.layingOut.append(self)
     body()
-    isLayingOut = wasLayingOut
+    HNode.layingOut.removeLast()
+  }
+
+  /// Whether a layout of the tree the view is in is running, which moves views about without that
+  /// being a request for another. One in a view of UIKit in that tree is in a tree of its own.
+  static func isLayingOut(_ view: UIView) -> Bool {
+    var root = view
+    while let group = root.superview as? HViewGroup { root = group }
+    return layingOut.contains { $0.view === root }
   }
 
   init(view: UIView, kind: hydroid_view_kind) {
@@ -313,6 +321,16 @@ extension HMeasureSpec {
 extension CGFloat {
   /// The pixels that hold this many points, without one more for an error in the last digits.
   func pixels(_ scale: CGFloat) -> Int32 {
-    Int32(Swift.min(Swift.max((self * scale - 0.01).rounded(.up), 0), 0x3FFF_FFFF))
+    (self * scale - 0.01).rounded(.up).inMeasureSpec
+  }
+
+  /// The pixels closest to this many points.
+  func nearestPixels(_ scale: CGFloat) -> Int32 {
+    (self * scale).rounded().inMeasureSpec
+  }
+
+  /// What there is room for in a measure spec.
+  private var inMeasureSpec: Int32 {
+    Int32(Swift.min(Swift.max(self, 0), 0x3FFF_FFFF))
   }
 }

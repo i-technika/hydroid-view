@@ -427,3 +427,31 @@ TEST(Flow, AlignsRowsAndColumns) {
   EXPECT_EQ(frame(*flow.widgets[2]), (Frame{0, 15, 40, 10}));
   EXPECT_EQ(frame(*flow.widgets[3]), (Frame{50, 10, 10, 20}));
 }
+
+// The other sides of the guideline are at 0, and not where the guideline is.
+TEST(Flow, HasNoPlaceForAGuidelineOfTheOtherOrientation) {
+  for (const size_t orientation : {kHorizontal, kVertical}) {
+    Layout layout(200, 100);
+    ConstraintWidget& a = layout.addChild(20, 10);
+    ConstraintWidget& b = layout.addChild(20, 10);
+    Guideline guideline;
+    guideline.setOrientation(Guideline::kHorizontalLine);
+    guideline.setBegin(30);
+    layout.root.add(guideline);
+    Flow flow;
+    flow.orientation = orientation;
+    for (ConstraintWidget* widget : {&a, static_cast<ConstraintWidget*>(&guideline), &b}) {
+      flow.add(widget);
+    }
+    layout.root.add(flow);
+    flow.behaviour = {Behaviour::WrapContent, Behaviour::WrapContent};
+    fillWidth(flow, layout.root);
+    connect(flow, Type::Top, layout.root, Type::Top);
+    connect(flow, Type::Bottom, layout.root, Type::Bottom);
+    layout.solve();
+    const bool isRow = orientation == kHorizontal;
+    EXPECT_EQ(frame(flow), isRow ? (Frame{80, 45, 40, 10}) : (Frame{90, 40, 20, 20}));
+    EXPECT_EQ(frame(a), isRow ? (Frame{80, 45, 20, 10}) : (Frame{90, 20, 20, 10}));
+    EXPECT_EQ(frame(b), isRow ? (Frame{0, 45, 20, 10}) : (Frame{90, 0, 20, 10}));
+  }
+}

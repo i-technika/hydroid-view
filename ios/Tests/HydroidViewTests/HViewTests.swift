@@ -31,6 +31,18 @@ private class Box: HView {
   }
 }
 
+/// Does something once it has laid out its subviews.
+private class Telling: HFrameLayout {
+  var tell: () -> Void = {}
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    super.onLayout(changed, left, top, right, bottom)
+    tell()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -581,6 +593,21 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(column.bounds.height, 32 / scale, accuracy: 0.001)
   }
 
+  func testTakesASizeThatIsLargerThanThereIsRoomFor() {
+    let limit = CGFloat(0xFF_FFFF) / scale
+    let column = HLinearLayout(.vertical)
+    let box = HView()
+    column.addView(box, HLinearLayout.LayoutParams(width: match, height: match))
+    column.frame = CGRect(x: 0, y: 0, width: 50, height: CGFloat.greatestFiniteMagnitude)
+    column.layoutIfNeeded()
+    XCTAssertEqual(box.frame.height, limit, accuracy: 1)
+
+    column.frame = CGRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: 50)
+    XCTAssertEqual(column.intrinsicContentSize.height, 0)
+    column.layoutIfNeeded()
+    XCTAssertEqual(box.frame.width, limit, accuracy: 1)
+  }
+
   func testTellsTheGroupAroundTheViewItIsIn() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let card = UIView()
@@ -603,6 +630,66 @@ final class HViewTests: XCTestCase {
     box.requestLayout()
     group.layoutIfNeeded()
     assertFrame(card, 0, 0, 90, 45)
+  }
+
+  func testKeepsARequestFromTheLayoutOfAnotherTree() {
+    for isNested in [false, true] {
+      let group = Telling(frame: points(0, 0, 900, 900))
+      let other = HFrameLayout(frame: points(0, 0, 900, 900))
+      let label = makeLabel("a")
+      other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      if isNested {
+        let card = UIView()
+        card.addSubview(other)
+        group.addView(card, HFrameLayout.LayoutParams(width: match, height: match))
+        group.layoutIfNeeded()
+      }
+      other.layoutIfNeeded()
+      let width = label.frame.width
+
+      group.tell = {
+        group.tell = {}
+        label.text = "a longer text"
+        other.setNeedsLayout()
+      }
+      group.requestLayout()
+      group.layoutIfNeeded()
+      other.layoutIfNeeded()
+      XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
+    }
+  }
+
+  func testHearsOfARequestAfterOneFromTheLayoutAround() {
+    let outer = Telling(frame: points(0, 0, 900, 900))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let inner = HFrameLayout()
+    let box = Box(60, 30)
+    inner.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    inner.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(inner)
+    NSLayoutConstraint.activate([
+      inner.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      inner.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      inner.topAnchor.constraint(equalTo: card.topAnchor),
+      inner.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    middle.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    outer.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 30)
+
+    outer.tell = {
+      outer.tell = {}
+      box.wanted.height = 60
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    box.wanted.height = 90
+    box.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 90)
   }
 
   // MARK: - Subviews

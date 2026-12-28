@@ -191,6 +191,10 @@ TEST(LinearLayout, HasTheBaselineOfAChild) {
   EXPECT_EQ(column.getBaseline(), 17);
   column.setGravity(gravity::kBottom);
   EXPECT_EQ(column.getBaseline(), 87);
+  EXPECT_THROW(column.setBaselineAlignedChildIndex(-2), std::out_of_range);
+  column.setBaselineAlignedChildIndex(-1);
+  EXPECT_EQ(column.getBaselineAlignedChildIndex(), -1);
+  EXPECT_EQ(column.getBaseline(), -1);
 }
 
 TEST(LinearLayout, GivesItsWidthToThoseThatMatchIt) {
