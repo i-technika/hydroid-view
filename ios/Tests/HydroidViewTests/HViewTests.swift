@@ -243,6 +243,18 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(fitting().height, withLines.height + 200 / scale, accuracy: 0.01)
   }
 
+  func testForgetsTheSizeFromBeforeAChange() {
+    let column = HLinearLayout(.vertical)
+    let box = HView()
+    box.minimumHeight = 10
+    column.addSubview(box)
+    XCTAssertEqual(column.sizeThatFits(.zero).height, 10 / scale, accuracy: 0.01)
+    box.minimumHeight = 100
+    column.frame = points(0, 0, 50, 50)
+    column.layoutIfNeeded()
+    XCTAssertEqual(column.sizeThatFits(.zero).height, 100 / scale, accuracy: 0.01)
+  }
+
   func testTellsOfChangesAfterItsSizeWasReadInAWindow() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
     window.isHidden = false

@@ -126,6 +126,29 @@ TEST(View, AsksTheRootAgainAfterAMeasureWithNoLayout) {
   EXPECT_EQ(root.requests, 2);
 }
 
+TEST(View, ForgetsTheSizesFromBeforeAChangeAfterAMeasureWithNoLayout) {
+  Root root;
+  FrameLayout groups[2];
+  TestView views[] = {{20, 10}, {20, 10}};
+  for (size_t i = 0; i < 2; ++i) {
+    groups[i].addView(&views[i]);
+    root.addView(&groups[i], -1, std::make_shared<FrameLayout::LayoutParams>(-2, -2));
+    views[i].setLayoutParams(std::make_shared<FrameLayout::LayoutParams>(-2, -2));
+  }
+  root.measure(kUnspecified, kUnspecified);
+  EXPECT_EQ(root.getMeasuredHeight(), 10);
+
+  // The second one is requested with no measure since the first.
+  for (TestView& view : views) {
+    view.wantedHeight = 100;
+    view.requestLayout();
+  }
+  measureAndLayout(root, 50, 50);
+  root.measure(kUnspecified, kUnspecified);
+  EXPECT_EQ(root.getMeasuredHeight(), 100);
+  for (const FrameLayout& group : groups) EXPECT_EQ(group.getMeasuredHeight(), 100);
+}
+
 TEST(View, DoesNotAskTheRootAgainDuringItsMeasureOrLayout) {
   class Asking : public View {
    protected:
