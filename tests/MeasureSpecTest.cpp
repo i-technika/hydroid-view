@@ -28,6 +28,9 @@ TEST(MeasureSpec, AdjustStopsAtZero) {
   EXPECT_EQ(MeasureSpec::exactly(10).adjust(-4), MeasureSpec::exactly(6));
   EXPECT_EQ(MeasureSpec::atMost(10).adjust(-11), MeasureSpec::atMost(0));
   EXPECT_EQ(MeasureSpec::unspecified(10).adjust(-4), MeasureSpec::unspecified(10));
+  // The sum wraps around to below 0, as Java's int does.
+  EXPECT_EQ(MeasureSpec::exactly(0x3fffffff).adjust(std::numeric_limits<int32_t>::max()),
+            MeasureSpec::exactly(0));
 }
 
 TEST(MeasureSpec, ToString) {
@@ -39,6 +42,7 @@ TEST(MeasureSpec, ToString) {
 
 TEST(MeasureSpec, ResolveSize) {
   EXPECT_EQ(resolveSizeAndState(20, MeasureSpec::atMost(10), 0), 10 | kMeasuredStateTooSmall);
+  EXPECT_EQ(resolveSizeAndState(10, MeasureSpec::atMost(10), 0), 10);
   EXPECT_EQ(resolveSizeAndState(5, MeasureSpec::atMost(10), 0), 5);
   EXPECT_EQ(resolveSizeAndState(20, MeasureSpec::exactly(10), 0), 10);
   EXPECT_EQ(resolveSizeAndState(20, MeasureSpec::unspecified(10), 0), 20);

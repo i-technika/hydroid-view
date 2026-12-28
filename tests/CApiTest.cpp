@@ -16,5 +16,7 @@ TEST(CApi, HasTheSpecsOfTheCore) {
   EXPECT_EQ(hydroid_view_measure_spec_size(spec), 7);
   EXPECT_EQ(hydroid_view_resolve_size_and_state(9, spec, 0),
             7 | hydroid::view::kMeasuredStateTooSmall);
+  EXPECT_EQ(hydroid_view_resolve_size_and_state(5, spec, hydroid::view::kMeasuredStateTooSmall),
+            5 | hydroid::view::kMeasuredStateTooSmall);
   EXPECT_EQ(hydroid_view_get_default_size(3, spec), 7);
 }

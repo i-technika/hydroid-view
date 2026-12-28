@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # The version is that of core/include/hydroid/view/Version.h, as the Swift package compiles the same
 # headers with no CMake to generate one.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS core/include/hydroid/view/Version.h)
 file(STRINGS core/include/hydroid/view/Version.h hydroid_view_version_line
   REGEX "^#define HYDROID_VIEW_VERSION ")
 if(NOT hydroid_view_version_line MATCHES "\"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
