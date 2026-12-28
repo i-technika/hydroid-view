@@ -13,14 +13,22 @@ final class HNode {
   /// The size a native view came with, for one that has no other.
   private let originalSize: CGSize
 
-  /// Whether a layout is running, which moves views about without that being a request for another.
-  private(set) static var isLayingOut = false
+  /// The roots whose layouts are running, the innermost one last.
+  private static var layingOut: [HNode] = []
 
-  static func whileLayingOut(_ body: () -> Void) {
-    let wasLayingOut = isLayingOut
-    isLayingOut = true
+  /// For a root to measure or lay out itself in.
+  func whileLayingOut(_ body: () -> Void) {
+    HNode.layingOut.append(self)
     body()
-    isLayingOut = wasLayingOut
+    HNode.layingOut.removeLast()
+  }
+
+  /// Whether a layout of the tree the view is in is running, which moves views about without that
+  /// being a request for another. One in a view of UIKit in that tree is in a tree of its own.
+  static func isLayingOut(_ view: UIView) -> Bool {
+    var root = view
+    while let group = root.superview as? HViewGroup { root = group }
+    return layingOut.contains { $0.view === root }
   }
 
   init(view: UIView, kind: hydroid_view_kind) {
@@ -42,11 +50,14 @@ final class HNode {
 
   private let context: UnsafeMutablePointer<Unmanaged<HNode>?>
 
-  private static let setLocaleLayoutDirection: Void = {
+  /// The direction of the language the app is in.
+  static let isLocaleRtl: Bool = {
     let language = Bundle.main.preferredLocalizations.first ?? "en"
-    hydroid_view_set_locale_layout_direction(
-      Locale.characterDirection(forLanguage: language) == .rightToLeft)
+    return Locale.characterDirection(forLanguage: language) == .rightToLeft
   }()
+
+  private static let setLocaleLayoutDirection: Void =
+    hydroid_view_set_locale_layout_direction(isLocaleRtl)
 
   private static func from(_ context: UnsafeMutableRawPointer?) -> HNode? {
     context?.assumingMemoryBound(to: Unmanaged<HNode>?.self).pointee?.takeUnretainedValue()

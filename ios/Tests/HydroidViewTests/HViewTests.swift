@@ -31,6 +31,18 @@ private class Box: HView {
   }
 }
 
+/// Does something once it has laid out its subviews.
+private class Telling: HFrameLayout {
+  var tell: () -> Void = {}
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    super.onLayout(changed, left, top, right, bottom)
+    tell()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -805,6 +817,66 @@ final class HViewTests: XCTestCase {
     assertFrame(card, 0, 0, 90, 45)
   }
 
+  func testKeepsARequestFromTheLayoutOfAnotherTree() {
+    for isNested in [false, true] {
+      let group = Telling(frame: points(0, 0, 900, 900))
+      let other = HFrameLayout(frame: points(0, 0, 900, 900))
+      let label = makeLabel("a")
+      other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      if isNested {
+        let card = UIView()
+        card.addSubview(other)
+        group.addView(card, HFrameLayout.LayoutParams(width: match, height: match))
+        group.layoutIfNeeded()
+      }
+      other.layoutIfNeeded()
+      let width = label.frame.width
+
+      group.tell = {
+        group.tell = {}
+        label.text = "a longer text"
+        other.setNeedsLayout()
+      }
+      group.requestLayout()
+      group.layoutIfNeeded()
+      other.layoutIfNeeded()
+      XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
+    }
+  }
+
+  func testHearsOfARequestAfterOneFromTheLayoutAround() {
+    let outer = Telling(frame: points(0, 0, 900, 900))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let inner = HFrameLayout()
+    let box = Box(60, 30)
+    inner.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    inner.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(inner)
+    NSLayoutConstraint.activate([
+      inner.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      inner.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      inner.topAnchor.constraint(equalTo: card.topAnchor),
+      inner.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    middle.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    outer.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 30)
+
+    outer.tell = {
+      outer.tell = {}
+      box.wanted.height = 60
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    box.wanted.height = 90
+    box.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 90)
+  }
+
   // MARK: - Subviews
 
   func testKeepsTheOrderOfTheSubviews() {
@@ -920,6 +992,143 @@ final class HViewTests: XCTestCase {
     row.layoutDirection = .ltr
     row.layoutIfNeeded()
     assertFrame(box, 5, 0, 10, 10)
+  }
+
+  func testHasTheDirectionOfTheGroupAroundTheViewItIsIn() {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    middle.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    group.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(card, 100, 0, 100, 100)
+    XCTAssertTrue(row.isLayoutRtl)
+    assertFrame(box, 80, 0, 10, 10)
+
+    group.layoutDirection = .ltr
+    group.layoutIfNeeded()
+    XCTAssertFalse(row.isLayoutRtl)
+    assertFrame(box, 0, 0, 10, 10)
+
+    row.semanticContentAttribute = .forceRightToLeft
+    row.requestLayout()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.semanticContentAttribute = .unspecified
+    row.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.layoutDirection = .inherit
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    let other = HFrameLayout(frame: points(0, 0, 200, 200))
+    other.layoutDirection = .rtl
+    other.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    other.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  /// A group with a view of UIKit in it, which has a row in it with a box.
+  private func makeCard() -> (group: HFrameLayout, card: UIView, row: HLinearLayout, box: Box) {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    group.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    return (group, card, row, box)
+  }
+
+  func testFollowsTheGroupAroundWhenUIKitChangesItsDirection() {
+    let (group, _, _, box) = makeCard()
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    group.semanticContentAttribute = .forceRightToLeft
+    group.requestLayout()
+    group.layoutIfNeeded()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundWhenThatOneMoves() {
+    let (group, card, _, box) = makeCard()
+    group.layoutIfNeeded()
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    outer.layoutDirection = .rtl
+    let holder = UIView()
+    outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    holder.addSubview(group)
+    outer.layoutIfNeeded()
+    outer.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    // And once there is no group around it.
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    let plain = UIView(frame: points(0, 0, 200, 200))
+    plain.addSubview(card)
+    plain.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundInAWindow() {
+    let window = UIWindow(frame: points(0, 0, 300, 300))
+    // In views of UIKit, as an HViewGroup tells what is in those that come and go.
+    let holders = [HView.LayoutDirection.ltr, .rtl].map { direction -> UIView in
+      let group = HFrameLayout(frame: points(0, 0, 300, 300))
+      group.layoutDirection = direction
+      let holder = UIView()
+      group.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+      window.addSubview(group)
+      return holder
+    }
+    let (_, card, _, box) = makeCard()
+    card.removeFromSuperview()
+    holders[0].addSubview(card)
+    window.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    card.removeFromSuperview()
+    holders[1].addSubview(card)
+    window.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testHearsOfItsSubviewsOnceItIsInNoGroup() {
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    let card = UIView()
+    card.addSubview(HFrameLayout())
+    row.addView(box)
+    row.addView(card, HLinearLayout.LayoutParams(width: 20, height: 20))
+    outer.addView(row, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    row.removeFromSuperview()
+    box.wanted.width = 30
+    box.requestLayout()
+    row.layoutIfNeeded()
+    assertFrame(box, 0, 0, 30, 10)
+  }
+
+  func testHasItsDirectionBeforeTheGroupAroundIsMeasured() {
+    let (group, _, row, _) = makeCard()
+    group.semanticContentAttribute = .forceRightToLeft
+    _ = row.sizeThatFits(.zero)
+    XCTAssertTrue(row.isLayoutRtl)
+    group.layoutDirection = .ltr
+    _ = row.sizeThatFits(.zero)
+    XCTAssertFalse(row.isLayoutRtl)
   }
 
   func testLetsAGroupLayOutInItsOwnWay() {
