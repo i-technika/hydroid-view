@@ -329,6 +329,23 @@ final class HLayoutsTests: XCTestCase {
     XCTAssertNil(copy.goneStartMargin)
   }
 
+  func testGivesViewsOtherIdsThanTheApp() {
+    let layout = constraintLayout(200, 100)
+    let views = (1...3).map { id -> UIView in
+      let view = box(10, 10)
+      view.viewId = Int32(id)
+      layout.addView(view)
+      return view
+    }
+    let referenced = box(50, 10)
+    layout.addView(referenced)
+    let barrier = HBarrier()
+    barrier.side = .right
+    barrier.addView(referenced)
+    XCTAssertFalse(views.contains { $0.viewId == referenced.viewId })
+    XCTAssertGreaterThanOrEqual(referenced.viewId, 0x4000_0000)
+  }
+
   func testConnectsToGuidelinesAndBarriers() {
     let layout = constraintLayout(200, 100)
     let guideline = HGuideline(.vertical)

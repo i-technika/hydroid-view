@@ -59,6 +59,8 @@ class Flow : public VirtualLayout, public FlowSettings {
 
  private:
   struct Line {
+    // Of the flow as it was measured.
+    size_t orientation = kHorizontal;
     // The ones the line is between, by orientation, and the padding to those.
     PerOrientation<ConstraintAnchor*> from{};
     PerOrientation<ConstraintAnchor*> to{};
@@ -84,17 +86,21 @@ class Flow : public VirtualLayout, public FlowSettings {
   void measureAligned(Int max, PerOrientation<Int>& measured);
   size_t alignedIndex(size_t column, size_t row) const;
 
-  void connectLine(Line& line, size_t index, bool isRtl);
-  void connectAcross(Line& line, size_t index, bool mirrored);
+  void connectLine(const Line& line, size_t index, bool isLast, bool isRtl);
+  void connectAcross(const Line& line, size_t index, bool isLast, bool mirrored);
   void alignInLine(const Line& line, ConstraintWidget& widget, ConstraintWidget& baselineWidget,
                    bool isOnlyLine, bool mirrored);
   void connectAligned(bool isRtl);
 
-  // Those that are not gone.
+  // Those that are not gone, and whether there were others.
   std::vector<ConstraintWidget*> shown_;
+  bool hadGone_ = false;
   std::vector<Line> lines_;
   std::vector<ConstraintWidget*> biggestOfColumns_;
   std::vector<ConstraintWidget*> biggestOfRows_;
+  // Whether there were any of these two, ever.
+  bool wasAligned_ = false;
+  bool measuring_ = false;
 };
 
 }  // namespace hydroid::view::constraint
