@@ -262,7 +262,9 @@ TYPED_TEST(LayoutPassTest, LetsAChildChangeTheChildrenAsItIsAskedForItsBaseline)
   const bool alignsAll = std::is_same_v<TypeParam, GridLayout> ||
                          std::is_same_v<TypeParam, RelativeLayout> ||
                          std::is_same_v<TypeParam, ConstraintLayout>;
-  if (alignsAll) EXPECT_GE(acted, 2 * 3 * 2);
+  if (alignsAll) {
+    EXPECT_GE(acted, 2 * 3 * 2);
+  }
 }
 
 // The params of the new parent have none of what the old one looks for in them.
@@ -391,51 +393,59 @@ TEST(LayoutPass, LetsAChildChangeTheGroupThatHidesIt) {
 
 // The layout around is not done with the helper yet as the one in it takes it.
 TEST(LayoutPass, LetsAChildMoveAHelperToALayoutInItsLayout) {
-  for (const bool isFlow : {true, false}) {
-    for (int call = 1; call <= 3; ++call) {
-      SCOPED_TRACE(std::to_string(call) + (isFlow ? ", flow" : ", barrier"));
-      Tree<ConstraintLayout> tree({1, 2, 3});
-      Tree<ConstraintLayout> inner({8, 9});
-      inner.root.setId(7);
-      tree.root.addView(&inner.root, -1, paramsFor<ConstraintLayout>(7));
-      for (const auto& view : inner.views) {
-        view->setLayoutParams(std::make_shared<ConstraintLayout::LayoutParams>(
-            LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
-      }
-
-      Flow flow;
-      flow.setOrientation(Flow::Orientation::Vertical);
-      flow.setVerticalStyle(Flow::ChainStyle::Packed);
-      flow.setVerticalGap(7);
-      Barrier barrier;
-      barrier.setType(Barrier::Type::Bottom);
-      barrier.setMargin(7);
-      ConstraintHelper& helper = isFlow ? static_cast<ConstraintHelper&>(flow) : barrier;
-      helper.setId(5);
-      helper.setReferencedIds({1, 2, 3, 8});
-      if (isFlow) helper.setReferencedIds({1, 2, 3, 8, 9});
-      tree.root.addView(&helper);
-      if (!isFlow) {
-        const auto params = std::make_shared<ConstraintLayout::LayoutParams>(
-            LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
-        params->topToBottom = 5;
-        inner.views[1]->setLayoutParams(params);
-      }
-
-      ActingView& actor = *tree.views[1];
-      actor.act(When::Measure, call, [&] {
-        tree.root.removeView(&helper);
-        inner.root.addView(&helper);
-      });
-      tree.run();
-      if (!actor.hasActed()) continue;
-      tree.root.requestLayout();
-      inner.root.requestLayout();
-      tree.run();
-      // It still has what was set on it.
-      EXPECT_EQ(inner.views[1]->getTop() - inner.views[0]->getBottom(), 7);
-      EXPECT_EQ(barrier.getMargin(), 7);
+  for (int variant = 0; variant < 24; ++variant) {
+    const bool isFlow = variant % 2 == 0;
+    const bool fills = variant / 2 % 2 == 0;
+    const int32_t index = variant / 4 % 2 == 0 ? 0 : -1;
+    const int call = variant / 8 + 1;
+    SCOPED_TRACE(std::to_string(call) + ", at " + std::to_string(index) +
+                 (isFlow ? ", flow" : ", barrier") + (fills ? ", fills" : ""));
+    Tree<ConstraintLayout> tree({1, 2, 3});
+    Tree<ConstraintLayout> inner({8, 9});
+    inner.root.setId(7);
+    tree.root.addView(&inner.root, -1, paramsFor<ConstraintLayout>(7));
+    for (const auto& view : inner.views) {
+      view->setLayoutParams(std::make_shared<ConstraintLayout::LayoutParams>(
+          LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
     }
+
+    Flow flow;
+    flow.setOrientation(Flow::Orientation::Vertical);
+    flow.setVerticalStyle(Flow::ChainStyle::Packed);
+    flow.setVerticalGap(7);
+    Barrier barrier;
+    barrier.setType(Barrier::Type::Bottom);
+    barrier.setMargin(7);
+    ConstraintHelper& helper = isFlow ? static_cast<ConstraintHelper&>(flow) : barrier;
+    helper.setId(5);
+    helper.setReferencedIds({1, 2, 3, 8});
+    if (isFlow) helper.setReferencedIds({1, 2, 3, 8, 9});
+    const auto own = paramsFor<ConstraintLayout>(1);
+    own->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
+    own->width = own->height = fills ? 0 : LayoutParams::kWrapContent;
+    tree.root.addView(&helper, index, own);
+    if (!isFlow) {
+      const auto params = std::make_shared<ConstraintLayout::LayoutParams>(
+          LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+      params->topToBottom = 5;
+      inner.views[1]->setLayoutParams(params);
+    }
+
+    ActingView& actor = *tree.views[1];
+    actor.act(When::Measure, call, [&] {
+      tree.root.removeView(&helper);
+      inner.root.addView(&helper, -1,
+                         std::make_shared<ConstraintLayout::LayoutParams>(
+                             LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent)));
+    });
+    tree.run();
+    if (!actor.hasActed()) continue;
+    tree.root.requestLayout();
+    inner.root.requestLayout();
+    tree.run();
+    // It still has what was set on it.
+    EXPECT_EQ(inner.views[1]->getTop() - inner.views[0]->getBottom(), 7);
+    EXPECT_EQ(barrier.getMargin(), 7);
   }
 }
 

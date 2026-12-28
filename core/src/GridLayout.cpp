@@ -148,7 +148,7 @@ Int GridLayout::alignmentValue(Alignment alignment, const View& child, Int size)
     case Alignment::Baseline: {
       if (isGone(child)) return 0;
       const auto baseline = baselines_.find(&child);
-      return baseline == baselines_.end() ? kUndefined : baseline->second;
+      return baseline == baselines_.end() ? Int(kUndefined) : baseline->second;
     }
     case Alignment::Fill:
     case Alignment::Undefined: break;
