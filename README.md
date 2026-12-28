@@ -28,4 +28,5 @@ xcodebuild test -scheme hydroid-view -destination 'platform=iOS Simulator,name=i
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE). The layouts are ported from the Android Open Source
+Project; [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) has its notice.

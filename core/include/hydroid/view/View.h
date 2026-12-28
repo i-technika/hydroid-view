@@ -1,0 +1,153 @@
+// Copyright (C) 2006 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, View of AOSP's android17-qpr2-release.
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+
+#include "hydroid/view/Int.h"
+#include "hydroid/view/LayoutDirection.h"
+#include "hydroid/view/LayoutParams.h"
+#include "hydroid/view/MeasureSpec.h"
+
+namespace hydroid::view {
+
+class ViewGroup;
+
+// With the values of View.VISIBLE, INVISIBLE and GONE.
+enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
+
+// The size and position of a view, which android.view.View has the names and the rules of. All
+// sizes are in pixels.
+//
+// This is not the view on the screen: that is a view of the platform (a UIView), which has one of
+// these and keeps the tree of these the same as the tree of its own. So a View owns neither its
+// parent nor its children, and one that is destroyed leaves both. All use is on the UI thread.
+//
+// What Android throws an exception for throws one here: std::logic_error or a subclass.
+class View {
+ public:
+  View() = default;
+  View(const View&) = delete;
+  View& operator=(const View&) = delete;
+  virtual ~View();
+
+  ViewGroup* getParent() const { return parent_; }
+
+  // `params` stays the caller's too, as in Android: after a change to it, set it again.
+  void setLayoutParams(std::shared_ptr<LayoutParams> params);
+  const std::shared_ptr<LayoutParams>& getLayoutParams() const { return params_; }
+
+  void setVisibility(Visibility visibility);
+  Visibility getVisibility() const { return visibility_; }
+
+  void setMinimumWidth(int32_t width);
+  void setMinimumHeight(int32_t height);
+  int32_t getMinimumWidth() const { return minWidth_; }
+  int32_t getMinimumHeight() const { return minHeight_; }
+
+  void setPadding(int32_t left, int32_t top, int32_t right, int32_t bottom);
+  void setPaddingRelative(int32_t start, int32_t top, int32_t end, int32_t bottom);
+  Int getPaddingLeft();
+  Int getPaddingTop() const { return paddingTop_; }
+  Int getPaddingRight();
+  Int getPaddingBottom() const { return paddingBottom_; }
+  Int getPaddingStart() { return isLayoutRtl() ? getPaddingRight() : getPaddingLeft(); }
+  Int getPaddingEnd() { return isLayoutRtl() ? getPaddingLeft() : getPaddingRight(); }
+
+  void setLayoutDirection(LayoutDirection direction);
+  LayoutDirection getRawLayoutDirection() const { return rawDirection_; }
+  // Ltr or Rtl. Ltr until it is resolved, which measure() does.
+  LayoutDirection getLayoutDirection() const { return direction_; }
+  bool isLayoutRtl() const { return direction_ == LayoutDirection::Rtl; }
+  bool isLayoutDirectionInherited() const { return rawDirection_ == LayoutDirection::Inherit; }
+  // What a view with no parent here inherits: that of the platform's view it is in.
+  void setInheritedLayoutDirection(LayoutDirection direction);
+  // What LayoutDirection::Locale is, for all views. Views already resolved keep theirs.
+  static void setLocaleLayoutDirection(LayoutDirection direction);
+  virtual bool resolveRtlPropertiesIfNeeded();
+  virtual void resetRtlProperties();
+
+  void measure(MeasureSpec widthSpec, MeasureSpec heightSpec);
+  Int getMeasuredWidth() const { return measuredWidth_ & kMeasuredSizeMask; }
+  Int getMeasuredHeight() const { return measuredHeight_ & kMeasuredSizeMask; }
+  Int getMeasuredWidthAndState() const { return measuredWidth_; }
+  Int getMeasuredHeightAndState() const { return measuredHeight_; }
+  // The state of the width in the top byte and that of the height in the second lowest.
+  int32_t getMeasuredState() const;
+
+  void layout(Int left, Int top, Int right, Int bottom);
+  Int getLeft() const { return left_; }
+  Int getTop() const { return top_; }
+  Int getRight() const { return right_; }
+  Int getBottom() const { return bottom_; }
+  Int getWidth() const { return right_ - left_; }
+  Int getHeight() const { return bottom_ - top_; }
+
+  // Measures and lays out again, this view and those above it, the next time.
+  virtual void requestLayout();
+  void forceLayout();
+  bool isLayoutRequested() const { return forceLayout_; }
+
+  // From the top of the view to the baseline of its text, or -1.
+  virtual int32_t getBaseline() { return -1; }
+
+ protected:
+  // Has to call setMeasuredDimension.
+  virtual void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec);
+  virtual void onLayout(bool /*changed*/, Int /*left*/, Int /*top*/, Int /*right*/,
+                        Int /*bottom*/) {}
+  virtual void onSizeChanged(Int /*width*/, Int /*height*/, Int /*oldWidth*/, Int /*oldHeight*/) {}
+  virtual void onRtlPropertiesChanged(LayoutDirection) {}
+  // The view has a new position or size, for the platform to give its own view.
+  virtual void onFrameChanged() {}
+  // requestLayout() has come to this view and it has no parent here, so the platform has to see to
+  // it that measure() and layout() are called.
+  virtual void onRootLayoutRequested() {}
+
+  void setMeasuredDimension(Int width, Int height);
+  virtual Int getSuggestedMinimumWidth() { return minWidth_; }
+  virtual Int getSuggestedMinimumHeight() { return minHeight_; }
+
+ private:
+  friend class ViewGroup;
+
+  static constexpr int32_t kUndefinedPadding = std::numeric_limits<int32_t>::min();
+
+  bool resolveLayoutDirection();
+  void resolvePadding();
+  void setResolvedPadding(Int left, Int top, Int right, Int bottom);
+  bool setFrame(Int left, Int top, Int right, Int bottom);
+
+  ViewGroup* parent_ = nullptr;
+  std::shared_ptr<LayoutParams> params_;
+  Visibility visibility_ = Visibility::Visible;
+
+  Int left_, top_, right_, bottom_;
+  Int minWidth_, minHeight_;
+
+  Int paddingLeft_, paddingTop_, paddingRight_, paddingBottom_;
+  Int userPaddingLeft_, userPaddingRight_;
+  Int paddingStart_ = kUndefinedPadding;
+  Int paddingEnd_ = kUndefinedPadding;
+  bool paddingResolved_ = false;
+
+  LayoutDirection rawDirection_ = LayoutDirection::Inherit;
+  LayoutDirection rootDirection_ = LayoutDirection::Ltr;
+  LayoutDirection direction_ = LayoutDirection::Ltr;
+  bool directionResolved_ = false;
+
+  Int measuredWidth_, measuredHeight_;
+  MeasureSpec oldWidthSpec_ = MeasureSpec::fromBits(std::numeric_limits<int32_t>::min());
+  MeasureSpec oldHeightSpec_ = MeasureSpec::fromBits(std::numeric_limits<int32_t>::min());
+  std::unordered_map<uint64_t, uint64_t> measureCache_;
+  bool measuredDimensionSet_ = false;
+  bool measureNeededBeforeLayout_ = false;
+  bool layoutRequired_ = false;
+  bool forceLayout_ = false;
+};
+
+}  // namespace hydroid::view

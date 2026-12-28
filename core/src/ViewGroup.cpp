@@ -1,0 +1,127 @@
+// Copyright (C) 2006 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, ViewGroup of AOSP's android17-qpr2-release.
+
+#include "hydroid/view/ViewGroup.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+
+namespace hydroid::view {
+
+ViewGroup::~ViewGroup() {
+  while (!children_.empty()) detach(children_.size() - 1);
+}
+
+View* ViewGroup::getChildAt(int32_t index) const {
+  return index < 0 || index >= getChildCount() ? nullptr : children_[static_cast<size_t>(index)];
+}
+
+int32_t ViewGroup::indexOfChild(const View* child) const {
+  const auto found = std::find(children_.begin(), children_.end(), child);
+  return found == children_.end() ? -1 : static_cast<int32_t>(found - children_.begin());
+}
+
+void ViewGroup::addView(View* child, int32_t index) {
+  if (!child) throw std::invalid_argument("Cannot add a null child view to a ViewGroup");
+  addView(child, index,
+          child->getLayoutParams() ? child->getLayoutParams() : generateDefaultLayoutParams());
+}
+
+void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams> params) {
+  if (!child) throw std::invalid_argument("Cannot add a null child view to a ViewGroup");
+  if (!params) throw std::invalid_argument("The layout params cannot be null");
+  if (child->parent_) {
+    throw std::logic_error(
+        "The specified child already has a parent. You must call removeView() on the child's "
+        "parent first.");
+  }
+  if (index > getChildCount()) throw std::out_of_range("The index is above the number of children");
+
+  requestLayout();
+  if (!checkLayoutParams(*params)) params = generateLayoutParams(params);
+  child->setLayoutParams(std::move(params));
+  children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
+  child->parent_ = this;
+  if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+}
+
+void ViewGroup::removeView(View* child) {
+  const int32_t index = indexOfChild(child);
+  if (index < 0) return;
+  detach(static_cast<size_t>(index));
+  requestLayout();
+}
+
+void ViewGroup::detach(size_t index) {
+  View* child = children_[index];
+  children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
+  child->parent_ = nullptr;
+  if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+}
+
+bool ViewGroup::resolveRtlPropertiesIfNeeded() {
+  if (!View::resolveRtlPropertiesIfNeeded()) return false;
+  for (View* child : children_) {
+    if (child->isLayoutDirectionInherited()) child->resolveRtlPropertiesIfNeeded();
+  }
+  return true;
+}
+
+void ViewGroup::resetRtlProperties() {
+  View::resetRtlProperties();
+  for (View* child : children_) {
+    if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  }
+}
+
+std::shared_ptr<LayoutParams> ViewGroup::generateDefaultLayoutParams() {
+  return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+}
+
+std::shared_ptr<LayoutParams> ViewGroup::generateLayoutParams(
+    const std::shared_ptr<LayoutParams>& source) {
+  return source;
+}
+
+MeasureSpec ViewGroup::getChildMeasureSpec(MeasureSpec spec, Int padding, int32_t dimension) {
+  if (dimension >= 0) return MeasureSpec::exactly(dimension);
+  const Int size = max(0, spec.size() - padding);
+  if (dimension == LayoutParams::kMatchParent) return {size, spec.mode()};
+  if (dimension == LayoutParams::kWrapContent) {
+    return {size,
+            spec.mode() == MeasureSpec::Mode::Exactly ? MeasureSpec::Mode::AtMost : spec.mode()};
+  }
+  return MeasureSpec::unspecified(0);
+}
+
+void ViewGroup::measureChildren(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  for (View* child : children_) {
+    if (child->getVisibility() != Visibility::Gone) measureChild(*child, widthSpec, heightSpec);
+  }
+}
+
+void ViewGroup::measureChild(View& child, MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  const LayoutParams& params = *child.getLayoutParams();
+  child.measure(
+      getChildMeasureSpec(widthSpec, getPaddingLeft() + getPaddingRight(), params.width),
+      getChildMeasureSpec(heightSpec, getPaddingTop() + getPaddingBottom(), params.height));
+}
+
+void ViewGroup::measureChildWithMargins(View& child, MeasureSpec widthSpec, Int widthUsed,
+                                        MeasureSpec heightSpec, Int heightUsed) {
+  const MarginLayoutParams* params = child.getLayoutParams()->asMargin();
+  if (!params) throw std::logic_error("The layout params of the child have no margins");
+  child.measure(getChildMeasureSpec(widthSpec,
+                                    getPaddingLeft() + getPaddingRight() + params->leftMargin +
+                                        params->rightMargin + widthUsed,
+                                    params->width),
+                getChildMeasureSpec(heightSpec,
+                                    getPaddingTop() + getPaddingBottom() + params->topMargin +
+                                        params->bottomMargin + heightUsed,
+                                    params->height));
+}
+
+}  // namespace hydroid::view

@@ -2,7 +2,13 @@ include(GoogleTest)
 
 add_executable(hydroid-view-tests
   CApiTest.cpp
-  MeasureSpecTest.cpp)
+  FrameLayoutTest.cpp
+  GravityTest.cpp
+  IntTest.cpp
+  LayoutParamsTest.cpp
+  LinearLayoutTest.cpp
+  MeasureSpecTest.cpp
+  ViewTest.cpp)
 target_link_libraries(hydroid-view-tests PRIVATE hydroid::view-core GTest::gtest_main)
 target_compile_definitions(hydroid-view-tests PRIVATE
   HYDROID_VIEW_PROJECT_VERSION="${PROJECT_VERSION}")

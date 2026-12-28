@@ -1,0 +1,257 @@
+// Copyright (C) 2006 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, View of AOSP's android17-qpr2-release.
+
+#include "hydroid/view/View.h"
+
+#include <stdexcept>
+#include <utility>
+
+#include "hydroid/view/ViewGroup.h"
+
+namespace hydroid::view {
+
+namespace {
+
+constexpr int32_t kMeasuredHeightStateShift = 16;
+
+LayoutDirection localeDirection = LayoutDirection::Ltr;
+
+uint64_t pack(int32_t high, int32_t low) {
+  return static_cast<uint64_t>(static_cast<uint32_t>(high)) << 32 | static_cast<uint32_t>(low);
+}
+
+}  // namespace
+
+View::~View() {
+  if (!parent_) return;
+  ViewGroup* parent = parent_;
+  parent->detach(static_cast<size_t>(parent->indexOfChild(this)));
+  parent->requestLayout();
+}
+
+void View::setLayoutParams(std::shared_ptr<LayoutParams> params) {
+  if (!params) throw std::invalid_argument("The layout params cannot be null");
+  // Android would fail at the next layout, on casting them.
+  if (parent_ && !parent_->checkLayoutParams(*params)) {
+    throw std::invalid_argument("The layout params are not of the kind of the parent");
+  }
+  params_ = std::move(params);
+  params_->resolveLayoutDirection(direction_);
+  if (parent_) parent_->requestLayout();
+  requestLayout();
+}
+
+void View::setVisibility(Visibility visibility) {
+  if (visibility == visibility_) return;
+  const bool goneChanged = visibility == Visibility::Gone || visibility_ == Visibility::Gone;
+  visibility_ = visibility;
+  if (goneChanged) requestLayout();
+}
+
+void View::setMinimumWidth(int32_t width) {
+  minWidth_ = width;
+  requestLayout();
+}
+
+void View::setMinimumHeight(int32_t height) {
+  minHeight_ = height;
+  requestLayout();
+}
+
+void View::setPadding(int32_t left, int32_t top, int32_t right, int32_t bottom) {
+  paddingResolved_ = false;
+  paddingStart_ = kUndefinedPadding;
+  paddingEnd_ = kUndefinedPadding;
+  userPaddingLeft_ = left;
+  userPaddingRight_ = right;
+  setResolvedPadding(left, top, right, bottom);
+}
+
+void View::setPaddingRelative(int32_t start, int32_t top, int32_t end, int32_t bottom) {
+  paddingResolved_ = false;
+  paddingStart_ = start;
+  paddingEnd_ = end;
+  userPaddingLeft_ = isLayoutRtl() ? end : start;
+  userPaddingRight_ = isLayoutRtl() ? start : end;
+  setResolvedPadding(userPaddingLeft_, top, userPaddingRight_, bottom);
+}
+
+Int View::getPaddingLeft() {
+  if (!paddingResolved_) resolvePadding();
+  return paddingLeft_;
+}
+
+Int View::getPaddingRight() {
+  if (!paddingResolved_) resolvePadding();
+  return paddingRight_;
+}
+
+void View::resolvePadding() {
+  const Int left = isLayoutRtl() ? paddingEnd_ : paddingStart_;
+  const Int right = isLayoutRtl() ? paddingStart_ : paddingEnd_;
+  setResolvedPadding(left != kUndefinedPadding ? left : userPaddingLeft_, paddingTop_,
+                     right != kUndefinedPadding ? right : userPaddingRight_, paddingBottom_);
+  paddingResolved_ = true;
+}
+
+void View::setResolvedPadding(Int left, Int top, Int right, Int bottom) {
+  if (paddingLeft_ == left && paddingTop_ == top && paddingRight_ == right &&
+      paddingBottom_ == bottom) {
+    return;
+  }
+  paddingLeft_ = left;
+  paddingTop_ = top;
+  paddingRight_ = right;
+  paddingBottom_ = bottom;
+  requestLayout();
+}
+
+void View::setLayoutDirection(LayoutDirection direction) {
+  if (direction == rawDirection_) return;
+  rawDirection_ = direction;
+  resetRtlProperties();
+  resolveRtlPropertiesIfNeeded();
+  requestLayout();
+}
+
+void View::setInheritedLayoutDirection(LayoutDirection direction) {
+  if (direction == rootDirection_) return;
+  rootDirection_ = direction;
+  if (parent_ || !isLayoutDirectionInherited()) return;
+  resetRtlProperties();
+  resolveRtlPropertiesIfNeeded();
+  requestLayout();
+}
+
+void View::setLocaleLayoutDirection(LayoutDirection direction) { localeDirection = direction; }
+
+bool View::resolveRtlPropertiesIfNeeded() {
+  if (directionResolved_ && paddingResolved_) return false;
+  if (!directionResolved_) {
+    // The padding may have been resolved for the direction the view had until now.
+    if (resolveLayoutDirection()) paddingResolved_ = false;
+    if (params_) params_->resolveLayoutDirection(direction_);
+  }
+  if (!paddingResolved_) resolvePadding();
+  onRtlPropertiesChanged(direction_);
+  return true;
+}
+
+void View::resetRtlProperties() {
+  direction_ = LayoutDirection::Ltr;
+  directionResolved_ = false;
+  paddingResolved_ = false;
+}
+
+bool View::resolveLayoutDirection() {
+  switch (rawDirection_) {
+    case LayoutDirection::Inherit:
+      // Left to right for now, and resolved once the parent is.
+      if (parent_ && !parent_->directionResolved_) return false;
+      direction_ = parent_ ? parent_->direction_ : rootDirection_;
+      break;
+    case LayoutDirection::Locale: direction_ = localeDirection; break;
+    case LayoutDirection::Ltr:
+    case LayoutDirection::Rtl: direction_ = rawDirection_; break;
+  }
+  directionResolved_ = true;
+  return true;
+}
+
+void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
+
+  // A view that already has the exact size asked for is not measured again.
+  const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;
+  const bool exactly = widthSpec.mode() == MeasureSpec::Mode::Exactly &&
+                       heightSpec.mode() == MeasureSpec::Mode::Exactly;
+  const bool matchesSize =
+      getMeasuredWidth() == widthSpec.size() && getMeasuredHeight() == heightSpec.size();
+  const bool needsLayout = specChanged && (!exactly || !matchesSize);
+
+  if (forceLayout_ || needsLayout) {
+    measuredDimensionSet_ = false;
+    resolveRtlPropertiesIfNeeded();
+
+    const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
+    if (cached == measureCache_.end()) {
+      onMeasure(widthSpec, heightSpec);
+      measureNeededBeforeLayout_ = false;
+      if (!measuredDimensionSet_) {
+        throw std::logic_error("onMeasure() did not call setMeasuredDimension()");
+      }
+    } else {
+      setMeasuredDimension(static_cast<int32_t>(static_cast<uint32_t>(cached->second >> 32)),
+                           static_cast<int32_t>(static_cast<uint32_t>(cached->second)));
+      // The children have the sizes of another spec.
+      measureNeededBeforeLayout_ = true;
+    }
+    layoutRequired_ = true;
+  }
+
+  oldWidthSpec_ = widthSpec;
+  oldHeightSpec_ = heightSpec;
+  measureCache_[key] = pack(measuredWidth_, measuredHeight_);
+}
+
+void View::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthSpec),
+                       getDefaultSize(getSuggestedMinimumHeight(), heightSpec));
+}
+
+void View::setMeasuredDimension(Int width, Int height) {
+  measuredWidth_ = width;
+  measuredHeight_ = height;
+  measuredDimensionSet_ = true;
+}
+
+int32_t View::getMeasuredState() const {
+  return (measuredWidth_ & kMeasuredStateMask) |
+         ((measuredHeight_ >> kMeasuredHeightStateShift) &
+          (kMeasuredStateMask >> kMeasuredHeightStateShift));
+}
+
+void View::layout(Int left, Int top, Int right, Int bottom) {
+  if (measureNeededBeforeLayout_) {
+    onMeasure(oldWidthSpec_, oldHeightSpec_);
+    measureNeededBeforeLayout_ = false;
+  }
+  const bool changed = setFrame(left, top, right, bottom);
+  if (changed || layoutRequired_) {
+    onLayout(changed, left, top, right, bottom);
+    layoutRequired_ = false;
+  }
+  forceLayout_ = false;
+}
+
+bool View::setFrame(Int left, Int top, Int right, Int bottom) {
+  if (left_ == left && top_ == top && right_ == right && bottom_ == bottom) return false;
+  const Int oldWidth = getWidth();
+  const Int oldHeight = getHeight();
+  left_ = left;
+  top_ = top;
+  right_ = right;
+  bottom_ = bottom;
+  if (getWidth() != oldWidth || getHeight() != oldHeight) {
+    onSizeChanged(getWidth(), getHeight(), oldWidth, oldHeight);
+  }
+  onFrameChanged();
+  return true;
+}
+
+void View::requestLayout() {
+  forceLayout();
+  if (!parent_) {
+    onRootLayoutRequested();
+  } else if (!parent_->isLayoutRequested()) {
+    parent_->requestLayout();
+  }
+}
+
+void View::forceLayout() {
+  measureCache_.clear();
+  forceLayout_ = true;
+}
+
+}  // namespace hydroid::view

@@ -1,0 +1,212 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <stdexcept>
+
+#include "TestView.h"
+#include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/View.h"
+
+using namespace hydroid::view;
+
+namespace {
+
+class Root : public FrameLayout {
+ public:
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+class Forgetful : public View {
+ protected:
+  void onMeasure(MeasureSpec, MeasureSpec) override {}
+};
+
+constexpr auto kUnspecified = MeasureSpec::unspecified();
+
+}  // namespace
+
+TEST(View, TakesItsMinimumSizeOrAllThereIs) {
+  View view;
+  view.setMinimumWidth(30);
+  view.measure(kUnspecified, MeasureSpec::atMost(50));
+  EXPECT_EQ(view.getMeasuredWidth(), 30);
+  EXPECT_EQ(view.getMeasuredHeight(), 50);
+}
+
+TEST(View, MeasuresOnlyForAnotherSpec) {
+  TestView view(20, 10);
+  view.measure(MeasureSpec::atMost(100), kUnspecified);
+  view.layout(0, 0, 20, 10);
+  view.measure(MeasureSpec::atMost(100), kUnspecified);
+  EXPECT_EQ(view.measureCount, 1);
+  // It has this size already.
+  view.measure(MeasureSpec::exactly(20), MeasureSpec::exactly(10));
+  EXPECT_EQ(view.measureCount, 1);
+  view.measure(MeasureSpec::exactly(40), MeasureSpec::exactly(10));
+  EXPECT_EQ(view.measureCount, 2);
+  view.requestLayout();
+  view.measure(MeasureSpec::exactly(40), MeasureSpec::exactly(10));
+  EXPECT_EQ(view.measureCount, 3);
+}
+
+TEST(View, MeasuresAgainBeforeALayoutWithACachedSize) {
+  TestView view(20, 10);
+  const auto measure = [&](int32_t width) {
+    view.measure(MeasureSpec::atMost(width), kUnspecified);
+  };
+  measure(100);
+  view.layout(0, 0, 20, 10);
+  measure(15);
+  measure(100);
+  EXPECT_EQ(view.measureCount, 2);
+  EXPECT_EQ(view.getMeasuredWidth(), 20);
+  view.layout(0, 0, 20, 10);
+  EXPECT_EQ(view.measureCount, 3);
+}
+
+TEST(View, HasTheStatesOfBothSizes) {
+  TestView view(20, 10);
+  view.measure(MeasureSpec::atMost(5), kUnspecified);
+  EXPECT_EQ(view.getMeasuredState(), 0x01000000);
+  view.measure(kUnspecified, MeasureSpec::atMost(5));
+  EXPECT_EQ(view.getMeasuredState(), 0x00000100);
+  EXPECT_EQ(view.getMeasuredHeight(), 5);
+}
+
+TEST(View, HasToSetItsMeasuredSize) {
+  Forgetful view;
+  view.requestLayout();
+  EXPECT_THROW(view.measure(kUnspecified, kUnspecified), std::logic_error);
+}
+
+TEST(View, AsksTheRootForLayoutOnce) {
+  Root root;
+  FrameLayout group;
+  TestView view(20, 10);
+  root.addView(&group);
+  group.addView(&view);
+  measureAndLayout(root, 100, 100);
+  root.requests = 0;
+
+  view.requestLayout();
+  view.requestLayout();
+  EXPECT_TRUE(group.isLayoutRequested());
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 100, 100);
+  EXPECT_FALSE(view.isLayoutRequested());
+
+  view.setVisibility(Visibility::Invisible);
+  EXPECT_EQ(root.requests, 1);
+  view.setVisibility(Visibility::Gone);
+  EXPECT_EQ(root.requests, 2);
+}
+
+TEST(View, PaddingFollowsTheDirection) {
+  View view;
+  view.setPaddingRelative(1, 2, 3, 4);
+  EXPECT_EQ(view.getPaddingLeft(), 1);
+  view.setLayoutDirection(LayoutDirection::Rtl);
+  EXPECT_EQ(view.getPaddingLeft(), 3);
+  EXPECT_EQ(view.getPaddingRight(), 1);
+  EXPECT_EQ(view.getPaddingStart(), 1);
+  view.setPadding(5, 6, 7, 8);
+  EXPECT_EQ(view.getPaddingLeft(), 5);
+  EXPECT_EQ(view.getPaddingStart(), 7);
+}
+
+TEST(View, InheritsTheDirection) {
+  FrameLayout root;
+  FrameLayout group;
+  View inherits;
+  View leftToRight;
+  leftToRight.setLayoutDirection(LayoutDirection::Ltr);
+  root.addView(&group);
+  group.addView(&inherits);
+  group.addView(&leftToRight);
+  // Before the direction is known, which must not keep the padding from following it.
+  inherits.setPaddingRelative(1, 0, 3, 0);
+  EXPECT_EQ(inherits.getPaddingLeft(), 1);
+
+  root.setInheritedLayoutDirection(LayoutDirection::Rtl);
+  measureAndLayout(root, 100, 100);
+  EXPECT_TRUE(inherits.isLayoutRtl());
+  EXPECT_EQ(inherits.getPaddingLeft(), 3);
+  EXPECT_FALSE(leftToRight.isLayoutRtl());
+
+  root.setLayoutDirection(LayoutDirection::Ltr);
+  EXPECT_FALSE(inherits.isLayoutRtl());
+  EXPECT_EQ(inherits.getPaddingLeft(), 1);
+}
+
+TEST(View, HasTheDirectionOfTheLocale) {
+  View view;
+  View::setLocaleLayoutDirection(LayoutDirection::Rtl);
+  view.setLayoutDirection(LayoutDirection::Locale);
+  View::setLocaleLayoutDirection(LayoutDirection::Ltr);
+  EXPECT_TRUE(view.isLayoutRtl());
+}
+
+TEST(ViewGroup, HasTheSpecsOfAndroidForAChild) {
+  const auto spec = [](MeasureSpec parent, int32_t dimension) {
+    return ViewGroup::getChildMeasureSpec(parent, 10, dimension);
+  };
+  constexpr int32_t kMatch = LayoutParams::kMatchParent;
+  constexpr int32_t kWrap = LayoutParams::kWrapContent;
+  EXPECT_EQ(spec(MeasureSpec::exactly(100), 200), MeasureSpec::exactly(200));
+  EXPECT_EQ(spec(MeasureSpec::exactly(100), kMatch), MeasureSpec::exactly(90));
+  EXPECT_EQ(spec(MeasureSpec::exactly(100), kWrap), MeasureSpec::atMost(90));
+  EXPECT_EQ(spec(MeasureSpec::atMost(100), kMatch), MeasureSpec::atMost(90));
+  EXPECT_EQ(spec(MeasureSpec::atMost(100), kWrap), MeasureSpec::atMost(90));
+  EXPECT_EQ(spec(MeasureSpec::unspecified(100), 200), MeasureSpec::exactly(200));
+  EXPECT_EQ(spec(MeasureSpec::unspecified(100), kMatch), MeasureSpec::unspecified(90));
+  EXPECT_EQ(spec(MeasureSpec::unspecified(100), kWrap), MeasureSpec::unspecified(90));
+  EXPECT_EQ(spec(MeasureSpec::exactly(5), kMatch), MeasureSpec::exactly(0));
+}
+
+TEST(ViewGroup, KeepsTheTreeRight) {
+  auto group = std::make_unique<FrameLayout>();
+  FrameLayout other;
+  View first;
+  auto second = std::make_unique<View>();
+  group->addView(&first);
+  group->addView(second.get(), 0);
+  EXPECT_EQ(group->indexOfChild(&first), 1);
+  EXPECT_THROW(other.addView(&first), std::logic_error);
+  EXPECT_THROW(other.addView(nullptr), std::invalid_argument);
+
+  second.reset();
+  EXPECT_EQ(group->getChildCount(), 1);
+  EXPECT_EQ(group->getChildAt(0), &first);
+  EXPECT_EQ(group->getChildAt(1), nullptr);
+
+  View third;
+  EXPECT_THROW(group->addView(&third, 2), std::out_of_range);
+  EXPECT_EQ(third.getParent(), nullptr);
+
+  group->removeView(&first);
+  EXPECT_EQ(first.getParent(), nullptr);
+  other.addView(&first);
+
+  group->addView(&third);
+  group.reset();
+  EXPECT_EQ(third.getParent(), nullptr);
+}
+
+TEST(ViewGroup, MakesParamsIntoItsOwn) {
+  FrameLayout group;
+  View view;
+  auto margins = std::make_shared<MarginLayoutParams>(7, 8);
+  margins->setMargins(1, 2, 3, 4);
+  view.setLayoutParams(margins);
+  group.addView(&view);
+  const auto* params = dynamic_cast<FrameLayout::LayoutParams*>(view.getLayoutParams().get());
+  ASSERT_NE(params, nullptr);
+  EXPECT_EQ(params->width, 7);
+  EXPECT_EQ(params->bottomMargin, 4);
+  EXPECT_EQ(params->gravity, FrameLayout::LayoutParams::kUnspecifiedGravity);
+  // Android fails at the next layout.
+  EXPECT_THROW(view.setLayoutParams(margins), std::invalid_argument);
+}
