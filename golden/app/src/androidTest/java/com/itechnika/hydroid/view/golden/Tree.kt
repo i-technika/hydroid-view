@@ -228,6 +228,9 @@ class Tree(
         if (chance(70)) param(101, margin()) { params.topMargin = it }
         if (chance(70)) param(102, margin()) { params.rightMargin = it }
         if (chance(70)) param(103, margin()) { params.bottomMargin = it }
+        // A view that comes to a parent with a direction gets its own later in Android than here, and
+        // params that were resolved for the wrong one before have lost margins.
+        if (changing && params is ConstraintLayout.LayoutParams) return
         if (chance(30)) param(104, margin()) { params.marginStart = it }
         if (chance(30)) param(105, margin()) { params.marginEnd = it }
     }
@@ -799,15 +802,44 @@ class Tree(
      * and not for one that has left, or for another direction.
      */
     private fun connectAgain(changed: View) {
-        for (node in nodes) {
-            val layout = node.view as? ConstraintLayout ?: continue
-            if (layout.childCount > 0 && isIn(layout, changed)) requestLayout(layout.getChildAt(0))
+        for (view in nodes.map { it.view }) {
+            if (view is TableRow && isIn(view, changed)) renewParams(view)
+            if (view !is ConstraintLayout || view.childCount == 0) continue
+            if (isIn(view, changed)) requestLayout(view.getChildAt(0))
         }
     }
 
     /** What a view was connected to in a ConstraintLayout goes on with that view, unless this ends it. */
     private fun disconnect(view: View) {
         (view.layoutParams as? ConstraintLayout.LayoutParams)?.reset()
+    }
+
+    /** The content of a placeholder stays out of the layout, even without that placeholder, unless this ends it. */
+    private fun empty(placeholder: Placeholder) {
+        val content = placeholder.content ?: return
+        val visibility = content.visibility
+        val id = content.id
+        placeholder.setContentId(View.NO_ID)
+        placeholder.setContentId(id)
+        content.visibility = visibility
+    }
+
+    /**
+     * The params of a child with a gravity to the right keep how far that is once it is one to the left,
+     * as after a change of the direction, unless they are new ones.
+     */
+    private fun renewParams(row: TableRow) {
+        for (index in 0 until row.childCount) {
+            val child = row.getChildAt(index)
+            val old = child.layoutParams as TableRow.LayoutParams
+            child.layoutParams = TableRow.LayoutParams(old as ViewGroup.MarginLayoutParams).apply {
+                column = old.column
+                span = old.span
+                weight = old.weight
+                gravity = old.gravity
+            }
+        }
+        findColumns(row)
     }
 
     /** A TableRow only finds out which child is in which column again as children come and go. */
@@ -867,6 +899,10 @@ class Tree(
 
     private fun removeFromParent(view: View) {
         val parent = view.parent as? ViewGroup ?: return
+        for (index in 0 until parent.childCount) {
+            val placeholder = parent.getChildAt(index) as? Placeholder ?: continue
+            if (view === placeholder || view === placeholder.content) empty(placeholder)
+        }
         disconnect(view)
         parent.removeView(view)
         if (parent is ConstraintLayout && parent.childCount > 0) requestLayout(parent.getChildAt(0))
@@ -893,7 +929,10 @@ class Tree(
         val parent = if (node.params == null || chance(70)) {
             node.home!!
         } else {
-            nodes.map { it.view }.filterIsInstance<ViewGroup>().filter { !isIn(it, view) }.random(random)
+            // A TableRow that has left its table still has the widths of the columns of that one.
+            nodes.map { it.view }.filterIsInstance<ViewGroup>()
+                .filter { !isIn(it, view) && (view !is TableRow || it is TableLayout) }
+                .randomOrNull(random) ?: return null
         }
         if (isIn(parent, view)) return null
         removeFromParent(view)
@@ -916,11 +955,15 @@ class Tree(
             }
             is Placeholder -> if (chance(50)) {
                 node.int(801, pick(View.VISIBLE, View.INVISIBLE, View.GONE)) { view.emptyVisibility = it }
+                requestLayout(view)
             } else {
                 node.int(800, pick(-1, contents.getValue(node))) { view.setContentId(it) }
             }
-            is Barrier -> node.references(
-                nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view.id })
+            is Barrier -> {
+                node.references(
+                    nodes.filter { it.home === node.home && it.params != null && chance(50) }.map { it.view.id })
+                requestLayout(view)
+            }
             is LinearLayout -> if (chance(70)) {
                 // Android throws for one with no baseline, but not for the first.
                 val children = (0 until view.childCount).filter { it == 0 || view.getChildAt(it).baseline != -1 }

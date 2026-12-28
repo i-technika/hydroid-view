@@ -74,7 +74,13 @@ void ViewGroup::detach(size_t index) {
   View* child = children_[index];
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
-  if (child->isLayoutDirectionInherited()) child->resetRtlProperties();
+  if (child->isLayoutDirectionInherited()) {
+    // Until it is in a group again it keeps the direction its params are resolved for, as resolving
+    // them for another one in between would change their margins.
+    const LayoutDirection direction = child->direction_;
+    child->resetRtlProperties();
+    child->direction_ = direction;
+  }
   onViewRemoved(*child);
 }
 

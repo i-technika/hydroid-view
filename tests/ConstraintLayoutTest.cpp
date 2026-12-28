@@ -140,6 +140,46 @@ TEST(ConstraintLayout, AlignsBaselines) {
   EXPECT_EQ(frameOf(b), (Frame{10, 11, 20, 21}));
 }
 
+TEST(ConstraintLayout, AlignsABaselineWithItselfByItsOwnId) {
+  for (const bool nested : {false, true}) {
+    ConstraintLayout outer;
+    ConstraintLayout layout;
+    TestView view(10, 20, 15);
+    add(layout, view, 1, params(kWrap, kWrap, [](Params& p) {
+          p.leftToLeft = kParent;
+          p.baselineToBottom = 5;
+        }));
+    layout.setId(5);
+    if (nested) {
+      outer.addView(&layout, -1, params(100, 100, atTopLeft));
+      measureAndLayout(outer, 100, 100);
+    } else {
+      measureAndLayout(layout, 100, 100);
+    }
+    // Only one with the params of another ConstraintLayout.
+    EXPECT_EQ(frameOf(view), (nested ? Frame{0, 85, 10, 105} : Frame{0, 0, 10, 20}));
+  }
+}
+
+TEST(ConstraintLayout, KeepsTheMarginsOfAViewThatIsAddedAgain) {
+  ConstraintLayout layout;
+  layout.setLayoutDirection(LayoutDirection::Rtl);
+  TestView view(20, 10);
+  add(layout, view, 1, params(kWrap, kWrap));
+  // Now that the view has its direction. The start is on the right, and so leaves the left one.
+  const auto own = params(kWrap, kWrap, atTopLeft);
+  own->leftMargin = 17;
+  own->setMarginStart(1);
+  view.setLayoutParams(own);
+  measureAndLayout(layout, 100, 100);
+  EXPECT_EQ(view.getLeft(), 17);
+
+  layout.removeView(&view);
+  layout.addView(&view);
+  measureAndLayout(layout, 100, 100);
+  EXPECT_EQ(view.getLeft(), 17);
+}
+
 TEST(ConstraintLayout, MirrorsWhatIsRelative) {
   ConstraintLayout layout;
   TestView biased(20, 10);
