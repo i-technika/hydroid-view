@@ -38,11 +38,18 @@ void Flow::updateConstraints() {
   // The solver may run before the next measure(), with the lines of the last one. Android has them
   // even once the flow is not about one of the widgets any more, but here that may be gone for
   // good.
-  const bool areAllThere =
-      shown_.size() <= widgets.size() &&
-      std::all_of(shown_.begin(), shown_.end(), [this](ConstraintWidget* widget) {
-        return std::find(widgets.begin(), widgets.end(), widget) != widgets.end();
-      });
+  const auto isThere = [this](const ConstraintWidget* widget) {
+    return !widget || std::find(widgets.begin(), widgets.end(), widget) != widgets.end();
+  };
+  const auto areThere = [&isThere](const std::vector<ConstraintWidget*>& of) {
+    return std::all_of(of.begin(), of.end(), isThere);
+  };
+  // The biggest ones may not be in shown_, where the order was changed below since.
+  const bool areAllThere = shown_.size() <= widgets.size() && areThere(shown_) &&
+                           areThere(biggestOfColumns_) && areThere(biggestOfRows_) &&
+                           std::all_of(lines_.begin(), lines_.end(), [&isThere](const Line& line) {
+                             return isThere(line.biggest);
+                           });
   if (areAllThere) {
     // As in Android, where these are those in `widgets` themselves then.
     if (!hadGone_) std::copy_n(widgets.begin(), shown_.size(), shown_.begin());
