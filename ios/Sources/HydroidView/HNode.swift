@@ -196,7 +196,8 @@ final class HNode {
         height: size.height >= 0 ? size.height : originalSize.height)
     }
     if !(view is UIStackView) {
-      if HNode.fitsBySizeThatFits(view) {
+      let fitting = HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view)
+      if fitting != UIView.self {
         var size = view.sizeThatFits(
           CGSize(
             width: width ?? .greatestFiniteMagnitude, height: height ?? .greatestFiniteMagnitude))
@@ -204,9 +205,9 @@ final class HNode {
         let limit = CGFloat(HNode.maxMeasuredSize) / view.pixelScale
         if width == nil && size.width > limit { size.width = ownSize().width }
         if height == nil && size.height > limit { size.height = ownSize().height }
-        return size
+        return HNode.hasOwnIntrinsicSize(view, below: fitting)
+          ? intrinsicSize(of: view, width: width, fitting: size) : size
       }
-      if let label = view as? UILabel { return intrinsicSize(of: label, width: width) }
       view.updateConstraintsIfNeeded()
       // The solver would keep it at the size it has now.
       if view.constraints.isEmpty { return ownSize() }
@@ -224,27 +225,39 @@ final class HNode {
     return size == .zero ? originalSize : size
   }
 
-  /// The intrinsic size of a label with its lines wrapped for `width`, as constraints have it.
-  private func intrinsicSize(of label: UILabel, width: CGFloat?) -> CGSize {
-    let size = label.intrinsicContentSize
-    guard let width = width, size.width > width else { return size }
-    let preferred = label.preferredMaxLayoutWidth
-    label.preferredMaxLayoutWidth = width
-    defer { label.preferredMaxLayoutWidth = preferred }
-    return label.intrinsicContentSize
+  /// The intrinsic size with its lines wrapped for `width`, as constraints have it, and that of
+  /// `sizeThatFits(_:)` where there is none.
+  private func intrinsicSize(of view: UIView, width: CGFloat?, fitting: CGSize) -> CGSize {
+    var size = view.intrinsicContentSize
+    if let width = width, size.width > width || size.width < 0 {
+      if let label = view as? UILabel {
+        let preferred = label.preferredMaxLayoutWidth
+        label.preferredMaxLayoutWidth = width
+        defer { label.preferredMaxLayoutWidth = preferred }
+        size = label.intrinsicContentSize
+      } else if size.width > width && size.height >= 0 {
+        // It has the height for its own width, and as much more as the other size has by the limit.
+        let most = CGFloat.greatestFiniteMagnitude
+        let unlimited = view.sizeThatFits(CGSize(width: most, height: most))
+        size.height += max(0, fitting.height - unlimited.height)
+      }
+    }
+    // The size of the content, which a scroll view may only have once it is laid out.
+    let hasNoHeight = size.height < 0 || (size.height == 0 && view is UIScrollView)
+    return CGSize(
+      width: size.width < 0 ? fitting.width : size.width,
+      height: hasNoHeight ? fitting.height : size.height)
   }
 
   /// What the core has room for in a measured size, in pixels.
   private static let maxMeasuredSize: Int32 = 0xFF_FFFF
 
-  /// Whether `sizeThatFits(_:)` has the size of the view: a class overrides it, and there is no class
-  /// of the app below that one which overrides `intrinsicContentSize`.
-  private static func fitsBySizeThatFits(_ view: UIView) -> Bool {
-    let fits = lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view)
-    if fits == UIView.self { return false }
+  /// Whether a class that is not of UIKit overrides `intrinsicContentSize` below the one that
+  /// overrides `sizeThatFits(_:)`, which does not know of it.
+  private static func hasOwnIntrinsicSize(_ view: UIView, below fitting: UIView.Type) -> Bool {
     let intrinsic = lastOverride(of: #selector(getter: UIView.intrinsicContentSize), in: view)
-    let isBelow = intrinsic != fits && intrinsic.isSubclass(of: fits)
-    return !isBelow || Bundle(for: intrinsic) == Bundle(for: UIView.self)
+    return intrinsic != fitting && intrinsic.isSubclass(of: fitting)
+      && Bundle(for: intrinsic) != Bundle(for: UIView.self)
   }
 
   /// The class that has the method the view uses for the selector.

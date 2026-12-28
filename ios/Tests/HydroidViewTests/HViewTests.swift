@@ -91,6 +91,40 @@ private class PaddedButton: UIButton {
   override var intrinsicContentSize: CGSize { CGSize(width: 123, height: 45) }
 }
 
+/// Has room around what UIKit has for it.
+private class RoomyButton: UIButton {
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width: size.width + 20, height: size.height + 20)
+  }
+}
+
+// These only have a height of their own.
+
+private class TallLabel: UILabel {
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: super.intrinsicContentSize.height + 30)
+  }
+}
+
+private class TallField: UITextField {
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: 44)
+  }
+}
+
+private class TallSlider: UISlider {
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: 44)
+  }
+}
+
+private class ContentTextView: UITextView {
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: contentSize.height)
+  }
+}
+
 private class Line: UIView {
   override var intrinsicContentSize: CGSize {
     CGSize(width: UIView.noIntrinsicMetric, height: 3)
@@ -278,6 +312,77 @@ final class HViewTests: XCTestCase {
     group.layoutIfNeeded()
     XCTAssertEqual(label.bounds.width, one.width, accuracy: 1)
     XCTAssertEqual(label.bounds.height, one.height, accuracy: 1)
+  }
+
+  func testTakesTheIntrinsicHeightOfASubclassAlone() {
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 300, height: 900))
+    let label = TallLabel()
+    label.text = "text"
+    label.numberOfLines = 0
+    let field = TallField()
+    field.text = "text"
+    let slider = TallSlider()
+    let text = ContentTextView()
+    text.text = "text"
+    for view in [label, field, slider, text] {
+      group.addView(view, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    group.layoutIfNeeded()
+
+    func assertSize(_ view: UIView, like plain: UIView, height: CGFloat?, line: UInt = #line) {
+      let fitting = plain.sizeThatFits(CGSize(width: 300, height: 900))
+      XCTAssertGreaterThan(view.bounds.width, 0, line: line)
+      XCTAssertEqual(view.bounds.width, fitting.width, accuracy: 1, line: line)
+      XCTAssertEqual(view.bounds.height, height ?? fitting.height, accuracy: 1, line: line)
+    }
+    let plainLabel = UILabel()
+    plainLabel.text = "text"
+    let plainField = UITextField()
+    plainField.text = "text"
+    let plainText = UITextView()
+    plainText.text = "text"
+    assertSize(label, like: plainLabel, height: plainLabel.intrinsicContentSize.height + 30)
+    assertSize(field, like: plainField, height: 44)
+    assertSize(slider, like: UISlider(), height: 44)
+    assertSize(text, like: plainText, height: nil)
+
+    let long = String(repeating: "many words ", count: 10)
+    label.text = long
+    label.requestLayout()
+    group.layoutIfNeeded()
+    plainLabel.text = long
+    plainLabel.numberOfLines = 0
+    let wrapped = plainLabel.sizeThatFits(CGSize(width: 300, height: 900)).height
+    XCTAssertGreaterThan(wrapped, plainLabel.intrinsicContentSize.height)
+    XCTAssertEqual(label.bounds.height, wrapped + 30, accuracy: 1)
+  }
+
+  func testHasRoomForTheLinesOfAButtonWithAnIntrinsicSize() {
+    func makeButton() -> RoomyButton {
+      let button = RoomyButton(type: .system)
+      if #available(iOS 15, *) {
+        button.configuration = .plain()
+        button.configuration?.title = String(repeating: "many words ", count: 10)
+      }
+      return button
+    }
+    guard #available(iOS 15, *) else { return }
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 150, height: 900))
+    let button = makeButton()
+    group.addView(button, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    group.layoutIfNeeded()
+
+    let stack = UIStackView(arrangedSubviews: [makeButton()])
+    stack.axis = .vertical
+    stack.frame.size.width = 150
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 900))
+    window.addSubview(stack)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    stack.widthAnchor.constraint(equalToConstant: 150).isActive = true
+    window.layoutIfNeeded()
+    XCTAssertGreaterThan(stack.bounds.height, 100)
+    XCTAssertEqual(button.bounds.width, 150, accuracy: 1)
+    XCTAssertEqual(button.bounds.height, stack.bounds.height, accuracy: 1)
   }
 
   func testGoesBackToTheSizeOfAPlainView() {
