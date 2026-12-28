@@ -224,6 +224,22 @@ TEST(ViewGroup, FailsForAViewItIsIn) {
   EXPECT_EQ(outer.getParent(), nullptr);
 }
 
+TEST(ViewGroup, FailsForNoParams) {
+  class Picky : public FrameLayout {
+   protected:
+    bool checkLayoutParams(const LayoutParams&) const override { return false; }
+    std::shared_ptr<LayoutParams> generateLayoutParams(
+        const std::shared_ptr<LayoutParams>&) override {
+      return nullptr;
+    }
+  };
+  Picky group;
+  View child;
+  EXPECT_THROW(group.addView(&child), std::invalid_argument);
+  EXPECT_EQ(group.getChildCount(), 0);
+  EXPECT_EQ(child.getParent(), nullptr);
+}
+
 TEST(ViewGroup, AsksOnlyTheRootForALayoutAsAChildIsAdded) {
   Root root;
   measureAndLayout(root, 100, 100);

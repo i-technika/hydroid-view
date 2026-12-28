@@ -52,7 +52,10 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   if (index > getChildCount()) throw std::out_of_range("The index is above the number of children");
 
   requestLayout();
-  if (!checkLayoutParams(*params)) params = generateLayoutParams(params);
+  if (!checkLayoutParams(*params)) {
+    params = generateLayoutParams(params);
+    if (!params) throw std::invalid_argument("The layout params cannot be null");
+  }
   child->params_ = std::move(params);
   child->params_->resolveLayoutDirection(child->direction_);
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
