@@ -63,8 +63,8 @@ class ConstraintHelper : public View {
   void addId(int32_t id);
 
   std::vector<int32_t> ids_;
-  // While it does, whether this is still there.
-  bool* applying_ = nullptr;
+  // There while applyVisibility() runs, and goes with this.
+  std::shared_ptr<bool> applying_;
 };
 
 // As androidx.constraintlayout.widget.Group: those it is about have its visibility.
