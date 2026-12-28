@@ -490,25 +490,28 @@ TEST(LayoutPass, LetsAHelperComeFromALayoutThatIsDone) {
   }
 }
 
-// What it was connected to there goes on to be solved. Only a standard library that checks its
-// iterators sees that go wrong.
+// What a helper was connected to in a layout it has left goes on to be solved. That only looks for
+// it as a child is measured that is as wide as a layout whose width is known, and only a standard
+// library that checks its iterators sees it go wrong.
+void runWithKnownWidth(Tree<ConstraintLayout>& tree) {
+  measureAndLayout(tree.root, MeasureSpec::exactly(200), MeasureSpec::atMost(300));
+}
+
 TEST(LayoutPass, LetsAHelperThatHasLeftBeDestroyed) {
   for (const bool isFlow : {false, true}) {
-    for (int call = 1; call <= 3; ++call) {
-      SCOPED_TRACE(std::to_string(call) + (isFlow ? ", flow" : ", barrier"));
-      Tree<ConstraintLayout> tree({1, 2, 3});
-      auto helper = makeHelper(isFlow, {2, 3});
-      const auto params = paramsFor<ConstraintLayout>(1);
-      params->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
-      tree.root.addView(helper.get(), 0, params);
-      tree.run();
-      tree.root.removeView(helper.get());
-      tree.views[0]->act(When::Measure, call, [&] { helper.reset(); });
-      tree.root.requestLayout();
-      tree.views[0]->requestLayout();
-      tree.run();
-      EXPECT_EQ(tree.root.getChildCount(), 3);
-    }
+    SCOPED_TRACE(isFlow);
+    Tree<ConstraintLayout> tree({1, 2, 3});
+    auto helper = makeHelper(isFlow, {2, 3});
+    tree.root.addView(helper.get(), 0, paramsFor<ConstraintLayout>(1));
+    runWithKnownWidth(tree);
+    tree.root.removeView(helper.get());
+    ActingView& filling = *tree.views[1];
+    ASSERT_EQ(filling.getLayoutParams()->width, 0);
+    filling.act(When::Measure, 1, [&] { helper.reset(); });
+    filling.requestLayout();
+    runWithKnownWidth(tree);
+    EXPECT_TRUE(filling.hasActed());
+    EXPECT_EQ(filling.getWidth(), 200);
   }
 }
 
@@ -522,16 +525,15 @@ TEST(LayoutPass, MovesAHelperToALayoutInItsLayout) {
     ASSERT_EQ(fill->width, 0);
     tree.root.addView(&inner.root, -1, fill);
     const auto helper = makeHelper(isFlow, {2, 3});
-    const auto params = paramsFor<ConstraintLayout>(1);
-    params->bottomToBottom = ConstraintLayout::LayoutParams::kParentId;
-    tree.root.addView(helper.get(), 0, params);
-    tree.run();
+    tree.root.addView(helper.get(), 0, paramsFor<ConstraintLayout>(1));
+    runWithKnownWidth(tree);
 
     tree.root.removeView(helper.get());
     helper->setReferencedIds({8, 9});
     inner.root.addView(helper.get(), -1, wrapContent());
-    tree.run();
+    runWithKnownWidth(tree);
     EXPECT_EQ(helper->getParent(), &inner.root);
+    EXPECT_EQ(inner.root.getWidth(), 200);
     EXPECT_EQ(inner.views[1]->getHeight(), 45);
   }
 }
