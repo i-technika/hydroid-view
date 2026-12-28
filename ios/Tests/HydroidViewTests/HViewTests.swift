@@ -43,6 +43,18 @@ private class Acting: Box {
   }
 }
 
+/// Does something once it has laid out its subviews.
+private class Telling: HFrameLayout {
+  var tell: () -> Void = {}
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    super.onLayout(changed, left, top, right, bottom)
+    tell()
+  }
+}
+
 /// Lays its subviews out from corner to corner, with an offset of its own.
 private class Stairs: HViewGroup {
   class Step: HViewGroup.MarginLayoutParams {
@@ -84,6 +96,52 @@ private class Stairs: HViewGroup {
       y += child.measuredHeight
     }
   }
+}
+
+/// Rows of a cell that sizes itself, with one view from edge to edge.
+@MainActor
+private class Rows: NSObject, UITableViewDataSource {
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 3 }
+
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    let cell = UITableViewCell()
+    fill(cell.contentView, with: makeContent())
+    return cell
+  }
+}
+
+/// The same in a collection view, each as wide as that.
+@MainActor
+private class Items: NSObject, UICollectionViewDataSource {
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 3 }
+
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    let cell = view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+    fill(cell.contentView, with: makeContent())
+    return cell
+  }
+}
+
+@MainActor
+private func fill(_ view: UIView, with content: UIView) {
+  content.translatesAutoresizingMaskIntoConstraints = false
+  view.addSubview(content)
+  NSLayoutConstraint.activate([
+    content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+    content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+    content.topAnchor.constraint(equalTo: view.topAnchor),
+    content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+  ])
 }
 
 /// Has room around its text, and only tells constraints of it.
@@ -572,6 +630,145 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(label.frame.height, fitting.height, accuracy: 1)
   }
 
+  private func heightsOfRows(_ makeContent: @escaping () -> UIView) -> [CGFloat] {
+    let rows = Rows(makeContent)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let table = UITableView(frame: window.bounds)
+    table.dataSource = rows
+    window.addSubview(table)
+    window.isHidden = false
+    table.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    table.layoutIfNeeded()
+    return (0..<3).map { table.rectForRow(at: IndexPath(row: $0, section: 0)).height }
+  }
+
+  private func makeColumn(_ text: String) -> HLinearLayout {
+    let column = HLinearLayout(.vertical)
+    column.addView(makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
+    return column
+  }
+
+  func testSizesACellThatSizesItself() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = heightsOfRows { self.makeLabel(text) }
+    XCTAssertGreaterThan(expected[0], 100)
+    let columns = heightsOfRows { self.makeColumn(text) }
+    let cards = heightsOfRows {
+      let stack = UIStackView(arrangedSubviews: [self.makeColumn(text)])
+      stack.axis = .vertical
+      return stack
+    }
+    let preferred = heightsOfRows {
+      let column = self.makeColumn(text)
+      column.preferredMaxLayoutWidth = 300
+      return column
+    }
+    for row in 0..<3 {
+      XCTAssertEqual(columns[row], expected[row], accuracy: 1)
+      XCTAssertEqual(cards[row], expected[row], accuracy: 1)
+      XCTAssertEqual(preferred[row], expected[row], accuracy: 1)
+    }
+  }
+
+  func testSizesACellOfACollectionViewWithNoAnimation() {
+    let text = String(repeating: "many words ", count: 20)
+    func heights(_ makeContent: @escaping () -> UIView) -> [CGFloat] {
+      let items = Items(makeContent)
+      let size = NSCollectionLayoutSize(
+        widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
+      let group = NSCollectionLayoutGroup.vertical(
+        layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+      let view = UICollectionView(
+        frame: window.bounds,
+        collectionViewLayout: UICollectionViewCompositionalLayout(
+          section: NSCollectionLayoutSection(group: group)))
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = items
+      window.addSubview(view)
+      window.isHidden = false
+      view.layoutIfNeeded()
+      for cell in view.visibleCells { XCTAssertNil(cell.layer.animationKeys()) }
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+      view.layoutIfNeeded()
+      return (0..<3).map {
+        view.cellForItem(at: IndexPath(item: $0, section: 0))?.frame.height ?? 0
+      }
+    }
+    let expected = heights { self.makeLabel(text) }
+    XCTAssertGreaterThan(expected[0], 100)
+    let columns = heights { self.makeColumn(text) }
+    for item in 0..<3 { XCTAssertEqual(columns[item], expected[item], accuracy: 1) }
+  }
+
+  func testHasTheHeightForThePreferredWidth() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(
+      CGSize(width: 200, height: CGFloat.greatestFiniteMagnitude))
+    let column = makeColumn(text)
+    XCTAssertLessThan(column.intrinsicContentSize.height, expected.height / 2)
+    column.preferredMaxLayoutWidth = 200
+    XCTAssertEqual(column.intrinsicContentSize.height, expected.height, accuracy: 1)
+    XCTAssertLessThanOrEqual(column.intrinsicContentSize.width, 200)
+
+    // It has a width now, which is the one that counts.
+    column.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+    column.layoutIfNeeded()
+    XCTAssertLessThan(column.intrinsicContentSize.height, expected.height)
+    let height = column.intrinsicContentSize.height
+    column.preferredMaxLayoutWidth = 100
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, expected.height)
+    column.preferredMaxLayoutWidth = 0
+    XCTAssertEqual(column.intrinsicContentSize.height, height)
+
+    // Also where it does not need all of that width, but shares it out.
+    let row = HLinearLayout(.horizontal)
+    for text in ["Name", "sixteen letters"] {
+      let params = HLinearLayout.LayoutParams(width: 0, height: wrap)
+      params.weight = 1
+      row.addView(makeLabel(text), params)
+    }
+    row.preferredMaxLayoutWidth = 300
+    XCTAssertLessThan(row.intrinsicContentSize.width, 300)
+    let line = makeLabel("Name").intrinsicContentSize.height
+    XCTAssertEqual(row.intrinsicContentSize.height, line, accuracy: 1)
+
+    // And where something else in it does need all of that width.
+    let table = HLinearLayout(.vertical)
+    table.addView(row, HLinearLayout.LayoutParams(width: match, height: wrap))
+    table.addView(HView(), HLinearLayout.LayoutParams(width: match, height: 3))
+    table.preferredMaxLayoutWidth = 300
+    XCTAssertEqual(table.intrinsicContentSize.width, 300)
+    XCTAssertEqual(table.intrinsicContentSize.height, line + 3 / scale, accuracy: 1)
+    table.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    table.layoutIfNeeded()
+    XCTAssertEqual(table.intrinsicContentSize.height, line + 3 / scale, accuracy: 1)
+  }
+
+  func testSizesTheContentOfAScrollView() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let scroll = UIScrollView(frame: window.bounds)
+    let text = String(repeating: "many words ", count: 200)
+    let column = makeColumn(text)
+    column.translatesAutoresizingMaskIntoConstraints = false
+    scroll.addSubview(column)
+    NSLayoutConstraint.activate([
+      column.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+      column.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+      column.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+      column.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+      column.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+    ])
+    window.addSubview(scroll)
+    window.isHidden = false
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let expected = makeLabel(text).sizeThatFits(
+      CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+    XCTAssertEqual(scroll.contentSize.height, expected.height, accuracy: 1)
+  }
+
   func testWorksInAStackView() {
     let stack = UIStackView(frame: points(0, 0, 300, 90))
     stack.alignment = .top
@@ -630,6 +827,66 @@ final class HViewTests: XCTestCase {
     box.requestLayout()
     group.layoutIfNeeded()
     assertFrame(card, 0, 0, 90, 45)
+  }
+
+  func testKeepsARequestFromTheLayoutOfAnotherTree() {
+    for isNested in [false, true] {
+      let group = Telling(frame: points(0, 0, 900, 900))
+      let other = HFrameLayout(frame: points(0, 0, 900, 900))
+      let label = makeLabel("a")
+      other.addView(label, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      if isNested {
+        let card = UIView()
+        card.addSubview(other)
+        group.addView(card, HFrameLayout.LayoutParams(width: match, height: match))
+        group.layoutIfNeeded()
+      }
+      other.layoutIfNeeded()
+      let width = label.frame.width
+
+      group.tell = {
+        group.tell = {}
+        label.text = "a longer text"
+        other.setNeedsLayout()
+      }
+      group.requestLayout()
+      group.layoutIfNeeded()
+      other.layoutIfNeeded()
+      XCTAssertGreaterThan(label.frame.width, width, "nested: \(isNested)")
+    }
+  }
+
+  func testHearsOfARequestAfterOneFromTheLayoutAround() {
+    let outer = Telling(frame: points(0, 0, 900, 900))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let inner = HFrameLayout()
+    let box = Box(60, 30)
+    inner.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    inner.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(inner)
+    NSLayoutConstraint.activate([
+      inner.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      inner.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      inner.topAnchor.constraint(equalTo: card.topAnchor),
+      inner.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    middle.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    outer.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 30)
+
+    outer.tell = {
+      outer.tell = {}
+      box.wanted.height = 60
+      box.requestLayout()
+    }
+    outer.requestLayout()
+    outer.layoutIfNeeded()
+    box.wanted.height = 90
+    box.requestLayout()
+    outer.layoutIfNeeded()
+    assertFrame(card, 0, 0, 60, 90)
   }
 
   // MARK: - Subviews
@@ -784,6 +1041,143 @@ final class HViewTests: XCTestCase {
     row.layoutDirection = .ltr
     row.layoutIfNeeded()
     assertFrame(box, 5, 0, 10, 10)
+  }
+
+  func testHasTheDirectionOfTheGroupAroundTheViewItIsIn() {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let middle = HFrameLayout()
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    middle.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    group.addView(middle, HFrameLayout.LayoutParams(width: match, height: match))
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(card, 100, 0, 100, 100)
+    XCTAssertTrue(row.isLayoutRtl)
+    assertFrame(box, 80, 0, 10, 10)
+
+    group.layoutDirection = .ltr
+    group.layoutIfNeeded()
+    XCTAssertFalse(row.isLayoutRtl)
+    assertFrame(box, 0, 0, 10, 10)
+
+    row.semanticContentAttribute = .forceRightToLeft
+    row.requestLayout()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.semanticContentAttribute = .unspecified
+    row.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    row.layoutDirection = .inherit
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    let other = HFrameLayout(frame: points(0, 0, 200, 200))
+    other.layoutDirection = .rtl
+    other.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    other.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  /// A group with a view of UIKit in it, which has a row in it with a box.
+  private func makeCard() -> (group: HFrameLayout, card: UIView, row: HLinearLayout, box: Box) {
+    let group = HFrameLayout(frame: points(0, 0, 200, 200))
+    let card = UIView()
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    row.addView(box, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.frame = points(0, 0, 90, 90)
+    card.addSubview(row)
+    group.addView(card, HFrameLayout.LayoutParams(width: 100, height: 100))
+    return (group, card, row, box)
+  }
+
+  func testFollowsTheGroupAroundWhenUIKitChangesItsDirection() {
+    let (group, _, _, box) = makeCard()
+    group.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    group.semanticContentAttribute = .forceRightToLeft
+    group.requestLayout()
+    group.layoutIfNeeded()
+    group.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundWhenThatOneMoves() {
+    let (group, card, _, box) = makeCard()
+    group.layoutIfNeeded()
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    outer.layoutDirection = .rtl
+    let holder = UIView()
+    outer.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    holder.addSubview(group)
+    outer.layoutIfNeeded()
+    outer.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+
+    // And once there is no group around it.
+    group.layoutDirection = .rtl
+    group.layoutIfNeeded()
+    let plain = UIView(frame: points(0, 0, 200, 200))
+    plain.addSubview(card)
+    plain.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+  }
+
+  func testFollowsTheGroupAroundInAWindow() {
+    let window = UIWindow(frame: points(0, 0, 300, 300))
+    // In views of UIKit, as an HViewGroup tells what is in those that come and go.
+    let holders = [HView.LayoutDirection.ltr, .rtl].map { direction -> UIView in
+      let group = HFrameLayout(frame: points(0, 0, 300, 300))
+      group.layoutDirection = direction
+      let holder = UIView()
+      group.addView(holder, HFrameLayout.LayoutParams(width: match, height: match))
+      window.addSubview(group)
+      return holder
+    }
+    let (_, card, _, box) = makeCard()
+    card.removeFromSuperview()
+    holders[0].addSubview(card)
+    window.layoutIfNeeded()
+    assertFrame(box, 0, 0, 10, 10)
+    card.removeFromSuperview()
+    holders[1].addSubview(card)
+    window.layoutIfNeeded()
+    assertFrame(box, 80, 0, 10, 10)
+  }
+
+  func testHearsOfItsSubviewsOnceItIsInNoGroup() {
+    let outer = HFrameLayout(frame: points(0, 0, 300, 300))
+    let row = HLinearLayout(.horizontal)
+    let box = Box(10, 10)
+    let card = UIView()
+    card.addSubview(HFrameLayout())
+    row.addView(box)
+    row.addView(card, HLinearLayout.LayoutParams(width: 20, height: 20))
+    outer.addView(row, HFrameLayout.LayoutParams(width: match, height: match))
+    outer.layoutIfNeeded()
+    row.removeFromSuperview()
+    box.wanted.width = 30
+    box.requestLayout()
+    row.layoutIfNeeded()
+    assertFrame(box, 0, 0, 30, 10)
+  }
+
+  func testHasItsDirectionBeforeTheGroupAroundIsMeasured() {
+    let (group, _, row, _) = makeCard()
+    group.semanticContentAttribute = .forceRightToLeft
+    _ = row.sizeThatFits(.zero)
+    XCTAssertTrue(row.isLayoutRtl)
+    group.layoutDirection = .ltr
+    _ = row.sizeThatFits(.zero)
+    XCTAssertFalse(row.isLayoutRtl)
   }
 
   func testLetsAGroupLayOutInItsOwnWay() {
