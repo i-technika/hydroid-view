@@ -1,0 +1,32 @@
+# The layouts for which hydroid-view does not give what is in data/, of trees that were measured again
+# with nothing changed but the width. Each line is a file, the number of a tree and that of an M line
+# in it, from 1. Each view is either where Android has it, or where Android has it once everything was
+# requested to be measured, as in the next M line. A "bug" at the end is a place that is still wrong.
+
+# Android loses the left margin of a Flow that has connected itself to its last column.
+flows 141 2
+flows 141 4
+flows 141 6
+flows 214 2
+flows 214 4
+flows 214 6
+flows 350 2
+flows 350 4
+
+# And has it start from that column if its height is a percentage, though both sides are connected.
+flows 347 2
+flows 347 4
+flows 347 6
+
+# Android measures a Flow as before, without what it is limited to by matchConstraintMin or
+# matchConstraintMax. The Flow of tree 98 has a left margin too.
+flows 35 2
+flows 35 4
+flows 35 6
+flows 98 6
+flows 123 6
+flows 157 6
+flows 303 4
+flows 303 6
+flows 398 2
+flows 398 4

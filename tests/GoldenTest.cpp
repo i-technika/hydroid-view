@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -268,11 +270,7 @@ class Case {
       const auto wantedWidth = read<int32_t>(in);
       const auto wantedHeight = read<int32_t>(in);
       expectEnd(in);
-      const Node& root = *nodes_.at(0);
-      hydroid_view_measure(root.view, width, height);
-      const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
-      const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
-      hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+      const auto [gotWidth, gotHeight] = pass(width, height);
       hasMeasured_ = true;
       if (gotWidth != wantedWidth || gotHeight != wantedHeight) {
         problem = "measured " + std::to_string(gotWidth) + ' ' + std::to_string(gotHeight) +
@@ -288,9 +286,52 @@ class Case {
     return true;
   }
 
+  // The same for the measure in this line and the frames in the next one, where hydroid-view is not
+  // as Android. Then each view is where Android has it with the same specs after a request, in the
+  // next ones, unless it is a bug.
+  bool runDifference(const std::vector<std::string>& lines, size_t index, bool isBug) {
+    const std::vector<std::string> wanted = answerAt(lines, index);
+    size_t next = index + 2;
+    while (lines.at(next)[0] != 'M') ++next;
+    const std::vector<std::string> requested = answerAt(lines, next);
+    if (!std::equal(wanted.begin(), wanted.begin() + 2, requested.begin())) {
+      throw std::invalid_argument("There is no request after " + lines[index]);
+    }
+    const auto [width, height] = pass(std::stoi(wanted[0]), std::stoi(wanted[1]));
+    std::vector<std::string> got{wanted[0], wanted[1], std::to_string(width),
+                                 std::to_string(height)};
+    for (const auto& node : nodes_) got.push_back(placeOf(*node));
+    if (got.size() != wanted.size() || got.size() != requested.size()) {
+      throw std::invalid_argument("There are other views in " + lines[index + 1]);
+    }
+    if (got == wanted) {
+      problem = "as Android, but in differences.txt";
+      return false;
+    }
+    for (size_t at = 0; at < got.size() && !isBug; ++at) {
+      if (got[at] == wanted[at] || got[at] == requested[at]) continue;
+      problem = (at < 4 ? "measured " : "view " + std::to_string(at - 4) + " is at ") + got[at] +
+                ", and not " + wanted[at] + " or " + requested[at] + frames();
+      return false;
+    }
+    return true;
+  }
+
   std::string problem;
 
  private:
+  // The specs, the size and the places.
+  static std::vector<std::string> answerAt(const std::vector<std::string>& lines, size_t index) {
+    std::vector<std::string> words;
+    for (const size_t line : {index, index + 1}) {
+      std::istringstream in(lines.at(line));
+      std::string word;
+      in >> word;
+      while (in >> word) words.push_back(word);
+    }
+    return words;
+  }
+
   template <typename T>
   static T read(std::istringstream& in) {
     T value{};
@@ -301,6 +342,16 @@ class Case {
   static void expectEnd(std::istringstream& in) {
     std::string rest;
     if (in >> rest) throw std::invalid_argument("What is " + rest + " in " + in.str() + '?');
+  }
+
+  // Measures the first view and lays it out, and gives the size it wants, with the state.
+  std::pair<int32_t, int32_t> pass(int32_t width, int32_t height) {
+    const Node& root = *nodes_.at(0);
+    hydroid_view_measure(root.view, width, height);
+    const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
+    const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
+    hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+    return {gotWidth, gotHeight};
   }
 
   void add(std::istringstream& in, size_t depth, Node* parent, int32_t index) {
@@ -329,11 +380,14 @@ class Case {
     return isGone(*node.parent) || isAway(*node.parent);
   }
 
+  std::string placeOf(const Node& node) const {
+    return isGone(node) ? "-" : isAway(node) ? "." : node.frame();
+  }
+
   bool compare(std::istringstream& in) {
     for (size_t index = 0; index < nodes_.size(); ++index) {
       const auto wanted = read<std::string>(in);
-      const Node& node = *nodes_[index];
-      const std::string got = isGone(node) ? "-" : isAway(node) ? "." : node.frame();
+      const std::string got = placeOf(*nodes_[index]);
       if (got == wanted) continue;
       problem =
           "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + frames();
@@ -355,6 +409,31 @@ class Case {
   bool hasMeasured_ = false;
 };
 
+constexpr const char* kFiles[] = {"frame",      "linear",  "relative", "table", "grid",
+                                  "constraint", "helpers", "flows",    "mixed"};
+
+// The measures of a file that golden/differences.txt has, by the tree and the number in it, and
+// whether they are bugs.
+std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& name) {
+  std::map<std::pair<size_t, size_t>, bool> differences;
+  std::ifstream file(HYDROID_VIEW_GOLDEN_DIR "/../differences.txt");
+  if (!file) throw std::invalid_argument("There is no differences.txt");
+  for (std::string line; std::getline(file, line);) {
+    std::istringstream in(line);
+    std::string of;
+    size_t tree = 0;
+    size_t measure = 0;
+    std::string bug;
+    if (line.empty() || line[0] == '#') continue;
+    if (!(in >> of >> tree >> measure) || (in >> bug && bug != "bug") ||
+        std::find(std::begin(kFiles), std::end(kFiles), of) == std::end(kFiles)) {
+      throw std::invalid_argument("What is " + line + '?');
+    }
+    if (of == name) differences[{tree, measure}] = !bug.empty();
+  }
+  return differences;
+}
+
 class Golden : public testing::TestWithParam<const char*> {};
 
 }  // namespace
@@ -370,9 +449,11 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   }
   ASSERT_GT(cases.size(), 100u);
 
+  auto differences = readDifferences(GetParam());
   std::vector<std::string> failures;
   size_t passes = 0;
-  for (const auto& lines : cases) {
+  for (size_t tree = 0; tree < cases.size(); ++tree) {
+    const auto& lines = cases[tree];
     // One that Android threw at.
     if (lines.at(1)[0] == 'X') {
       EXPECT_EQ(lines.size(), 2u) << lines[0];
@@ -380,8 +461,19 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
     }
     EXPECT_EQ(lines.back()[0], 'F') << lines[0];
     Case views;
+    size_t measure = 0;
     for (size_t index = 1; index < lines.size(); ++index) {
-      if (views.run(lines[index])) {
+      if (lines[index][0] == 'M') ++measure;
+      const auto difference = differences.find({tree, measure});
+      bool isRight = false;
+      if (lines[index][0] == 'M' && difference != differences.end()) {
+        isRight = views.runDifference(lines, index, difference->second);
+        differences.erase(difference);
+        if (isRight) ++index;
+      } else {
+        isRight = views.run(lines[index]);
+      }
+      if (isRight) {
         if (lines[index][0] == 'F') ++passes;
         continue;
       }
@@ -400,11 +492,10 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
     ADD_FAILURE() << failures[index];
   }
   EXPECT_EQ(failures.size(), 0u) << "of " << cases.size() << " cases";
+  EXPECT_TRUE(failures.size() > 0 || differences.empty()) << "differences.txt has more";
   // Three layouts of most, and two more after changes.
   EXPECT_GT(passes, cases.size() * 4);
 }
 
-INSTANTIATE_TEST_SUITE_P(Layouts, Golden,
-                         testing::Values("frame", "linear", "relative", "table", "grid",
-                                         "constraint", "helpers", "mixed"),
+INSTANTIATE_TEST_SUITE_P(Layouts, Golden, testing::ValuesIn(kFiles),
                          [](const auto& test) { return std::string(test.param); });

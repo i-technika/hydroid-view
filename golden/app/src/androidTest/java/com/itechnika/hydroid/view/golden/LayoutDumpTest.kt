@@ -33,11 +33,15 @@ class LayoutDumpTest {
     @Test fun constraint() = dump("constraint", Kind.CONSTRAINT)
     @Test fun helpers() = dump("helpers", Kind.CONSTRAINT, helpers = true)
 
+    /** Flows, and what is connected to them, with nothing changed but the width. */
+    @Test fun flows() = dump("flows", Kind.CONSTRAINT, helpers = true, flows = true)
+
     /** Each layout in each other. */
     @Test fun mixed() = dump("mixed", null, all)
 
     private fun dump(
         name: String, root: Kind?, nested: List<Kind> = listOfNotNull(root), helpers: Boolean = false,
+        flows: Boolean = false,
     ) {
         val file = File(context.filesDir, "golden/$name.txt")
         file.parentFile!!.mkdirs()
@@ -46,11 +50,13 @@ class LayoutDumpTest {
         System.setErr(solverErrors)
         file.bufferedWriter().use { out ->
             for (case in 0 until CASES) {
-                // A case only depends on its number.
-                val random = Random(name.hashCode() * 31 + case)
-                val lines = timed("$name $case") { done ->
-                    case(random, root ?: all.random(random), nested, helpers, done)
+                fun once() = timed("$name $case") { done ->
+                    // A case only depends on its number.
+                    val random = Random(name.hashCode() * 31 + case)
+                    case(random, root ?: all.random(random), nested, helpers, flows, done)
                 }
+                var lines = once()
+                for (again in 1 until TIMES) if (!lines[0].startsWith("X")) lines = same(lines, once())
                 if (lines[0].startsWith("X")) ++failed
                 out.write("C $case\n")
                 for (line in lines) out.write("$line\n")
@@ -58,6 +64,18 @@ class LayoutDumpTest {
         }
         System.setErr(console)
         check(failed < CASES / 10) { "$failed cases of $name failed" }
+    }
+
+    /**
+     * The layouts both have. A ConstraintLayout goes through what is connected to a view in the order of
+     * a HashSet, so that where some views are is by chance.
+     */
+    private fun same(lines: List<String>, others: List<String>): List<String> {
+        if (lines == others) return lines
+        val count = lines.zip(others).takeWhile { (line, other) -> line == other }.size
+        Log.i(TAG, "By chance: ${lines.getOrNull(count)} or ${others.getOrNull(count)}")
+        val last = lines.subList(0, count).indexOfLast { it.startsWith("F") }
+        return if (last < 0) listOf("X Chance") else lines.subList(0, last + 1)
     }
 
     /**
@@ -96,9 +114,10 @@ class LayoutDumpTest {
 
     /** Calls [done] with all lines so far once Android takes the tree, and after each round of changes. */
     private fun case(
-        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, done: (List<String>) -> Unit,
+        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, flows: Boolean,
+        done: (List<String>) -> Unit,
     ) {
-        val tree = Tree(context, random, root, nested, helpers)
+        val tree = Tree(context, random, root, nested, helpers, flows)
         val lines = tree.lines.mapTo(ArrayList()) { it.toString() }
         solverErrors.any = false
         fun pass(width: Int, height: Int) {
@@ -117,7 +136,20 @@ class LayoutDumpTest {
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             }
         }
-        pass(spec(), spec())
+        val firstWidth = spec()
+        val firstHeight = spec()
+        pass(firstWidth, firstHeight)
+        if (flows) {
+            repeat(3) {
+                // Android may have another answer once all is measured and connected again.
+                val width = spec()
+                pass(width, firstHeight)
+                lines += tree.requestLayouts()
+                pass(width, firstHeight)
+            }
+            done(lines.toList())
+            return
+        }
         // The same views again: with another size, and with another view in them.
         val width = spec()
         val height = spec()
@@ -159,6 +191,8 @@ class LayoutDumpTest {
 
     private companion object {
         const val CASES = 400
+        /** How often each of them is laid out, to see what is by chance. */
+        const val TIMES = 8
         const val TAG = "LayoutDump"
         const val TIMEOUT_MILLIS = 3000L
     }

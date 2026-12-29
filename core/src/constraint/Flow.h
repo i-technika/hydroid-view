@@ -48,6 +48,7 @@ struct FlowSettings {
 class Flow : public VirtualLayout, public FlowSettings {
  public:
   void updateConstraints() override;
+  void restoreConnections() override;
   void measure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;
   void addToSolver(LinearSystem& system) override;
 
@@ -92,6 +93,14 @@ class Flow : public VirtualLayout, public FlowSettings {
                    bool isOnlyLine, bool mirrored);
   void connectAligned(bool isRtl);
 
+  // What `left` was connected to before the last one of vertical lines for right to left took it.
+  // Until the constraints are made again, and so not after a target of it has left.
+  struct Connection {
+    ConstraintAnchor* target;
+    int32_t margin;
+    int32_t goneMargin;
+  };
+  std::optional<Connection> ownLeft_;
   // Those that are not gone, and whether there were others.
   std::vector<ConstraintWidget*> shown_;
   bool hadGone_ = false;

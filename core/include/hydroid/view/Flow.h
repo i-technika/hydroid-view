@@ -19,6 +19,9 @@ class Flow;
 // As androidx.constraintlayout.helper.widget.Flow: places those it is about one after the other, in
 // one line or in as many as they need. Its padding is around them, and they have its visibility
 // once that is set.
+//
+// It measures them itself. So it must not be destroyed while one of them is measured, but may leave
+// its layout.
 class Flow : public ConstraintHelper {
  public:
   using ChainStyle = ConstraintLayout::ChainStyle;

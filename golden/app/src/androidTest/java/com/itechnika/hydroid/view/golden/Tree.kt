@@ -58,6 +58,8 @@ class Tree(
     private val nested: List<Kind>,
     /** Whether a ConstraintLayout has guidelines, barriers and so on. */
     private val withHelpers: Boolean,
+    /** Whether each ConstraintLayout has a flow, with more to it and with other views connected to it. */
+    private val withFlows: Boolean = false,
 ) {
     class Node(val view: View, var line: StringBuilder) {
         /** Where the view was at first, and how to make other params for it there. */
@@ -133,7 +135,7 @@ class Tree(
         // wrong direction, if they inherit it: a view whose direction is resolved and whose padding is
         // not has them resolve theirs, before they know their direction. No layout from XML is that way.
         if (depth == 0) {
-            node.int(3, flag(chance(40))) { view.layoutDirection = it }
+            node.int(3, flag(chance(if (withFlows) 60 else 40))) { view.layoutDirection = it }
         } else if (inParent && chance(8)) {
             node.int(3, flag(chance(50))) { view.layoutDirection = it }
         }
@@ -561,10 +563,11 @@ class Tree(
                 lines[flag(type == 2 || type == 3)] += Target(id, true) to some
                 adds += { barrier(layout, depth, id, type, ranked.subList(0, some).filter { chance(80) }) }
             }
-            if (views.size > 1 && chance(40)) {
+            if (views.size > 1 && (withFlows || chance(40))) {
                 val members = views.filter { chance(70) }
                 val id = nextId++
                 inFlow += members
+                if (withFlows) for (direction in lines) direction += Target(id, false) to 0
                 adds += { flow(layout, depth, id, members) }
             }
         }
@@ -711,7 +714,7 @@ class Tree(
                 set(value)
             }
             node.id(id)
-            if (chance(35)) int(0, 1, flow::setOrientation)
+            if (chance(if (withFlows) 60 else 35)) int(0, 1, flow::setOrientation)
             val wrapMode = if (chance(80)) random.nextInt(4) else null
             if (wrapMode != null) int(1, wrapMode, flow::setWrapMode)
             if (chance(30)) int(2, random.nextInt(3), flow::setHorizontalAlign)
@@ -744,6 +747,7 @@ class Tree(
             node.margins(constraints.params)
             constraints.connect(false, listOf(Target(0, false)))
             constraints.connect(true, listOf(Target(0, false)))
+            if (withFlows && chance(40)) constraints.details()
             layout.addView(flow, constraints.params)
         }
     }
@@ -768,6 +772,16 @@ class Tree(
     }
 
     // ---- After the views were laid out
+
+    /** Has all constraints made again and all flows measured again, and gives the lines that say so. */
+    fun requestLayouts(): List<String> {
+        after.clear()
+        for (view in nodes.map { it.view }) {
+            val parent = view.parent
+            if (parent is ConstraintLayout && (view is Flow || parent.getChildAt(0) === view)) requestLayout(view)
+        }
+        return after.toList()
+    }
 
     /** Changes something, and gives the lines that say what. */
     fun change(): List<String> {
