@@ -6,6 +6,15 @@ import XCTest
 private let match = HViewGroup.LayoutParams.matchParent
 private let wrap = HViewGroup.LayoutParams.wrapContent
 
+/// A view whose content has a width that changes, in pixels.
+private class ContentView: HView {
+  var contentWidth: Int32 = 40
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    setMeasuredDimension(widthSpec.mode == .exactly ? widthSpec.size : contentWidth, 10)
+  }
+}
+
 @MainActor
 final class HLayoutsTests: XCTestCase {
   private let scale = UIView().pixelScale
@@ -28,6 +37,20 @@ final class HLayoutsTests: XCTestCase {
     for (actual, expected) in zip(actual, [x, y, width, height]) {
       XCTAssertEqual(actual, expected, accuracy: 0.01, "\(frame)", file: file, line: line)
     }
+  }
+
+  func testKeepsTheStartMarginAsAllFourAreSet() {
+    let row = HLinearLayout(.horizontal)
+    let box = HView()
+    let params = HLinearLayout.LayoutParams(width: 10, height: 10)
+    params.marginStart = 20
+    row.addView(box, params)
+    params.setMargins(1, 2, 3, 4)
+    box.layoutParams = params
+    XCTAssertEqual(params.leftMargin, 20)
+    XCTAssertEqual(params.topMargin, 2)
+    XCTAssertEqual(params.rightMargin, 0)
+    XCTAssertEqual(params.bottomMargin, 4)
   }
 
   func testHasNoBaselineChildWithMinusOne() {
@@ -93,6 +116,27 @@ final class HLayoutsTests: XCTestCase {
   }
 
   // MARK: - HTableLayout
+
+  func testHearsOfACellThatChangesAfterSizeThatFits() {
+    let table = HTableLayout()
+    table.setColumnStretchable(0, true)
+    let row = HTableRow()
+    let first = ContentView()
+    let second = ContentView()
+    row.addSubview(first)
+    row.addSubview(second)
+    table.addSubview(row)
+    setSize(table, 300, 100)
+    table.layoutIfNeeded()
+    XCTAssertEqual(second.frame.width * scale, 40, accuracy: 0.01)
+
+    let size = table.sizeThatFits(CGSize(width: 250 / scale, height: 1000 / scale))
+    second.contentWidth = 80
+    second.requestLayout()
+    table.frame.size = size
+    table.layoutIfNeeded()
+    XCTAssertEqual(second.frame.width * scale, 80, accuracy: 0.01)
+  }
 
   func testLaysOutATable() throws {
     let table = HTableLayout()

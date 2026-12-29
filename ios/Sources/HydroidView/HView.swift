@@ -376,8 +376,17 @@ open class HView: UIView {
     super.traitCollectionDidChange(previous)
     if previous?.displayScale != traitCollection.displayScale
       || previous?.layoutDirection != traitCollection.layoutDirection
+      || previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+      || previous?.legibilityWeight != traitCollection.legibilityWeight
     {
-      requestLayout()
+      requestLayoutOfContent()
+      // In a layout that is lost if this view is still to get its place in it.
+      if HNode.isLayingOut(self) {
+        DispatchQueue.main.async { [weak self] in self?.requestLayoutOfContent() }
+      }
     }
   }
+
+  /// What is in this view may want another size, and not tell of it.
+  func requestLayoutOfContent() { requestLayout() }
 }

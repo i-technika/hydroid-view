@@ -201,6 +201,20 @@ TEST(GridLayout, RefusesCellsItCannotHave) {
   EXPECT_THROW(grid.setColumnCount(1), std::invalid_argument);
 }
 
+TEST(GridLayout, HasASmallerDefaultGapOnceItIsSet) {
+  GridLayout grid;
+  TestView child(20, 20);
+  grid.setAlignmentMode(GridLayout::AlignmentMode::Bounds);
+  grid.setUseDefaultMargins(true);
+  grid.setDefaultGap(24);
+  grid.addView(&child);
+  measureAndLayout(grid, MeasureSpec::atMost(300), MeasureSpec::atMost(300));
+  EXPECT_EQ(frameOf(child), (Frame{12, 12, 32, 32}));
+  grid.setDefaultGap(8);
+  measureAndLayout(grid, MeasureSpec::atMost(300), MeasureSpec::atMost(300));
+  EXPECT_EQ(frameOf(child), (Frame{4, 4, 24, 24}));
+}
+
 TEST(GridLayout, TakesGravitiesForAlignments) {
   GridLayout::LayoutParams params;
   params.setGravity(gravity::kRight | gravity::kCenterVertical);
