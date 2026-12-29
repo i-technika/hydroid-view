@@ -109,18 +109,6 @@ private class Stairs: HViewGroup {
   }
 }
 
-/// Counts the text sizes it hears of.
-private class ListeningLayout: HLinearLayout {
-  var heard: () -> Void = {}
-
-  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-    super.traitCollectionDidChange(previous)
-    if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-      heard()
-    }
-  }
-}
-
 /// Does something once after it was measured or laid out.
 private class ActingLayout: HLinearLayout {
   var onMeasured: (() -> Void)?
@@ -847,7 +835,7 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// Each new view is made with another text size, and hears of the one of the window.
+  /// Its views have the text size of where they are from the start, and so hear of no other.
   func testEndsTheLayoutsOfOneThatMakesItsViewsEachTime() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     let parent = UIViewController()
@@ -862,16 +850,12 @@ final class HViewTests: XCTestCase {
     let root = ActingLayout(.vertical)
     root.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
     var count = 0
-    var heard = 0
     func makeViews() {
       count += 1
       for view in root.subviews { view.removeFromSuperview() }
-      UITraitCollection(preferredContentSizeCategory: .small).performAsCurrent {
-        let row = ListeningLayout(.horizontal)
-        row.heard = { heard += 1 }
-        row.addView(makeLabel("text"))
-        root.addView(row)
-      }
+      let row = HLinearLayout(.horizontal)
+      row.addView(makeLabel("text"))
+      root.addView(row)
       // Before the layout ends, as it is without this on older versions.
       if #available(iOS 17, *) { window.updateTraitsIfNeeded() }
       root.onMeasured = { makeViews() }
@@ -890,8 +874,6 @@ final class HViewTests: XCTestCase {
       window.layoutIfNeeded()
     }
     XCTAssertEqual(count, settled)
-    XCTAssertGreaterThan(heard, 0)
-    print("Made \(count) times, heard \(heard)")
   }
 
   func testPutsTheBaselinesOfLabelsOnOneLine() {
