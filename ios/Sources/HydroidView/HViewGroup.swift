@@ -90,7 +90,14 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    matchSubviews()
+    // To compare them all for each one takes far longer in a view with many.
+    let subviews = self.subviews
+    let count = node.children.count
+    if subviews.count == count + 1 && subviews[count] === subview {
+      insertNode(of: subview, at: count)
+    } else {
+      matchSubviews()
+    }
     HView.requestLayoutOfRoots(in: subview)
   }
 
@@ -123,15 +130,20 @@ open class HViewGroup: HView {
       let child = subview.hydroidNode
       if index < node.children.count && node.children[index] === child { continue }
       node.remove(child)
-      if let params = child.layoutParams {
-        if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
-      } else {
-        child.layoutParams = generateDefaultLayoutParams()
-      }
-      // This view places it, and not constraints.
-      subview.translatesAutoresizingMaskIntoConstraints = true
-      node.insert(child, at: min(index, node.children.count))
+      insertNode(of: subview, at: min(index, node.children.count))
     }
+  }
+
+  private func insertNode(of subview: UIView, at index: Int) {
+    let child = subview.hydroidNode
+    if let params = child.layoutParams {
+      if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
+    } else {
+      child.layoutParams = generateDefaultLayoutParams()
+    }
+    // This view places it, and not constraints.
+    subview.translatesAutoresizingMaskIntoConstraints = true
+    node.insert(child, at: index)
   }
 
   /// Also measures the subviews again that are views of UIKit, which do not tell when they want
