@@ -18,7 +18,7 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
 
-  /// What was hidden in the `stacks(in:)` the view as `noteHiddenInStacks()` last looked.
+  /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
   /// The roots whose layouts are running, the innermost one last.
