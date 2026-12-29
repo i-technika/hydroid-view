@@ -565,14 +565,20 @@ final class HViewTests: XCTestCase {
       framed.column.frame = CGRect(x: 0, y: 400, width: 400, height: 300)
       child.view.addSubview(framed.column)
       let constrained = makeColumn()
+      // Here nothing but the row can tell of the change.
+      let onlyRow = HLinearLayout(.vertical)
+      let row = HLinearLayout(.horizontal)
+      let textOfRow = makeText()
+      row.addView(textOfRow, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      onlyRow.addView(row, HLinearLayout.LayoutParams(width: wrap, height: wrap))
       let expected = makeText()
-      for (index, view) in [constrained.column, expected].enumerated() {
+      for (index, view) in [constrained.column, onlyRow, expected].enumerated() {
         view.translatesAutoresizingMaskIntoConstraints = false
         child.view.addSubview(view)
         NSLayoutConstraint.activate([
           view.leadingAnchor.constraint(equalTo: child.view.leadingAnchor),
           view.topAnchor.constraint(
-            equalTo: child.view.topAnchor, constant: CGFloat(index) * 300),
+            equalTo: child.view.topAnchor, constant: CGFloat(index) * 200),
         ])
       }
       window.layoutIfNeeded()
@@ -581,7 +587,7 @@ final class HViewTests: XCTestCase {
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
       }
-      for (index, text) in (framed.texts + constrained.texts).enumerated() {
+      for (index, text) in (framed.texts + constrained.texts + [textOfRow]).enumerated() {
         let message = "\(name), \(index)"
         XCTAssertEqual(text.bounds.width, expected.bounds.width, accuracy: 1.5, message)
         XCTAssertEqual(text.bounds.height, expected.bounds.height, accuracy: 1.5, message)
