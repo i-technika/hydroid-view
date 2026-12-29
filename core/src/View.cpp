@@ -322,19 +322,23 @@ void View::requestLayout() {
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {
+    View* root = parent_;
+    while (root->parent_) root = root->parent_;
+    // Here as well it has to wait for the end of a layout.
+    if (LayoutRequests::of(*root)) return;
     // Those above know, but the platform may have measured them since, for a size of its own. Once
     // the next layout is done they would take what that gave for the size they have now.
     // Only those: one with no request of its own is not measured again for this, and would take its
-    // size in the first of two measures for that of the last.
-    View* root = parent_;
-    for (;; root = root->parent_) {
-      if (root->forceLayout_ && root->onlyMeasured_) root->clearMeasureCache();
-      if (!root->parent_) break;
+    // size in the first of two measures for that of the last. So would one that has yet to get its
+    // place in a layout that is running.
+    for (View* each = parent_; each != root; each = each->parent_) {
       // Once is enough, as a table goes through all its rows for it.
-      root->onlyMeasured_ = false;
+      if (std::exchange(each->onlyMeasured_, false) && each->forceLayout_) {
+        each->clearMeasureCache();
+      }
     }
-    // Here as well it has to wait for the end of a layout.
-    if (!LayoutRequests::of(*root) && std::exchange(root->onlyMeasured_, false)) {
+    if (std::exchange(root->onlyMeasured_, false)) {
+      if (root->forceLayout_) root->clearMeasureCache();
       root->onRootLayoutRequested();
     }
   }

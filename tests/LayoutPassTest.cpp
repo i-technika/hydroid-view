@@ -1522,6 +1522,36 @@ TEST(LayoutPass, KeepsTheRequestOfAViewInItsOwnSecondLayout) {
   }
 }
 
+// The group has a request too and gets its place after that, and is measured twice the next time.
+TEST(LayoutPass, KeepsTheSizesOfAParentThatComesLater) {
+  constexpr int32_t kMatch = LayoutParams::kMatchParent;
+  constexpr int32_t kWrap = LayoutParams::kWrapContent;
+  const auto params = [](int32_t width, int32_t height) {
+    return std::make_shared<LayoutParams>(width, height);
+  };
+  ActingView first(2);
+  TestView text(20, 10);
+  FrameLayout line, group, middle;
+  group.addView(&line, -1, params(kMatch, kWrap));
+  group.addView(&text, -1, params(kWrap, kWrap));
+  middle.addView(&first, -1, params(kWrap, kMatch));
+  middle.addView(&group, -1, params(kMatch, kMatch));
+  Root<FrameLayout> root;
+  root.addView(&middle, -1, wrap());
+  for (int i = 0; i < 2; ++i) measureAndLayout(root, 300, 300);
+  ASSERT_EQ(line.getWidth(), 20);
+
+  first.act(When::Layout, 1, [&] { line.requestLayout(); });
+  first.requestLayout();
+  text.requestLayout();
+  measureAndLayout(root, 300, 300);
+  ASSERT_TRUE(first.hasActed());
+  EXPECT_EQ(line.getWidth(), 20);
+  middle.requestLayout();
+  measureAndLayout(root, 300, 300);
+  EXPECT_EQ(line.getWidth(), 20);
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);
