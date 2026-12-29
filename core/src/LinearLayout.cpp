@@ -7,6 +7,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "PlacedChildren.h"
+
 namespace hydroid::view {
 
 namespace {
@@ -139,13 +141,41 @@ bool LinearLayout::hasDividerBeforeChildAt(int32_t index) const {
   return (showDividers_ & kShowDividerBeginning) != 0;
 }
 
-bool LinearLayout::hasDividerAfterChildAt(int32_t index) const {
-  if (showDividers_ == kShowDividerNone) return false;
-  for (int32_t i = index + 1; i < getVirtualChildCount(); ++i) {
-    const View* child = getVirtualChildAt(i);
-    if (child && !isGone(*child)) return (showDividers_ & kShowDividerMiddle) != 0;
+std::vector<View*> LinearLayout::getVirtualChildren() const {
+  std::vector<View*> children(static_cast<size_t>(getVirtualChildCount()));
+  for (size_t i = 0; i < children.size(); ++i) {
+    children[i] = getVirtualChildAt(static_cast<int32_t>(i));
   }
-  return (showDividers_ & kShowDividerEnd) != 0;
+  return children;
+}
+
+std::vector<bool> LinearLayout::findDividers(bool after) const {
+  const int32_t count = getVirtualChildCount();
+  std::vector<bool> dividers(static_cast<size_t>(count));
+  if (showDividers_ == kShowDividerNone) return dividers;
+  // As hasDividerBeforeChildAt(), but in one go, however many are gone.
+  bool isAnyShown = false;
+  for (int32_t i = 0; i < count; ++i) {
+    const int32_t index = after ? count - 1 - i : i;
+    const int32_t atEdge = after ? kShowDividerEnd : kShowDividerBeginning;
+    dividers[static_cast<size_t>(index)] =
+        (showDividers_ & (isAnyShown ? kShowDividerMiddle : atEdge)) != 0;
+    const View* child = getVirtualChildAt(index);
+    if (child && !isGone(*child)) isAnyShown = true;
+  }
+  return dividers;
+}
+
+std::vector<LinearLayout::Step> LinearLayout::findSteps() {
+  std::vector<Step> steps(static_cast<size_t>(getVirtualChildCount()));
+  for (size_t i = 0; i < steps.size(); ++i) {
+    const auto index = static_cast<int32_t>(i);
+    const View* child = getVirtualChildAt(index);
+    if (!child) continue;
+    steps[i] = {getChildrenSkipCount(*child, index), getLocationOffset(*child),
+                getNextLocationOffset(*child)};
+  }
+  return steps;
 }
 
 void LinearLayout::measureChildBeforeLayout(View& child, int32_t, MeasureSpec widthSpec,
@@ -602,10 +632,11 @@ void LinearLayout::layoutVertical(Int width, Int height) {
     default: break;
   }
 
-  // One that a child adds has no size yet, and is not to have its place either.
-  const int32_t count = getVirtualChildCount();
-  for (int32_t i = 0; i < count; ++i) {
-    View* virtualChild = getVirtualChildAt(i);
+  const PlacedChildren children(*this, getVirtualChildren());
+  const std::vector<bool> dividers = findDividers(false);
+  const std::vector<Step> steps = findSteps();
+  for (int32_t i = 0; i < children.size(); ++i) {
+    View* virtualChild = children[i];
     if (!virtualChild) {
       childTop += measureNullChild(i);
       continue;
@@ -629,13 +660,14 @@ void LinearLayout::layoutVertical(Int width, Int height) {
       default: childLeft = getPaddingLeft() + params.leftMargin;
     }
 
-    if (hasDividerBeforeChildAt(i)) childTop += dividerHeight_;
+    if (dividers[static_cast<size_t>(i)]) childTop += dividerHeight_;
     childTop += params.topMargin;
-    const Int top = childTop + getLocationOffset(child);
+    const Step& step = steps[static_cast<size_t>(i)];
+    const Int top = childTop + step.offset;
     child.layout(childLeft, top, childLeft + childWidth, top + childHeight);
-    childTop += childHeight + params.bottomMargin + getNextLocationOffset(child);
+    childTop += childHeight + params.bottomMargin + step.nextOffset;
 
-    i += getChildrenSkipCount(child, i);
+    i += step.skipped;
   }
 }
 
@@ -653,10 +685,12 @@ void LinearLayout::layoutHorizontal(Int width, Int height) {
 
   // From left to right, so the last child is the first where the layout is right to left.
   const bool rtl = isLayoutRtl();
-  const int32_t count = getVirtualChildCount();
-  for (int32_t i = 0; i < count; ++i) {
-    const int32_t index = rtl ? count - 1 - i : i;
-    View* virtualChild = getVirtualChildAt(index);
+  const PlacedChildren children(*this, getVirtualChildren());
+  const std::vector<bool> dividers = findDividers(rtl);
+  const std::vector<Step> steps = findSteps();
+  for (int32_t i = 0; i < children.size(); ++i) {
+    const int32_t index = rtl ? children.size() - 1 - i : i;
+    View* virtualChild = children[index];
     if (!virtualChild) {
       childLeft += measureNullChild(index);
       continue;
@@ -689,15 +723,14 @@ void LinearLayout::layoutHorizontal(Int width, Int height) {
       default: childTop = getPaddingTop();
     }
 
-    if (rtl ? hasDividerAfterChildAt(index) : hasDividerBeforeChildAt(index)) {
-      childLeft += dividerWidth_;
-    }
+    if (dividers[static_cast<size_t>(index)]) childLeft += dividerWidth_;
     childLeft += params.leftMargin;
-    const Int left = childLeft + getLocationOffset(child);
+    const Step& step = steps[static_cast<size_t>(index)];
+    const Int left = childLeft + step.offset;
     child.layout(left, childTop, left + childWidth, childTop + childHeight);
-    childLeft += childWidth + params.rightMargin + getNextLocationOffset(child);
+    childLeft += childWidth + params.rightMargin + step.nextOffset;
 
-    i += getChildrenSkipCount(child, index);
+    i += step.skipped;
   }
 }
 
