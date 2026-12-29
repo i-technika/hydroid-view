@@ -492,7 +492,7 @@ final class HViewTests: XCTestCase {
   }
 
   /// A view of UIKit with a label in it that wraps its lines, with a margin of 10 points. The label
-  /// may only be `most` wide, and wraps its lines for `preferred`.
+  /// may only be `most` wide, and wraps its lines for `preferred`. The card is to be `wanted` wide.
   private struct Card {
     var name: String
     var inStack = false
@@ -501,6 +501,8 @@ final class HViewTests: XCTestCase {
     /// The label is at the end of the card, or before it.
     var fills = true
     var most: CGFloat?
+    var mostPriority = UILayoutPriority.required
+    var wanted: CGFloat?
     var preferred: CGFloat = 0
     var resistance: UILayoutPriority?
     var hugging: UILayoutPriority?
@@ -534,7 +536,14 @@ final class HViewTests: XCTestCase {
         card.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 10),
       ])
       if let most = most {
-        label.widthAnchor.constraint(lessThanOrEqualToConstant: most).isActive = true
+        let limit = label.widthAnchor.constraint(lessThanOrEqualToConstant: most)
+        limit.priority = mostPriority
+        limit.isActive = true
+      }
+      if let wanted = wanted {
+        let width = card.widthAnchor.constraint(equalToConstant: wanted)
+        width.priority = UILayoutPriority(500)
+        width.isActive = true
       }
       return (card, label)
     }
@@ -548,6 +557,10 @@ final class HViewTests: XCTestCase {
     Card(name: "preferred", preferred: 100),
     Card(name: "stack, preferred", inStack: true, preferred: 100),
     Card(name: "required, most", most: 200, resistance: .required),
+    Card(
+      name: "required, almost most", most: 200, mostPriority: UILayoutPriority(999),
+      resistance: .required),
+    Card(name: "hugs, wanted", wanted: 340, hugging: .defaultHigh),
     Card(name: "resists as it hugs", resistance: .defaultLow),
     Card(name: "hugs", hugging: .required),
     Card(name: "ends before", fills: false),

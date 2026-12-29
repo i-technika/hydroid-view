@@ -289,12 +289,17 @@ final class HNode {
   private func sizeForWrappedLabels(
     of view: UIView, most: CGFloat?, solve: (CGFloat?) -> CGSize
   ) -> CGSize? {
+    /// With the priority of the size of a label, which is never as strong as a required constraint
+    /// of the app, but stronger than all others if it is required.
+    func like(_ priority: UILayoutPriority, _ limit: NSLayoutConstraint) -> NSLayoutConstraint {
+      let most = UILayoutPriority.required.rawValue.nextDown
+      limit.priority = UILayoutPriority(min(priority.rawValue, most))
+      return limit
+    }
     func room(of label: UILabel, _ width: CGFloat) -> NSLayoutConstraint {
-      let room = label.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
-      // As strong as the size of the label itself, which never breaks a constraint of the app.
-      let resistance = label.contentCompressionResistancePriority(for: .horizontal).rawValue
-      room.priority = UILayoutPriority(min(resistance, UILayoutPriority.required.rawValue - 1))
-      return room
+      like(
+        label.contentCompressionResistancePriority(for: .horizontal),
+        label.widthAnchor.constraint(greaterThanOrEqualToConstant: width))
     }
     func width(of label: UILabel, in most: CGFloat) -> CGFloat {
       label.sizeThatFits(CGSize(width: most, height: .greatestFiniteMagnitude)).width
@@ -316,8 +321,15 @@ final class HNode {
     }
     _ = solve(nil)
     NSLayoutConstraint.deactivate(rooms)
-    // Now it says how much of that it got, or still what the app has set. Its lines may need less.
-    rooms = labels.map { room(of: $0, width(of: $0, in: $0.preferredMaxLayoutWidth)) }
+    // Now it says how much of that it got, or still what the app has set. Its lines may need less,
+    // and hug that.
+    rooms = zip(labels, hugging).flatMap { label, priority -> [NSLayoutConstraint] in
+      let needed = width(of: label, in: label.preferredMaxLayoutWidth)
+      return [
+        room(of: label, needed),
+        like(priority, label.widthAnchor.constraint(lessThanOrEqualToConstant: needed)),
+      ]
+    }
     NSLayoutConstraint.activate(rooms)
     // Also for the height, as not all of them are as wide as the view has them.
     let wanted = solve(nil).width
