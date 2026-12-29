@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <stdexcept>
 
+#include "PlacedChildren.h"
 #include "hydroid/view/Gravity.h"
 #include "hydroid/view/Space.h"
 
@@ -560,6 +561,8 @@ void GridLayout::setUseDefaultMargins(bool use) {
 void GridLayout::setDefaultGap(int32_t gap) {
   if (gap == defaultGap_) return;
   defaultGap_ = gap;
+  // The margins of the cells only grow until then.
+  invalidateStructure();
   requestLayout();
 }
 
@@ -788,15 +791,15 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
     return locations.at(static_cast<size_t>(int32_t{index}));
   };
 
-  // One that a child adds has no size yet, and is not to have its place either.
-  const int32_t count = getChildCount();
-  for (int32_t i = 0; i < std::min(count, getChildCount()); ++i) {
+  const PlacedChildren children(*this);
+  for (int32_t i = 0; i < children.size(); ++i) {
     // As in measureCells.
     if (!placedSpecs_) place();
-    // That may have taken this one out.
-    if (i >= getChildCount()) break;
-    View& child = *getChildAt(i);
-    if (isGone(child)) continue;
+    // That may have taken this one out, too.
+    if (!children[i] || isGone(*children[i])) continue;
+    View& child = *children[i];
+    // Others may have left or come before it.
+    const auto index = static_cast<size_t>(getChildAt(i) == &child ? i : indexOfChild(&child));
     const Spec& column = specOf(child, true);
     const Spec& row = specOf(child, false);
 
@@ -818,7 +821,7 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
     // Where the group is in its cells, and the child in the group.
     const auto offsetOf = [&](Axis& of, Alignment alignment, Int cells, Int size) {
       const Groups& groups = of.getGroups();
-      const Bounds& bounds = groups.bounds[groups.index[static_cast<size_t>(i)]];
+      const Bounds& bounds = groups.bounds[groups.index[index]];
       return gravityOffset(alignment, child, cells - bounds.size(true)) +
              bounds.getOffset(alignmentValue(alignment, child, size));
     };

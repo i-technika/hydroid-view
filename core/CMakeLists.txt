@@ -13,6 +13,7 @@ add_library(hydroid-view-core
   src/LayoutRequests.cpp
   src/LinearLayout.cpp
   src/MeasureSpec.cpp
+  src/PlacedChildren.cpp
   src/Placeholder.cpp
   src/RelativeLayout.cpp
   src/TableLayout.cpp

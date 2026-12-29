@@ -6,6 +6,7 @@
 
 #include <algorithm>
 
+#include "PlacedChildren.h"
 #include "hydroid/view/Gravity.h"
 
 namespace hydroid::view {
@@ -94,11 +95,10 @@ void FrameLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
   const Int parentTop = getPaddingTop();
   const Int parentBottom = bottom - top - getPaddingBottom();
 
-  // One that a child adds has no size yet, and is not to have its place either.
-  const int32_t count = getChildCount();
-  for (int32_t i = 0; i < std::min(count, getChildCount()); ++i) {
-    View& child = *getChildAt(i);
-    if (child.getVisibility() == Visibility::Gone) continue;
+  const PlacedChildren children(*this);
+  for (int32_t i = 0; i < children.size(); ++i) {
+    if (!children[i] || children[i]->getVisibility() == Visibility::Gone) continue;
+    View& child = *children[i];
     const LayoutParams& params = paramsOf(child);
     const Int width = child.getMeasuredWidth();
     const Int height = child.getMeasuredHeight();
