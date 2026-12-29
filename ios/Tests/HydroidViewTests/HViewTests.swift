@@ -858,6 +858,8 @@ final class HViewTests: XCTestCase {
         row.addView(makeLabel("text"))
         root.addView(row)
       }
+      // Before the layout ends, as it is without this on older versions.
+      if #available(iOS 17, *) { window.updateTraitsIfNeeded() }
       root.onMeasured = { makeViews() }
     }
     root.onMeasured = { makeViews() }
