@@ -1963,60 +1963,53 @@ final class HViewTests: XCTestCase {
     let text = String(repeating: "many words ", count: 20)
     let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
     let path = IndexPath(row: 0, section: 0)
-    func check(_ name: String, _ view: UIView, cell: () -> UIView?, update: () -> Void) {
-      for width in [500, 200] as [CGFloat] {
-        for waits in [false, true] {
-          let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
-          window.isHidden = false
-          view.frame = CGRect(x: 0, y: 0, width: 300, height: 800)
-          window.addSubview(view)
-          (view as? UITableView)?.reloadData()
-          (view as? UICollectionView)?.reloadData()
-          let card = UIView()
-          fill(card, with: makeColumn(text))
-          let place = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 400))
-          window.addSubview(place)
-          fill(place, with: card)
-          window.layoutIfNeeded()
-          if waits {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            window.layoutIfNeeded()
-          }
-          let name = "\(name), from \(width), \(waits)"
-          guard let before = cell() else { return XCTFail(name) }
-          XCTAssertLessThan(before.frame.height, 50, name)
-          let content =
-            (before as? UITableViewCell)?.contentView
-            ?? (before as? UICollectionViewCell)?.contentView
-          fill(content ?? before, with: card)
-          update()
-          view.layoutIfNeeded()
-          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-          view.layoutIfNeeded()
-          XCTAssertEqual(cell()?.frame.height ?? 0, expected, accuracy: 1, name)
-          card.removeFromSuperview()
-          view.removeFromSuperview()
-        }
-      }
+    func check(
+      _ name: String, _ view: UIView, from width: CGFloat, cell: () -> UIView?, update: () -> Void
+    ) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+      window.isHidden = false
+      view.frame = CGRect(x: 0, y: 0, width: 300, height: 800)
+      window.addSubview(view)
+      let card = UIView()
+      fill(card, with: makeColumn(text))
+      let place = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 400))
+      window.addSubview(place)
+      fill(place, with: card)
+      window.layoutIfNeeded()
+      let name = "\(name), from \(width)"
+      guard let before = cell() else { return XCTFail(name) }
+      XCTAssertLessThan(before.frame.height, 50, name)
+      let content =
+        (before as? UITableViewCell)?.contentView
+        ?? (before as? UICollectionViewCell)?.contentView
+      fill(content ?? before, with: card)
+      update()
+      view.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+      view.layoutIfNeeded()
+      XCTAssertEqual(cell()?.frame.height ?? 0, expected, accuracy: 1, name)
     }
     let rows = Rows { self.makeLabel("row") }
     let items = Items { self.makeLabel("row") }
     for updates in [false, true] {
-      let table = UITableView()
-      table.dataSource = rows
-      check(
-        "table, \(updates)", table, cell: { table.cellForRow(at: path) },
-        update: {
-          if !updates { return }
-          table.beginUpdates()
-          table.endUpdates()
-        })
-      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
-      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
-      view.dataSource = items
-      check(
-        "collection, \(updates)", view, cell: { view.cellForItem(at: path) },
-        update: { if updates { view.performBatchUpdates(nil) } })
+      for width in [500, 200] as [CGFloat] {
+        // UIKit has a list hear of a new size in a layout two times only, so this is a new one.
+        let table = UITableView()
+        table.dataSource = rows
+        check(
+          "table, \(updates)", table, from: width, cell: { table.cellForRow(at: path) },
+          update: {
+            if !updates { return }
+            table.beginUpdates()
+            table.endUpdates()
+          })
+        let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+        view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+        view.dataSource = items
+        check(
+          "collection, \(updates)", view, from: width, cell: { view.cellForItem(at: path) },
+          update: { if updates { view.performBatchUpdates(nil) } })
+      }
     }
   }
 

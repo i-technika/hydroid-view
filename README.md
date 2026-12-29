@@ -56,6 +56,10 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   which goes by that height. A layout that is the content view itself, as that of a
   `UIContentConfiguration` can be, may have the height for the width before. Put it in a `UIView`
   for that.
+- To take a view with a layout in it to a cell that is shown already, call `removeFromSuperview()`
+  on that view first, and tell the table or the collection view of the new size after. Without the
+  first it may use the height for the width the layout had before, and only gets the right one a
+  little later. It takes that the first two times, as UIKit does not listen to more in a layout.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.
