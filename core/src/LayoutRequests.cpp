@@ -60,15 +60,14 @@ bool LayoutRequests::hasRequestOf(const View& view) const {
   return std::find(views_.begin(), views_.end(), &view) != views_.end();
 }
 
-// Where the views begin that still have the request of `view` and are to have it again. That is
-// `view` too if only those around it have it, as it was laid out since. Null if it is not in this
-// tree any more. In a view that is gone it stays as it is, and goes on as that is shown.
+// Where the views begin that still have the request of `view`, even if it was laid out since and
+// only those around it have it. Null if it is not in this tree any more. In a view that is gone it
+// stays as it is, and goes on as that is shown.
 View* LayoutRequests::startOfRequest(View& view) const {
-  const bool isRequested = view.isLayoutRequested();
   View* start = &view;
   for (View* each = &view; each; each = each->getParent()) {
     const bool isGone = each->getVisibility() == Visibility::Gone;
-    if (each == &root_) return isGone || (!isRequested && start != &view) ? nullptr : start;
+    if (each == &root_) return isGone ? nullptr : start;
     if (isGone) {
       start = each->getParent();
     } else if (start != &view && each->addedInLayout_ == id_) {
@@ -106,14 +105,13 @@ void LayoutRequests::requestAgain() {
   std::vector<View*> starts;
   for (View*& view : views_) {
     View* start = view ? startOfRequest(*view) : nullptr;
-    // It has got what it asked for, except in a layout that another one asked for.
-    const bool isAnswered = start && start == view && !isSecond_ && !view->isLayoutRequested();
-    // The next layout is still to come to those around it.
-    if (isAnswered && !finished_) start = nullptr;
-    if (!finished_ && start && start != view) {
-      // After a layout that failed, those around one that is gone may still be waiting for theirs,
-      // and nothing would ask them again. Some above them may be done, and would keep the next
-      // layout from them.
+    // It was laid out since. That is the answer even if it was not measured, except in a layout
+    // that another one asked for.
+    const bool isAnswered = start && !view->isLayoutRequested() && (!isSecond_ || start != view);
+    if (!finished_ && start && (start != view || isAnswered)) {
+      // After a layout that failed, those around one that is gone or done may still be waiting for
+      // theirs, and nothing would ask them again. Some above them may be done, and would keep the
+      // next layout from them.
       for (View* each = start; each; each = each->parent_) {
         each->forceLayout();
         if (each == &root_) break;

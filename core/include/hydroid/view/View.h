@@ -105,7 +105,8 @@ class View {
   Int getHeight() const { return bottom_ - top_; }
 
   // Measures and lays out again, this view and those above it, the next time. As in Android, that
-  // is lost during a measure(), and during a layout() if this view still gets its place in that.
+  // is lost during a measure(), and during a layout() if this view still gets its place in that, or
+  // gets it again as layout() is called for it or for one that it is in.
   // For any other view layout() asks the platform again at its end, unless the view is gone or in
   // one that is, as the request goes on once that is shown. In the layout() that follows from that
   // all requests are for the one after it. Only that of a view that gets its place after it asked
