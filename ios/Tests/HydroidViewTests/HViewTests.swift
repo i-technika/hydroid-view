@@ -1760,6 +1760,36 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testKeepsTheSizeOfAPlainViewThatTheOrderChangesForOnItsWay() {
+    for step in 0..<4 {
+      for change in 0..<3 {
+        let moves = Moves()
+        let row = MovingGroup()
+        row.frame = points(0, 0, 900, 90)
+        row.addSubview(HView())
+        let view = MovingNative(frame: points(0, 0, 30, 20))
+        view.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+        (view.moves, row.moves) = (moves, moves)
+        moves.left = Array(repeating: {}, count: step)
+        moves.left.append {
+          switch change {
+          case 0: if view.superview === row { row.sendSubviewToBack(view) }
+          case 1: row.insertSubview(HView(), at: 0)
+          default: row.bringSubviewToFront(row.subviews[0])
+          }
+        }
+        row.addSubview(view)
+        XCTAssertTrue(moves.left.isEmpty)
+        for _ in 0..<2 {
+          row.layoutIfNeeded()
+          XCTAssertEqual(row.node.children.map(\.view), row.subviews, "\(step), \(change)")
+          assertFrame(view, 0, 0, 30, 20)
+          row.requestLayout()
+        }
+      }
+    }
+  }
+
   func testLeavesAGroupThatItWasOnlyInOnItsWay() {
     let group = HFrameLayout()
     let view = Moving()

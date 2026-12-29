@@ -107,13 +107,10 @@ open class HViewGroup: HView {
     // with many. One that moves itself on its way in comes here again, and is not the last then.
     let isLast = subview === lastSubview
     lastSubview = nil
-    let child = subview.hydroidNode
     if isLast {
-      child.didArrive()
       insertNode(of: subview, at: node.children.count)
     } else {
       // UIKit also tells of one that is here already and only comes to another place.
-      if !node.children.contains(where: { $0 === child }) { child.didArrive() }
       matchSubviews()
     }
     HView.requestLayoutOfRoots(in: subview)
@@ -161,7 +158,6 @@ open class HViewGroup: HView {
     for subview in subviews where subview.superview === self {
       let child = subview.hydroidNode
       if index >= node.children.count || node.children[index] !== child {
-        node.remove(child)
         insertNode(of: subview, at: index)
       }
       index += 1

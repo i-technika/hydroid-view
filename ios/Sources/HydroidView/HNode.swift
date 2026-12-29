@@ -121,6 +121,7 @@ final class HNode {
   // MARK: - Children
 
   func insert(_ child: HNode, at index: Int) {
+    if child.parent !== self { child.didArrive() }
     // The view may have come to another group on its way in, and the core has it only in one.
     child.parent?.remove(child)
     let place = min(index, children.count)
@@ -136,7 +137,7 @@ final class HNode {
   }
 
   /// The view has come to a group, and not only to another place in it.
-  func didArrive() {
+  private func didArrive() {
     isNew = true
     noteOriginalSize()
   }
