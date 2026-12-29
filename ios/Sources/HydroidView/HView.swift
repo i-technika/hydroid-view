@@ -250,6 +250,10 @@ open class HView: UIView {
   /// This view is asked for its size without what is around it, where the sizer is.
   private var isFittingAlone = false
 
+  /// Whether this view got its sizer after it was laid out elsewhere, and was not laid out since. The
+  /// cell may have its size already, with the height this view had for the width there.
+  private var hasNewSizer = false
+
   private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
 
   /// Whether constraints place this view in a cell. That asks the views right in it for their size
@@ -265,6 +269,7 @@ open class HView: UIView {
     if needsSizer == hasSizer && needsSizer == (sizer != nil) { return }
     sizer?.removeFromSuperview()
     sizer = needsSizer ? HCellSizer(for: self) : nil
+    hasNewSizer = needsSizer && hasWidth && bounds.width > 0
     super.invalidateIntrinsicContentSize()
   }
 
@@ -392,11 +397,11 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
-    // Nothing tells this view that one it is in has gone to or from a cell in the same window. The
-    // cell may have its size already, with the height this view had for another width.
+    // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
-    if hasSizer && !hadSizer { invalidateSizeOfEnclosingCell() }
+    if (hasSizer && !hadSizer) || hasNewSizer { invalidateSizeOfEnclosingCell() }
+    hasNewSizer = false
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
