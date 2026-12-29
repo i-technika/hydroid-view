@@ -287,6 +287,13 @@ final class HViewTests: XCTestCase {
     return label
   }
 
+  /// Runs what is waiting on the main queue, however slow the machine is.
+  private func runMainQueue() {
+    let done = expectation(description: "The main queue")
+    DispatchQueue.main.async { done.fulfill() }
+    wait(for: [done], timeout: 60)
+  }
+
   // MARK: - Views of UIKit in an HViewGroup
 
   func testLaysOutViewsOfUIKitWithItsOwn() {
@@ -921,7 +928,7 @@ final class HViewTests: XCTestCase {
       row.layoutIfNeeded()
       XCTAssertEqual(count, 2 * times)
       assertFrame(box, 0, 0, CGFloat(9 + count), 10)
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      runMainQueue()
     }
   }
 
@@ -970,7 +977,7 @@ final class HViewTests: XCTestCase {
 
       // Once it no longer asks the sizes are right.
       asking.action = nil
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      runMainQueue()
       window.layoutIfNeeded()
       assertFrame(row, 0, 0, CGFloat(box.wanted.width + 10), 10)
       if isInGroup { assertFrame(card, 0, 0, CGFloat(box.wanted.width + 10), 10) }
@@ -1021,7 +1028,7 @@ final class HViewTests: XCTestCase {
     outer.layoutIfNeeded()
     let first = count
     XCTAssertGreaterThan(first, 1)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    runMainQueue()
     outer.layoutIfNeeded()
     XCTAssertGreaterThan(count, first)
     outer.tell = {}
