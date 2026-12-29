@@ -273,7 +273,13 @@ private class Rows: NSObject, UITableViewDataSource {
 @MainActor
 private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
   let text: (Int) -> String
-  init(_ text: @escaping (Int) -> String) { self.text = text }
+  /// That of the views in the cells, or nil for the one of the cell.
+  let width: CGFloat?
+
+  init(_ text: @escaping (Int) -> String, width: CGFloat?) {
+    self.text = text
+    self.width = width
+  }
 
   func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
   func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
@@ -300,7 +306,18 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
       label.numberOfLines = 0
       let column = HLinearLayout(.vertical)
       column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
-      fill(content, with: column)
+      if let width {
+        column.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(column)
+        NSLayoutConstraint.activate([
+          column.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+          column.widthAnchor.constraint(equalToConstant: width),
+          column.topAnchor.constraint(equalTo: content.topAnchor),
+          column.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+        ])
+      } else {
+        fill(content, with: column)
+      }
     }
     if label.text == text(row) { return }
     label.text = text(row)
@@ -1431,18 +1448,23 @@ final class HViewTests: XCTestCase {
         XCTAssertGreaterThan(cells().count, 1)
         for (row, height) in cells() {
           let expected = makeLabel(rows.text(row)).sizeThatFits(
-            CGSize(width: step.width, height: 0)
+            CGSize(width: rows.width ?? step.width, height: 0)
           ).height
           XCTAssertEqual(height, expected, accuracy: 1, "\(name), \(step), \(row)")
         }
       }
     }
-    let texts: [(name: String, text: (Int) -> String)] = [
-      ("own texts", { String(repeating: "many words ", count: 5 + $0 * 7 % 30) }),
-      ("same text", { _ in String(repeating: "many words ", count: 20) }),
+    func ownText(_ row: Int) -> String {
+      String(repeating: "many words ", count: 5 + row * 7 % 30)
+    }
+    func sameText(_ row: Int) -> String { String(repeating: "many words ", count: 20) }
+    let kinds: [(name: String, rows: ReusedRows)] = [
+      ("own texts", ReusedRows(ownText, width: nil)),
+      ("same text", ReusedRows(sameText, width: nil)),
+      ("own texts of one width", ReusedRows(ownText, width: 150)),
+      ("same text of one width", ReusedRows(sameText, width: 150)),
     ]
-    for (name, text) in texts {
-      let rows = ReusedRows(text)
+    for (name, rows) in kinds {
       let table = UITableView()
       table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
       table.dataSource = rows

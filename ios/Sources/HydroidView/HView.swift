@@ -226,6 +226,20 @@ open class HView: UIView {
     }
   }
 
+  /// The width of the cell this view is in as it was last laid out.
+  private var cellWidth: CGFloat?
+
+  /// The width this view has, or will have in a cell that waits to be used again. UIKit does not lay
+  /// that out for a new width, but asks for the size, and may not ask again once the cell is used.
+  private var widthInCell: CGFloat {
+    guard bounds.width > 0, let cellWidth, let cell = enclosingCell, cell.isHidden,
+      cell.bounds.width != cellWidth
+    else { return bounds.width }
+    // It is only a guess, as the view may not be as wide as the cell. This looks at it again then.
+    super.setNeedsLayout()
+    return max(bounds.width + cell.bounds.width - cellWidth, 1 / pixelScale)
+  }
+
   private var enclosingCell: UIView? {
     var outer = superview
     while let view = outer {
@@ -286,7 +300,10 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
-    if let cell = enclosingCell { HCellWidthObserver.add(to: cell) }
+    if let cell = enclosingCell {
+      HCellWidthObserver.add(to: cell)
+      cellWidth = cell.bounds.width
+    }
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
@@ -341,7 +358,7 @@ open class HView: UIView {
     let width = node.measuredWidth
     var forWidth = width
     if hasWidth && bounds.width > 0 {
-      forWidth = bounds.width.nearestPixels(scale)
+      forWidth = widthInCell.nearestPixels(scale)
     } else if most > 0 {
       forWidth = most
     }
