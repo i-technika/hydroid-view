@@ -298,6 +298,33 @@ TEST_F(TableTest, GoesFromRightToLeft) {
   EXPECT_EQ(frameOf(b), (Frame{0, 0, 40, 10}));
 }
 
+// In Android as well, where both numbers are from.
+TEST_F(TableTest, KeepsTheColumnsOfATableInItAfterARequestAroundThat) {
+  for (const bool isAsking : {false, true}) {
+    SCOPED_TRACE(isAsking);
+    TestView e{10, 10}, f{10, 10}, g{10, 10}, h{10, 10};
+    TableRow third, fourth;
+    third.addView(&e, -1, cell());
+    third.addView(&f, -1, cell());
+    fourth.addView(&g, -1, cell());
+    fourth.addView(&h, -1, cell());
+    TableLayout inner;
+    inner.addView(&third);
+    inner.addView(&fourth);
+    table.addView(&inner);
+    for (int i = 0; i < 2; ++i) measureAndLayout(table, 200, 200);
+    ASSERT_EQ(h.getLeft(), 10);
+
+    if (isAsking) a.requestLayout();
+    e.wantedWidth = 40;
+    e.requestLayout();
+    measureAndLayout(table, 200, 200);
+    EXPECT_EQ(f.getLeft(), 40);
+    EXPECT_EQ(h.getLeft(), isAsking ? 10 : 40);
+    table.removeView(&inner);
+  }
+}
+
 TEST(TableRow, IsALinearLayoutInAnotherGroup) {
   TableRow row;
   TestView first(10, 10);
