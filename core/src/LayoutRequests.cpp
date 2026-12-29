@@ -60,12 +60,11 @@ bool LayoutRequests::hasRequestOf(const View& view) const {
   return std::find(views_.begin(), views_.end(), &view) != views_.end();
 }
 
-// Where the views begin that still have the request of `view` and are to have it again. Null if it
-// was laid out since, in a layout that no other one asked for, or is not in this tree any more. In
-// a view that is gone it stays as it is, and goes on as that is shown.
+// Where the views begin that still have the request of `view` and are to have it again. That is
+// `view` too if only those around it have it, as it was laid out since. Null if it is not in this
+// tree any more. In a view that is gone it stays as it is, and goes on as that is shown.
 View* LayoutRequests::startOfRequest(View& view) const {
   const bool isRequested = view.isLayoutRequested();
-  if (!isRequested && !isSecond_) return nullptr;
   View* start = &view;
   for (View* each = &view; each; each = each->getParent()) {
     const bool isGone = each->getVisibility() == Visibility::Gone;
@@ -107,6 +106,10 @@ void LayoutRequests::requestAgain() {
   std::vector<View*> starts;
   for (View*& view : views_) {
     View* start = view ? startOfRequest(*view) : nullptr;
+    // It has got what it asked for, except in a layout that another one asked for.
+    const bool isAnswered = start && start == view && !isSecond_ && !view->isLayoutRequested();
+    // The next layout is still to come to those around it.
+    if (isAnswered && !finished_) start = nullptr;
     if (!finished_ && start && start != view) {
       // After a layout that failed, those around one that is gone may still be waiting for theirs,
       // and nothing would ask them again. Some above them may be done, and would keep the next
@@ -126,7 +129,7 @@ void LayoutRequests::requestAgain() {
         each->forceLayout();
       }
     }
-    if (start != view) view = nullptr;
+    if (start != view || isAnswered) view = nullptr;
   }
   // A request only goes on to those that have none yet. Some above one that has none may still have
   // theirs, if it was laid out again after it asked.
@@ -134,7 +137,8 @@ void LayoutRequests::requestAgain() {
   for (View* start : starts) {
     for (View* view = start; view; view = view->parent_) {
       if (!done.insert(view).second) break;
-      view->forceLayout_ = false;
+      // It may have it for another view, which waits since before this layout.
+      if (std::exchange(view->forceLayout_, false)) view->forceMeasure_ = true;
       forgetRequestOfRows(*view);
       if (view == &root_) break;
     }

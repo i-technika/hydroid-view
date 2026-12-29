@@ -1701,6 +1701,69 @@ TEST(LayoutPass, HearsOfAViewInAGroupThatIsLaidOutAgain) {
   EXPECT_EQ(root.requests, 1);
 }
 
+// It has what it asked for, but those around it still have the request.
+TEST(LayoutPass, HearsOfAViewThatIsLaidOutAgainItself) {
+  for (const bool isGroup : {false, true}) {
+    SCOPED_TRACE(isGroup);
+    ActingView first(1), last(2);
+    FrameLayout group, outer;
+    group.addView(&first, -1, wrap());
+    outer.addView(&group, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&outer, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    last.act(When::Layout, 1, [&] {
+      View& view = isGroup ? static_cast<View&>(group) : first;
+      view.requestLayout();
+      view.layout(0, 0, 10, 5);
+      ASSERT_FALSE(view.isLayoutRequested());
+      ASSERT_TRUE(outer.isLayoutRequested());
+    });
+    last.requestLayout();
+    root.requests = 0;
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    EXPECT_EQ(root.requests, 0);
+    first.wantedWidth = 50;
+    first.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(first.getWidth(), 50);
+  }
+}
+
+// It waits since before the layout, in one that was gone, and does not ask again itself.
+TEST(LayoutPass, MeasuresAViewThatIsShownAsAnotherIsHidden) {
+  for (const bool isLaidOut : {false, true}) {
+    SCOPED_TRACE(isLaidOut);
+    ActingView inner(1), text(2), last(3);
+    FrameLayout group, middle, hidden;
+    group.addView(&inner, -1, wrap());
+    middle.addView(&group, -1, wrap());
+    middle.addView(&text, -1, wrap());
+    hidden.addView(&middle, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&hidden, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    hidden.setVisibility(Visibility::Gone);
+    measureAndLayout(root, 200, 200);
+    text.wantedWidth = 50;
+    text.requestLayout();
+    last.act(When::Layout, 1, [&] {
+      inner.setVisibility(Visibility::Gone);
+      if (isLaidOut) group.layout(0, 0, 10, 10);
+      hidden.setVisibility(Visibility::Visible);
+    });
+    last.requestLayout();
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(text.getWidth(), 50);
+  }
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);
