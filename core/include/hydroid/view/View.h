@@ -107,7 +107,8 @@ class View {
   // Measures and lays out again, this view and those above it, the next time. As in Android, that
   // is lost during a measure(), and during a layout() if this view still gets its place in that.
   // For any other view layout() asks the platform again at its end, unless the view is gone or in
-  // one that is, as the request goes on once that is shown.
+  // one that is, as the request goes on once that is shown. In the layout() that follows from that
+  // no request is lost, and all of them are for the one after it.
   virtual void requestLayout();
   void forceLayout();
   // Forgets the sizes measured before, as something in this view has changed.
@@ -131,9 +132,9 @@ class View {
   // requestLayout() has come to this view and it has no parent here, so the platform has to see to
   // it that measure() and layout() are called. It may come more than once until then. After
   // a measure() that no layout() has followed it comes again for the next request, as the size that
-  // gave may be an old one now. During layout() it only comes at the end, for views that asked and
-  // did not get one. As Android, the platform can call both at once then, but has to wait with it
-  // for its next frame if that happens again, as a view may ask every time.
+  // gave may be an old one now. During layout() it only comes at the end, for the requests that are
+  // not lost, as requestLayout() has it. As Android, the platform can call both at once then, but
+  // has to wait with it for its next frame if that happens again, as a view may ask every time.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -185,9 +186,12 @@ class View {
   // The same for measure(), but nothing has requested it, so a request in the view still goes on to
   // its parent.
   bool forceMeasure_ = false;
-  // The platform has to hear of the next request even if this view has one already: measure() is
-  // done or has failed and layout() has not begun, or the view has left its parent with it.
+  // The next request matters even if this view has one already: measure() is done or has failed and
+  // layout() is not, or the view has left its parent with it. The platform has to hear of it then
+  // if this is a root, and any other view has to forget the sizes it was measured for since.
   bool onlyMeasured_ = false;
+  // The last layout() of this root asked for the next one.
+  bool askedByLayout_ = false;
   // The layout() that was running when this view was added, if it was not measured since, or 0.
   uint64_t addedInLayout_ = 0;
 };
