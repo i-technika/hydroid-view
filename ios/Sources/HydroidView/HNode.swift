@@ -18,6 +18,9 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
 
+  /// What was hidden in the stacks in other ones as the view was last measured.
+  private var hiddenInInnerStacks: Set<ObjectIdentifier> = []
+
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
 
@@ -274,6 +277,17 @@ final class HNode {
         withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
         verticalFittingPriority: .fittingSizeLevel)
     }
+    // A stack in another one leaves out what was hidden in an animation only once it is laid out.
+    // Only then, as the outer one does so at once, and what is in it would be seen to jump. It still
+    // is where something is hidden in both at the same time.
+    let hidden = HNode.hiddenInInnerStacks(of: view)
+    if !isNew && hidden != hiddenInInnerStacks { view.layoutIfNeeded() }
+    hiddenInInnerStacks = hidden
+    // One that is shown again in a stack may still have the height of a single line there. Nothing
+    // says which were, so this is for all in a stack.
+    for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
+      label.invalidateIntrinsicContentSize()
+    }
     if !isWidthExact {
       let size = sizeForWrappedLabels(of: view, most: width) { solve(width: $0) }
       if let size = size { return size }
@@ -304,8 +318,11 @@ final class HNode {
     func width(of label: UILabel, in most: CGFloat) -> CGFloat {
       label.sizeThatFits(CGSize(width: most, height: .greatestFiniteMagnitude)).width
     }
-    let labels = HNode.wrappingLabels(in: view).filter {
-      width(of: $0, in: .greatestFiniteMagnitude) > $0.preferredMaxLayoutWidth
+    // They say for which width they have wrapped their lines as their preferred one, where the app
+    // has set none.
+    let labels = HNode.labelsThatWrap(in: view).filter {
+      $0.preferredMaxLayoutWidth > 0
+        && width(of: $0, in: .greatestFiniteMagnitude) > $0.preferredMaxLayoutWidth
     }
     if labels.isEmpty { return nil }
     // They would hug the lines of then.
@@ -336,16 +353,42 @@ final class HNode {
     return solve(min(wanted, most ?? wanted))
   }
 
-  /// The labels in the view that wrap their lines and have done so for some width, which they say as
-  /// their preferred one where the app has set none. Those in an `HView` are measured by that, and a
-  /// control of UIKit does it itself.
-  private static func wrappingLabels(in view: UIView) -> [UILabel] {
-    view.subviews.flatMap { subview -> [UILabel] in
-      if let label = subview as? UILabel {
-        return label.numberOfLines != 1 && label.preferredMaxLayoutWidth > 0 ? [label] : []
+  /// What is hidden in the stacks that are in another one, as far down as `labelsThatWrap(in:)`
+  /// looks.
+  private static func hiddenInInnerStacks(
+    of view: UIView, isInStack: Bool = false
+  ) -> Set<ObjectIdentifier> {
+    if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return [] }
+    let stack = view as? UIStackView
+    var hidden = Set<ObjectIdentifier>()
+    if let stack = stack, isInStack {
+      for subview in stack.arrangedSubviews where subview.isHidden {
+        hidden.insert(ObjectIdentifier(subview))
       }
+    }
+    for subview in view.subviews {
+      hidden.formUnion(hiddenInInnerStacks(of: subview, isInStack: isInStack || stack != nil))
+    }
+    return hidden
+  }
+
+  /// Whether there is a stack around the label, up to this view.
+  private static func isInStack(_ label: UILabel, in view: UIView) -> Bool {
+    var inner: UIView = label
+    while inner !== view, let outer = inner.superview {
+      if outer is UIStackView { return true }
+      inner = outer
+    }
+    return false
+  }
+
+  /// The labels in the view that may have more than one line. Those in an `HView` are measured by
+  /// that, and a control of UIKit does it itself.
+  private static func labelsThatWrap(in view: UIView) -> [UILabel] {
+    view.subviews.flatMap { subview -> [UILabel] in
+      if let label = subview as? UILabel { return label.numberOfLines != 1 ? [label] : [] }
       if subview is HView || (subview is UIControl && isOfUIKit(type(of: subview))) { return [] }
-      return wrappingLabels(in: subview)
+      return labelsThatWrap(in: subview)
     }
   }
 
