@@ -13,10 +13,10 @@ python scripts/pull_golden.py
 ```
 
 It needs a JDK (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`) with the platform of
-`app/build.gradle.kts`. The files in `data/` are of an emulator with the `google_apis_playstore`
-image of API 37.0 and a density of 420 dpi, and of ConstraintLayout 2.2.2. A tree only depends on the
-name of its file and its number, and on the density for the default margins of a GridLayout, so the
-same generator gives the same trees on such an emulator.
+`app/build.gradle.kts`. The files in `data/` are of an emulator with the `google_apis` image of
+API 37.2 (`CE4A.260930.018`) and a density of 420 dpi, and of ConstraintLayout 2.2.2. A tree only
+depends on the name of its file and its number, and on the density for the default margins of a
+GridLayout, so the same generator gives the same trees on such an emulator.
 
 ## The files
 
