@@ -1,6 +1,7 @@
 # Golden layouts
 
-What Android does with random trees of views, for `tests/GoldenTest.cpp` to compare hydroid-view with.
+What Android does with random trees of views, for `tests/GoldenTest.cpp` to compare hydroid-view with,
+and for `ios/Tests/HydroidViewTests/HGoldenTests.swift` to do so with the views of UIKit.
 The app here has nothing in it but `LayoutDumpTest`, an instrumentation test that makes the trees, has
 Android lay them out, and writes what came out to one file for each layout. The files are in `data/`.
 

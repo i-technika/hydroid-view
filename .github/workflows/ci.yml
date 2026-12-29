@@ -104,3 +104,8 @@ jobs:
             -derivedDataPath build/ios | tee xcodebuild.log
       - name: Check that tests ran
         run: grep -E "Executed [1-9][0-9]* tests?, with 0 failures" xcodebuild.log
+      - name: Build what an app has for a device
+        working-directory: ios/Consumer
+        run: |
+          xcodebuild build -scheme Consumer -configuration Release -destination "generic/platform=iOS" \
+            -derivedDataPath ../../build/consumer CODE_SIGNING_ALLOWED=NO

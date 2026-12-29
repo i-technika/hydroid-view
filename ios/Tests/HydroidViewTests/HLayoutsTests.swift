@@ -480,4 +480,54 @@ final class HLayoutsTests: XCTestCase {
     assertFrame(views[1], 44, 0, 40, 10)
     assertFrame(views[2], 0, 16, 40, 10)
   }
+
+  func testHasStylesForTheFirstAndTheLastLineOfAFlow() {
+    for isHorizontal in [true, false] {
+      let layout = constraintLayout(100, 100)
+      let views = (0..<6).map { _ in box(20, 20) }
+      let flow = HFlow()
+      flow.orientation = isHorizontal ? .horizontal : .vertical
+      flow.wrapMode = .chain
+      flow.maxElementsWrap = 2
+      for view in views {
+        layout.addView(view)
+        flow.addView(view)
+      }
+      layout.addView(
+        flow,
+        constraint(Constraint.matchConstraint, Constraint.matchConstraint) {
+          $0.leftToLeft = Constraint.parentId
+          $0.rightToRight = Constraint.parentId
+          $0.topToTop = Constraint.parentId
+          $0.bottomToBottom = Constraint.parentId
+        })
+      /// Where the views are in their lines of two.
+      func places() -> [CGFloat] {
+        layout.layoutIfNeeded()
+        return views.map { (isHorizontal ? $0.frame.minX : $0.frame.minY) * scale }
+      }
+
+      if isHorizontal {
+        (flow.horizontalStyle, flow.horizontalBias) = (.packed, 0.5)
+        (flow.firstHorizontalStyle, flow.firstHorizontalBias) = (.packed, 0.25)
+        (flow.lastHorizontalStyle, flow.lastHorizontalBias) = (.packed, 0.75)
+      } else {
+        (flow.verticalStyle, flow.verticalBias) = (.packed, 0.5)
+        (flow.firstVerticalStyle, flow.firstVerticalBias) = (.packed, 0.25)
+        (flow.lastVerticalStyle, flow.lastVerticalBias) = (.packed, 0.75)
+      }
+      for (place, expected) in zip(places(), [15, 35, 30, 50, 45, 65] as [CGFloat]) {
+        XCTAssertEqual(place, expected, accuracy: 0.01, "horizontal: \(isHorizontal)")
+      }
+
+      if isHorizontal {
+        (flow.firstHorizontalStyle, flow.lastHorizontalStyle) = (.spreadInside, .spread)
+      } else {
+        (flow.firstVerticalStyle, flow.lastVerticalStyle) = (.spreadInside, .spread)
+      }
+      for (place, expected) in zip(places(), [0, 80, 30, 50, 20, 60] as [CGFloat]) {
+        XCTAssertEqual(place, expected, accuracy: 0.01, "horizontal: \(isHorizontal)")
+      }
+    }
+  }
 }

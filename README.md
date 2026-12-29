@@ -67,7 +67,8 @@ The views for iOS are a Swift package (iOS 13 or later), which compiles the core
 xcodebuild test -scheme hydroid-view -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-`tests/GoldenTest.cpp` compares the layouts with what Android itself does with the same views;
+`tests/GoldenTest.cpp` compares the layouts with what Android itself does with the same views, and
+`HGoldenTests.swift` does so for the first of them with the views for iOS;
 [golden/](golden/README.md) has how that was recorded.
 
 ## License

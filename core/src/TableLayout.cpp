@@ -75,6 +75,9 @@ void TableLayout::requestRowsLayout() {
 
 void TableLayout::requestLayout() {
   // A change in one row may be one of the columns, and so of all rows.
+  // Not of those in a table that is one of the rows: as that has a request then, its own requests
+  // end there, and until the next layout a cell of it that grows does not move those in its other
+  // rows. It is so in Android.
   for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
   LinearLayout::requestLayout();
 }

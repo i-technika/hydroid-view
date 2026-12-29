@@ -22,17 +22,20 @@ open class HViewGroup: HView {
 
   /// Adds a view with `params`, or those it has.
   public func addView(_ view: UIView, _ params: LayoutParams? = nil) {
-    insertView(view, at: subviews.count, params)
+    if let params = params { replaceParams(of: view, with: params) }
+    addSubview(view)
   }
 
   /// Adds a view with `params`, or those it has, before the one at `index`.
   public func insertView(_ view: UIView, at index: Int, _ params: LayoutParams? = nil) {
-    if let params = params {
-      // The kind may not be the one of the parent it has until now.
-      view.removeFromSuperview()
-      view.layoutParams = params
-    }
+    if let params = params { replaceParams(of: view, with: params) }
     insertSubview(view, at: index)
+  }
+
+  private func replaceParams(of view: UIView, with params: LayoutParams) {
+    // The kind may not be the one of the parent it has until now.
+    view.removeFromSuperview()
+    view.layoutParams = params
   }
 
   // MARK: - Layout params, to override in a group with its own
@@ -88,17 +91,37 @@ open class HViewGroup: HView {
 
   // MARK: - Subviews
 
+  /// The one that is being added after all others, unless it has the subviews change on its way.
+  private weak var lastSubview: UIView?
+
+  open override func addSubview(_ view: UIView) {
+    // One that is in this view already only comes to the front.
+    lastSubview = view.superview === self ? nil : view
+    super.addSubview(view)
+    lastSubview = nil
+  }
+
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    // UIKit also tells of one that is here already and only comes to another place.
+    // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
+    // with many. One that moves itself on its way in comes here again, and is not the last then.
+    let isLast = subview === lastSubview
+    lastSubview = nil
     let child = subview.hydroidNode
-    if !node.children.contains(where: { $0 === child }) { child.didArrive() }
-    matchSubviews()
+    if isLast {
+      child.didArrive()
+      insertNode(of: subview, at: node.children.count)
+    } else {
+      // UIKit also tells of one that is here already and only comes to another place.
+      if !node.children.contains(where: { $0 === child }) { child.didArrive() }
+      matchSubviews()
+    }
     HView.requestLayoutOfRoots(in: subview)
   }
 
   open override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
+    lastSubview = nil
     node.remove(subview.hydroidNode)
     HView.requestLayoutOfRoots(in: subview)
     // Those have it requested as well, but it is still in this view and does not tell UIKit.
@@ -122,19 +145,25 @@ open class HViewGroup: HView {
 
   /// Gives the core the subviews in the order they have.
   private func matchSubviews() {
+    lastSubview = nil
     for (index, subview) in subviews.enumerated() {
       let child = subview.hydroidNode
       if index < node.children.count && node.children[index] === child { continue }
       node.remove(child)
-      if let params = child.layoutParams {
-        if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
-      } else {
-        child.layoutParams = generateDefaultLayoutParams()
-      }
-      // This view places it, and not constraints.
-      subview.translatesAutoresizingMaskIntoConstraints = true
-      node.insert(child, at: min(index, node.children.count))
+      insertNode(of: subview, at: min(index, node.children.count))
     }
+  }
+
+  private func insertNode(of subview: UIView, at index: Int) {
+    let child = subview.hydroidNode
+    if let params = child.layoutParams {
+      if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
+    } else {
+      child.layoutParams = generateDefaultLayoutParams()
+    }
+    // This view places it, and not constraints.
+    subview.translatesAutoresizingMaskIntoConstraints = true
+    node.insert(child, at: index)
   }
 
   /// Also measures the subviews again that are views of UIKit, which do not tell when they want
