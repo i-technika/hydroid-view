@@ -408,6 +408,19 @@ TEST(TableLayout, HasATableInItForgetTheColumnsItHad) {
   }
 }
 
+TEST(TableLayout, HasARowOfATableInItForgetItsSizesThoughThatHasARequest) {
+  CountingRow row;
+  TableLayout inner;
+  inner.addView(&row);
+  TableLayout outer;
+  outer.addView(&inner);
+  measureAndLayout(outer, 100, 100);
+  outer.requestLayout();
+  row.clears = 0;
+  outer.setColumnShrinkable(0, true);
+  EXPECT_GE(row.clears, 1);
+}
+
 TEST(TableLayout, HearsOfARowAfterALayoutInItsRequest) {
   TestView a(10, 10), b(10, 10);
   TableRow first, second;
