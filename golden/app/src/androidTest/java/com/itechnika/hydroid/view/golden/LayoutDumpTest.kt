@@ -127,22 +127,11 @@ class LayoutDumpTest {
         pass(firstWidth, firstHeight)
         if (flows) {
             repeat(3) {
+                // Android may have another answer once all is measured and connected again.
                 val width = spec()
-                val start = lines.size
                 pass(width, firstHeight)
-                val again = lines.drop(start)
-                val requests = tree.requestLayouts()
-                lines += requests
+                lines += tree.requestLayouts()
                 pass(width, firstHeight)
-                // What Android makes of the width alone may depend on the one before: a flow that has
-                // connected itself to its last column has lost its margin, and one that is measured as
-                // before keeps the size it had without its limits. hydroid-view has no such memory. The
-                // layout itself stays in the file, as what comes after it starts from its lines.
-                if (lines.takeLast(2) != again) {
-                    lines.subList(start, start + again.size).clear()
-                    lines.add(start, "N $width $firstHeight")
-                    Log.i(TAG, "Only after a request: ${again.first()}")
-                }
             }
             done(lines.toList())
             return

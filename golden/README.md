@@ -36,10 +36,10 @@ Each line is one of these.
   layout params it has.
 - `M <width spec> <height spec> <width> <height>`: the first view is measured with these specs and laid
   out with the size it wants. The last two are that size, with the state.
-- `N <width spec> <height spec>`: the same, but there is nothing about where the views are then, as
-  that is not what hydroid-view does. What comes after it may depend on it.
 - `F <frame>...`: where each view is then, as `left,top,right,bottom`. `-` is a view that is gone, and
   `.` one in a view that is gone, or that is not in the first view any more.
+
+[differences.txt](differences.txt) has the layouts for which hydroid-view gives something else, and why.
 
 A token is a letter and what goes with it. The numbers before a `=` are those of the enums of
 `hydroid_view.h`.

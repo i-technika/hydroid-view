@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -275,11 +276,6 @@ class Case {
                   " for " + line + frames();
         return false;
       }
-    } else if (what == "N") {
-      const auto width = read<int32_t>(in);
-      const auto height = read<int32_t>(in);
-      expectEnd(in);
-      pass(width, height);
     } else if (what == "F") {
       hasMeasured_ = false;
       return compare(in);
@@ -289,9 +285,52 @@ class Case {
     return true;
   }
 
+  // The same for the measure in this line and the frames in the next one, where hydroid-view is not
+  // as Android. Then each view is where Android has it with the same specs after a request, in the
+  // next ones, unless it is a bug.
+  bool runDifference(const std::vector<std::string>& lines, size_t index, bool isBug) {
+    const std::vector<std::string> wanted = answerAt(lines, index);
+    size_t next = index + 2;
+    while (lines.at(next)[0] != 'M') ++next;
+    const std::vector<std::string> requested = answerAt(lines, next);
+    if (!std::equal(wanted.begin(), wanted.begin() + 2, requested.begin())) {
+      throw std::invalid_argument("There is no request after " + lines[index]);
+    }
+    const auto [width, height] = pass(std::stoi(wanted[0]), std::stoi(wanted[1]));
+    std::vector<std::string> got{wanted[0], wanted[1], std::to_string(width),
+                                 std::to_string(height)};
+    for (const auto& node : nodes_) got.push_back(placeOf(*node));
+    if (got.size() != wanted.size() || got.size() != requested.size()) {
+      throw std::invalid_argument("There are other views in " + lines[index + 1]);
+    }
+    if (got == wanted) {
+      problem = "as Android, but in differences.txt";
+      return false;
+    }
+    for (size_t at = 0; at < got.size() && !isBug; ++at) {
+      if (got[at] == wanted[at] || got[at] == requested[at]) continue;
+      problem = (at < 4 ? "measured " : "view " + std::to_string(at - 4) + " is at ") + got[at] +
+                ", and not " + wanted[at] + " or " + requested[at] + frames();
+      return false;
+    }
+    return true;
+  }
+
   std::string problem;
 
  private:
+  // The specs, the size and the places.
+  static std::vector<std::string> answerAt(const std::vector<std::string>& lines, size_t index) {
+    std::vector<std::string> words;
+    for (const size_t line : {index, index + 1}) {
+      std::istringstream in(lines.at(line));
+      std::string word;
+      in >> word;
+      while (in >> word) words.push_back(word);
+    }
+    return words;
+  }
+
   template <typename T>
   static T read(std::istringstream& in) {
     T value{};
@@ -340,11 +379,14 @@ class Case {
     return isGone(*node.parent) || isAway(*node.parent);
   }
 
+  std::string placeOf(const Node& node) const {
+    return isGone(node) ? "-" : isAway(node) ? "." : node.frame();
+  }
+
   bool compare(std::istringstream& in) {
     for (size_t index = 0; index < nodes_.size(); ++index) {
       const auto wanted = read<std::string>(in);
-      const Node& node = *nodes_[index];
-      const std::string got = isGone(node) ? "-" : isAway(node) ? "." : node.frame();
+      const std::string got = placeOf(*nodes_[index]);
       if (got == wanted) continue;
       problem =
           "view " + std::to_string(index) + " is at " + got + ", and not at " + wanted + frames();
@@ -366,6 +408,27 @@ class Case {
   bool hasMeasured_ = false;
 };
 
+// The measures of a file that golden/differences.txt has, by the tree and the number in it, and
+// whether they are bugs.
+std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& name) {
+  std::map<std::pair<size_t, size_t>, bool> differences;
+  std::ifstream file(HYDROID_VIEW_GOLDEN_DIR "/../differences.txt");
+  if (!file) throw std::invalid_argument("There is no differences.txt");
+  for (std::string line; std::getline(file, line);) {
+    std::istringstream in(line);
+    std::string of;
+    size_t tree = 0;
+    size_t measure = 0;
+    std::string bug;
+    if (line.empty() || line[0] == '#') continue;
+    if (!(in >> of >> tree >> measure) || (in >> bug && bug != "bug")) {
+      throw std::invalid_argument("What is " + line + '?');
+    }
+    if (of == name) differences[{tree, measure}] = !bug.empty();
+  }
+  return differences;
+}
+
 class Golden : public testing::TestWithParam<const char*> {};
 
 }  // namespace
@@ -381,9 +444,11 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   }
   ASSERT_GT(cases.size(), 100u);
 
+  auto differences = readDifferences(GetParam());
   std::vector<std::string> failures;
   size_t passes = 0;
-  for (const auto& lines : cases) {
+  for (size_t tree = 0; tree < cases.size(); ++tree) {
+    const auto& lines = cases[tree];
     // One that Android threw at.
     if (lines.at(1)[0] == 'X') {
       EXPECT_EQ(lines.size(), 2u) << lines[0];
@@ -391,8 +456,19 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
     }
     EXPECT_EQ(lines.back()[0], 'F') << lines[0];
     Case views;
+    size_t measure = 0;
     for (size_t index = 1; index < lines.size(); ++index) {
-      if (views.run(lines[index])) {
+      if (lines[index][0] == 'M') ++measure;
+      const auto difference = differences.find({tree, measure});
+      bool isRight = false;
+      if (lines[index][0] == 'M' && difference != differences.end()) {
+        isRight = views.runDifference(lines, index, difference->second);
+        differences.erase(difference);
+        if (isRight) ++index;
+      } else {
+        isRight = views.run(lines[index]);
+      }
+      if (isRight) {
         if (lines[index][0] == 'F') ++passes;
         continue;
       }
@@ -411,6 +487,7 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
     ADD_FAILURE() << failures[index];
   }
   EXPECT_EQ(failures.size(), 0u) << "of " << cases.size() << " cases";
+  EXPECT_TRUE(failures.size() > 0 || differences.empty()) << "differences.txt has more";
   // Three layouts of most, and two more after changes.
   EXPECT_GT(passes, cases.size() * 4);
 }

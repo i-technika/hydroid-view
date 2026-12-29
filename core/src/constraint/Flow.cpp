@@ -63,16 +63,11 @@ void Flow::updateConstraints() {
 }
 
 // Android goes on from where the last solve has left it, with no margin. It still finds the flow
-// through the old target though, which does not lose it there.
+// through the old target though, which does not lose it there. With no old target it only has the
+// last line, and so has this.
 void Flow::restoreConnections() {
-  if (!ownLeft_) return;
-  if (ownLeft_->target) {
-    left.connect(ownLeft_->target, ownLeft_->margin, ownLeft_->goneMargin);
-  } else {
-    left.disconnect();
-    left.margin = ownLeft_->margin;
-    left.goneMargin = ownLeft_->goneMargin;
-  }
+  if (!ownLeft_ || !ownLeft_->target) return;
+  left.connect(ownLeft_->target, ownLeft_->margin, ownLeft_->goneMargin);
   ownLeft_.reset();
 }
 
