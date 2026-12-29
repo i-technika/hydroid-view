@@ -400,7 +400,13 @@ open class HView: UIView {
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
-    if (hasSizer && !hadSizer) || hasNewSizer { invalidateSizeOfEnclosingCell() }
+    // One that has the right height is not told, as UIKit only listens the first two times in a list,
+    // and the app may need those. The separator of a table takes a pixel of the height.
+    if (hasSizer && !hadSizer) || hasNewSizer,
+      abs(sizeInCell(for: bounds.width).height - bounds.height) * pixelScale > 1.5
+    {
+      invalidateSizeOfEnclosingCell()
+    }
     hasNewSizer = false
     updateInheritedDirection()
     let scale = pixelScale

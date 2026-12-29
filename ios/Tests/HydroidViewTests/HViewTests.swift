@@ -285,8 +285,13 @@ private struct CellKind {
 @MainActor
 private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
   let kind: CellKind
+  /// Whether a cell gets a new view for each row.
+  let makesNewViews: Bool
 
-  init(_ kind: CellKind) { self.kind = kind }
+  init(_ kind: CellKind, makesNewViews: Bool = false) {
+    self.kind = kind
+    self.makesNewViews = makesNewViews
+  }
 
   func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
   func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
@@ -305,6 +310,7 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
   }
 
   private func show(_ row: Int, in content: UIView) {
+    if makesNewViews { for view in content.subviews { view.removeFromSuperview() } }
     if content.subviews.isEmpty {
       let view = kind.make()
       content.addSubview(view)
@@ -2010,6 +2016,68 @@ final class HViewTests: XCTestCase {
           "collection, \(updates)", view, from: width, cell: { view.cellForItem(at: path) },
           update: { if updates { view.performBatchUpdates(nil) } })
       }
+    }
+  }
+
+  /// UIKit only listens to a cell the first two times in a list, so a layout is not to tell it of a
+  /// height it has already.
+  func testLeavesTheTimesACellIsHeardToTheApp() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    func check(_ name: String, _ view: UIScrollView, cell: (Int) -> UIView?, show: (Int) -> Void) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+      window.isHidden = false
+      view.frame = window.bounds
+      window.addSubview(view)
+      window.layoutIfNeeded()
+      for row in [45, 0] {
+        show(row)
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      }
+      for row in [1, 2] {
+        let content =
+          (cell(row) as? UITableViewCell)?.contentView
+          ?? (cell(row) as? UICollectionViewCell)?.contentView
+        guard let label = content?.subviews.first?.subviews.first as? UILabel else {
+          return XCTFail("\(name), \(row)")
+        }
+        label.text = text
+        label.requestLayout()
+        cell(row)?.invalidateIntrinsicContentSize()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        XCTAssertEqual(
+          cell(row)?.frame.height ?? 0, expected, accuracy: 1, "\(name), \(row)")
+      }
+    }
+    // It has had a width before it is in a cell.
+    let kind = CellKind(
+      name: "with a frame",
+      make: {
+        let column = self.makeColumn("row")
+        column.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+        return column
+      }, show: { _, _ in }, height: { _, _ in 0 })
+    for makesNewViews in [false, true] {
+      let rows = ReusedRows(kind, makesNewViews: makesNewViews)
+      let table = UITableView()
+      table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+      table.dataSource = rows
+      check(
+        "table, \(makesNewViews)", table,
+        cell: { table.cellForRow(at: IndexPath(row: $0, section: 0)) },
+        show: {
+          table.scrollToRow(at: IndexPath(row: $0, section: 0), at: .top, animated: false)
+        })
+      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = rows
+      check(
+        "collection, \(makesNewViews)", view,
+        cell: { view.cellForItem(at: IndexPath(item: $0, section: 0)) },
+        show: {
+          view.scrollToItem(at: IndexPath(item: $0, section: 0), at: .top, animated: false)
+        })
     }
   }
 
