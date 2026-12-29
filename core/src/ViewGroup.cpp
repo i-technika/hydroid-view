@@ -65,6 +65,8 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
   child->addedInLayout_ = LayoutRequests::idOf(*this);
+  // Its next layout() as a root is not the one that was asked for.
+  child->askedByLayout_ = false;
   // Now that it has a parent, as it is no root that asks the platform for a layout.
   child->requestLayout();
   if (child->isLayoutDirectionInherited()) {
