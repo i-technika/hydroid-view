@@ -10,8 +10,10 @@ final class HNode {
   private(set) var children: [HNode] = []
   /// Those last set or read, to give back the same object.
   private var params: HViewGroup.LayoutParams?
-  /// The size a native view came with, for one that has no other.
-  private let originalSize: CGSize
+  /// The size a native view came to its group with, for one that has no other.
+  private var originalSize = CGSize.zero
+  /// The size it last got from a group.
+  private var placedSize: CGSize?
 
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
@@ -40,7 +42,6 @@ final class HNode {
   init(view: UIView, kind: hydroid_view_kind) {
     _ = HNode.setLocaleLayoutDirection
     self.view = view
-    originalSize = view.bounds.size
     // The context is only known once the node is there.
     let box = UnsafeMutablePointer<Unmanaged<HNode>?>.allocate(capacity: 1)
     box.initialize(to: nil)
@@ -117,6 +118,8 @@ final class HNode {
   // MARK: - Children
 
   func insert(_ child: HNode, at index: Int) {
+    // One that comes again as it was placed has not got a size of its own since.
+    if let size = child.view?.bounds.size, size != child.placedSize { child.originalSize = size }
     children.insert(child, at: index)
     hydroid_view_group_add(handle, child.handle, Int32(index))
   }
@@ -177,6 +180,7 @@ final class HNode {
     let size = CGSize(
       width: max(0, CGFloat(self[HYDROID_VIEW_RIGHT]) - left) / scale,
       height: max(0, CGFloat(self[HYDROID_VIEW_BOTTOM]) - top) / scale)
+    placedSize = size
     // Not the frame, which is not to be set on a view with a transform.
     if view.bounds.size != size { view.bounds.size = size }
     let anchor = view.layer.anchorPoint
@@ -295,13 +299,12 @@ final class HNode {
   private func nativeBaseline(_ view: UIView) -> Int32 {
     let scale = view.pixelScale
     let height = CGFloat(measuredHeight) / scale
+    let bounds = CGRect(x: 0, y: 0, width: CGFloat(measuredWidth) / scale, height: height)
     let offset: CGFloat
     switch view {
     case let label as UILabel:
       guard label.text?.isEmpty == false else { return -1 }
-      let bounds = CGRect(x: 0, y: 0, width: CGFloat(measuredWidth) / scale, height: height)
-      let text = label.textRect(forBounds: bounds, limitedToNumberOfLines: label.numberOfLines)
-      offset = (height - text.height) / 2 + label.font.ascender
+      offset = baseline(of: label, in: bounds)
     case let field as UITextField:
       guard let font = field.font else { return -1 }
       offset = (height - font.lineHeight) / 2 + font.ascender
@@ -310,10 +313,36 @@ final class HNode {
       offset = text.textContainerInset.top + font.ascender
     case let button as UIButton:
       guard let label = button.titleLabel, label.text?.isEmpty == false else { return -1 }
-      offset = (height - label.font.lineHeight) / 2 + label.font.ascender
+      offset = baseline(ofTitle: label, of: button, in: bounds)
     default: return -1
     }
     return Int32((offset * scale).rounded())
+  }
+
+  /// That of its first line. A label has its text in the middle.
+  private func baseline(of label: UILabel, in rect: CGRect) -> CGFloat {
+    let text = label.textRect(
+      forBounds: CGRect(origin: .zero, size: rect.size),
+      limitedToNumberOfLines: label.numberOfLines)
+    return rect.minY + (rect.height - text.height) / 2 + label.font.ascender
+  }
+
+  private func baseline(
+    ofTitle label: UILabel, of button: UIButton, in bounds: CGRect
+  ) -> CGFloat {
+    guard #available(iOS 15, *), let insets = button.configuration?.contentInsets else {
+      let content = button.contentRect(forBounds: bounds)
+      return baseline(of: label, in: button.titleRect(forContentRect: content))
+    }
+    // This has no rects to ask for.
+    let spare = bounds.height - insets.top - insets.bottom - label.font.lineHeight
+    let top: CGFloat
+    switch button.contentVerticalAlignment {
+    case .top: top = 0
+    case .bottom: top = spare
+    default: top = spare / 2
+    }
+    return insets.top + top + label.font.ascender
   }
 }
 

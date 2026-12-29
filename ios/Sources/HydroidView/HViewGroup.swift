@@ -248,11 +248,10 @@ open class HViewGroup: HView {
       set { self[HYDROID_VIEW_PARAMS_MARGIN_END] = newValue }
     }
 
+    /// A `marginStart` or `marginEnd` that is set takes the place of the left and the right one
+    /// again once the params are set on a view.
     public func setMargins(_ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32) {
-      leftMargin = left
-      topMargin = top
-      rightMargin = right
-      bottomMargin = bottom
+      hydroid_view_params_set_margins(handle, left, top, right, bottom)
     }
   }
 }

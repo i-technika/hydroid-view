@@ -30,6 +30,20 @@ final class HLayoutsTests: XCTestCase {
     }
   }
 
+  func testKeepsTheStartMarginAsAllFourAreSet() {
+    let row = HLinearLayout(.horizontal)
+    let box = HView()
+    let params = HLinearLayout.LayoutParams(width: 10, height: 10)
+    params.marginStart = 20
+    row.addView(box, params)
+    params.setMargins(1, 2, 3, 4)
+    box.layoutParams = params
+    XCTAssertEqual(params.leftMargin, 20)
+    XCTAssertEqual(params.topMargin, 2)
+    XCTAssertEqual(params.rightMargin, 0)
+    XCTAssertEqual(params.bottomMargin, 4)
+  }
+
   func testHasNoBaselineChildWithMinusOne() {
     let column = HLinearLayout(.vertical)
     column.addSubview(box(10, 10))

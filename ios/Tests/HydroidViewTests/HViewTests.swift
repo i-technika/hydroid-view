@@ -345,6 +345,76 @@ final class HViewTests: XCTestCase {
     assertFrame(plain, 0, 0, 70, 80)
   }
 
+  /// Whatever is read or set on the view before.
+  func testKeepsTheSizeAPlainViewHasAsItIsAdded() {
+    let sized: [(String, (UIView, CGRect) -> Void)] = [
+      (
+        "frame first",
+        {
+          $0.frame = $1
+          $0.viewId = 5
+        }
+      ),
+      (
+        "viewId first",
+        {
+          $0.viewId = 5
+          $0.frame = $1
+        }
+      ),
+      (
+        "visibility read first",
+        {
+          _ = $0.visibility
+          $0.frame = $1
+        }
+      ),
+      (
+        "visibility set first",
+        {
+          $0.visibility = .visible
+          $0.frame = $1
+        }
+      ),
+      (
+        "params first",
+        {
+          $0.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+          $0.frame = $1
+        }
+      ),
+    ]
+    for (name, prepare) in sized {
+      let group = HFrameLayout(frame: points(0, 0, 900, 900))
+      let plain = UIView()
+      prepare(plain, points(5, 5, 70, 80))
+      if plain.layoutParams == nil {
+        plain.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+      }
+      group.addSubview(plain)
+      group.layoutIfNeeded()
+      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), name)
+    }
+  }
+
+  func testTakesTheSizeAPlainViewIsGivenBetweenGroups() {
+    let group = HFrameLayout(frame: points(0, 0, 900, 900))
+    let plain = UIView(frame: points(0, 0, 70, 80))
+    group.addView(plain, HFrameLayout.LayoutParams(width: match, height: match))
+    group.layoutIfNeeded()
+    assertFrame(plain, 0, 0, 900, 900)
+    // It has the size it came with first, and not that of the group.
+    plain.removeFromSuperview()
+    group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    group.layoutIfNeeded()
+    assertFrame(plain, 0, 0, 70, 80)
+    plain.removeFromSuperview()
+    plain.frame = points(0, 0, 100, 110)
+    group.addSubview(plain)
+    group.layoutIfNeeded()
+    assertFrame(plain, 0, 0, 100, 110)
+  }
+
   func testGivesWidgetsThatTakeAllThereIsASizeWithNoLimit() {
     let widgets: [UIView] = [
       UISlider(frame: CGRect(x: 0, y: 0, width: 70, height: 30)), UIProgressView(), UISearchBar(),
@@ -528,6 +598,51 @@ final class HViewTests: XCTestCase {
     let largeBaseline = large.frame.minY + large.font.ascender
     XCTAssertGreaterThan(small.frame.minY, 0)
     XCTAssertEqual(smallBaseline, largeBaseline, accuracy: 1)
+  }
+
+  func testPutsALabelOnTheLineOfTheTitleOfAButton() {
+    var buttons: [(String, UIButton)] = []
+    func add(_ name: String, _ change: (UIButton) -> Void) {
+      let button = UIButton(type: .system)
+      button.setTitle("text", for: .normal)
+      change(button)
+      buttons.append((name, button))
+    }
+    add("center") { _ in }
+    add("top") { $0.contentVerticalAlignment = .top }
+    add("bottom") { $0.contentVerticalAlignment = .bottom }
+    add("fill") { $0.contentVerticalAlignment = .fill }
+    add("content insets") { $0.contentEdgeInsets.top = 30 }
+    add("title insets") { $0.titleEdgeInsets.top = 30 }
+    if #available(iOS 15, *) {
+      add("configuration") { $0.configuration = .filled() }
+      add("configuration, top") {
+        $0.configuration = .plain()
+        $0.contentVerticalAlignment = .top
+      }
+      add("configuration, bottom") {
+        $0.configuration = .plain()
+        $0.contentVerticalAlignment = .bottom
+      }
+      add("configuration, insets") {
+        $0.configuration = .plain()
+        $0.configuration?.contentInsets.top = 30
+      }
+    }
+    for (name, button) in buttons {
+      let row = HLinearLayout(.horizontal)
+      row.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+      row.addView(button, HLinearLayout.LayoutParams(width: 300, height: Int32(80 * scale)))
+      let label = makeLabel("text")
+      row.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      row.layoutIfNeeded()
+      button.layoutIfNeeded()
+      guard let title = button.titleLabel else { return XCTFail(name) }
+      XCTAssertEqual(button.bounds.height, 80, name)
+      XCTAssertEqual(
+        row.convert(title.bounds, from: title).minY + title.font.ascender,
+        label.frame.minY + label.font.ascender, accuracy: 1, name)
+    }
   }
 
   // MARK: - HViews in views of UIKit
