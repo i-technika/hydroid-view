@@ -275,39 +275,51 @@ final class HNode {
         verticalFittingPriority: .fittingSizeLevel)
     }
     if !isWidthExact {
-      // One that was measured or laid out would keep its lines as they were wrapped for the width it
-      // had. It forgets that once it has another one. Nothing tells whether it was set by the app, so
-      // that is not to be changed.
-      let rooms = HNode.wrappedLabels(in: view).map { label, width -> NSLayoutConstraint in
-        let room = label.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
-        room.priority = label.contentCompressionResistancePriority(for: .horizontal)
-        return room
-      }
-      if !rooms.isEmpty {
-        NSLayoutConstraint.activate(rooms)
-        _ = solve(width: nil)
-        NSLayoutConstraint.deactivate(rooms)
-      }
+      let wanted = widthForWrappedLabels(of: view) { solve(width: nil).width }
+      if let wanted = wanted { return solve(width: min(wanted, width ?? wanted)) }
     }
     var size = solve(width: isWidthExact ? width : nil)
     if let width = width, size.width > width { size = solve(width: width) }
     return size == .zero ? originalSize : size
   }
 
-  /// The labels in the view that wrap their lines as their text is wider than they were, and how wide
-  /// that is. Those in an `HView` are measured by that, and a control does it itself.
-  private static func wrappedLabels(in view: UIView) -> [(UILabel, CGFloat)] {
-    view.subviews.flatMap { subview -> [(UILabel, CGFloat)] in
+  /// The width a view wants that has labels in it with more text than they had room for, or nil if it
+  /// has none. A label that was measured or laid out has the size of its lines as they were wrapped
+  /// for the width of then, so it is given that of its text here.
+  private func widthForWrappedLabels(of view: UIView, solve: () -> CGFloat) -> CGFloat? {
+    func room(of label: UILabel, _ width: CGFloat) -> NSLayoutConstraint {
+      let room = label.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+      room.priority = label.contentCompressionResistancePriority(for: .horizontal)
+      return room
+    }
+    func width(of label: UILabel, in most: CGFloat) -> CGFloat {
+      label.sizeThatFits(CGSize(width: most, height: .greatestFiniteMagnitude)).width
+    }
+    let labels = HNode.wrappingLabels(in: view).filter {
+      width(of: $0, in: .greatestFiniteMagnitude) > $0.preferredMaxLayoutWidth
+    }
+    if labels.isEmpty { return nil }
+    var rooms = labels.map { room(of: $0, width(of: $0, in: .greatestFiniteMagnitude)) }
+    NSLayoutConstraint.activate(rooms)
+    _ = solve()
+    NSLayoutConstraint.deactivate(rooms)
+    // Now it says how much of that it got, or still what the app has set. Its lines may need less.
+    rooms = labels.map { room(of: $0, width(of: $0, in: $0.preferredMaxLayoutWidth)) }
+    NSLayoutConstraint.activate(rooms)
+    defer { NSLayoutConstraint.deactivate(rooms) }
+    return solve()
+  }
+
+  /// The labels in the view that wrap their lines and have done so for some width, which they say as
+  /// their preferred one where the app has set none. Those in an `HView` are measured by that, and a
+  /// control does it itself.
+  private static func wrappingLabels(in view: UIView) -> [UILabel] {
+    view.subviews.flatMap { subview -> [UILabel] in
       if let label = subview as? UILabel {
-        // It says the width of then where none was set.
-        let width = label.preferredMaxLayoutWidth
-        guard label.numberOfLines != 1, width > 0 else { return [] }
-        let most = CGFloat.greatestFiniteMagnitude
-        let wanted = label.sizeThatFits(CGSize(width: most, height: most)).width
-        return wanted > width ? [(label, wanted)] : []
+        return label.numberOfLines != 1 && label.preferredMaxLayoutWidth > 0 ? [label] : []
       }
       if subview is HView || subview is UIControl { return [] }
-      return wrappedLabels(in: subview)
+      return wrappingLabels(in: subview)
     }
   }
 
