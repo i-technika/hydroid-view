@@ -274,9 +274,35 @@ final class HNode {
         withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
         verticalFittingPriority: .fittingSizeLevel)
     }
-    var size = solve(width: isWidthExact ? width : nil)
-    if let width = width, size.width > width { size = solve(width: width) }
+    var size: CGSize
+    let labels = isWidthExact ? [] : HNode.wrappingLabels(in: view)
+    if labels.isEmpty {
+      size = solve(width: isWidthExact ? width : nil)
+      if let width = width, size.width > width { size = solve(width: width) }
+    } else {
+      // One that was laid out has the size of its lines as they were wrapped for the width of then,
+      // where nothing gives it another one.
+      let scale = view.pixelScale
+      for label in labels { label.preferredMaxLayoutWidth = CGFloat(HNode.maxMeasuredSize) / scale }
+      size = solve(width: nil)
+      for label in labels { label.preferredMaxLayoutWidth = 0 }
+      // Again even if that is less, as a constraint may have a label wrap its lines.
+      let wanted = CGFloat(size.width.pixels(scale)) / scale
+      if wanted > 0 { size = solve(width: min(wanted, width ?? wanted)) }
+    }
     return size == .zero ? originalSize : size
+  }
+
+  /// The labels in the view that wrap their lines for the width they are laid out with. Those in an
+  /// `HView` are measured by that, and a control does it itself.
+  private static func wrappingLabels(in view: UIView) -> [UILabel] {
+    view.subviews.flatMap { subview -> [UILabel] in
+      if let label = subview as? UILabel {
+        return label.numberOfLines != 1 && label.preferredMaxLayoutWidth == 0 ? [label] : []
+      }
+      if subview is HView || subview is UIControl { return [] }
+      return wrappingLabels(in: subview)
+    }
   }
 
   /// The intrinsic size with its lines wrapped for `width`, as constraints have it, and that of

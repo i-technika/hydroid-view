@@ -488,6 +488,88 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(content.frame, CGRect(x: 10, y: 10, width: 30, height: 20))
   }
 
+  /// A label with lines that wrap, in a view of UIKit with a margin of 10 points, or in a stack in
+  /// that. The label may only be `most` wide.
+  private func makeCard(
+    _ text: String, inStack: Bool, most: CGFloat? = nil
+  ) -> (view: UIView, label: UILabel) {
+    let card = UIView()
+    let label = UILabel()
+    label.numberOfLines = 0
+    label.text = text
+    let content = inStack ? UIStackView(arrangedSubviews: [label]) : label
+    content.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(content)
+    NSLayoutConstraint.activate([
+      content.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+      content.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+      card.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: 10),
+      card.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 10),
+    ])
+    if let most = most {
+      label.widthAnchor.constraint(lessThanOrEqualToConstant: most).isActive = true
+    }
+    return (card, label)
+  }
+
+  /// The label had the width of its text before, or of the group.
+  func testMeasuresACardWithALabelForItsTextAndRoomOfNow() {
+    func words(_ count: Int) -> String {
+      Array(repeating: "word", count: count).joined(separator: " ")
+    }
+    func makeGroup(_ width: CGFloat, _ card: UIView, _ layout: () -> HViewGroup) -> HViewGroup {
+      let group = layout()
+      group.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+      group.addView(card, HViewGroup.LayoutParams(width: wrap, height: wrap))
+      group.layoutIfNeeded()
+      return group
+    }
+    func column() -> HViewGroup {
+      let layout = HLinearLayout()
+      layout.orientation = .vertical
+      return layout
+    }
+    let layouts: [(String, () -> HViewGroup)] = [
+      ("frame", { HFrameLayout() }),
+      ("row", { HLinearLayout() }),
+      ("column", column),
+    ]
+    /// The words and the width of the group before and after.
+    let changes: [((Int, CGFloat), (Int, CGFloat))] = [
+      ((1, 350), (30, 350)),
+      ((5, 350), (30, 350)),
+      ((30, 350), (1, 350)),
+      ((12, 150), (12, 300)),
+      ((12, 300), (12, 150)),
+      ((3, 150), (4, 350)),
+    ]
+    for (name, layout) in layouts {
+      for inStack in [false, true] {
+        for most in [nil, 100] as [CGFloat?] {
+          for (before, after) in changes {
+            let card = makeCard(words(before.0), inStack: inStack, most: most)
+            let group = makeGroup(before.1, card.view, layout)
+            group.frame.size.width = after.1
+            card.label.text = words(after.0)
+            card.view.requestLayout()
+            group.layoutIfNeeded()
+
+            let fresh = makeCard(words(after.0), inStack: inStack, most: most)
+            let freshGroup = makeGroup(after.1, fresh.view, layout)
+            let message = "\(name), \(inStack), \(String(describing: most)), \(before), \(after)"
+            XCTAssertEqual(card.view.frame, fresh.view.frame, message)
+            XCTAssertEqual(card.label.frame, fresh.label.frame, message)
+            XCTAssertEqual(card.label.preferredMaxLayoutWidth, 0, message)
+            // All of its lines are there.
+            let lines = card.label.sizeThatFits(CGSize(width: card.label.bounds.width, height: 0))
+            XCTAssertEqual(card.label.bounds.height, lines.height, accuracy: 1, message)
+            XCTAssertLessThanOrEqual(card.view.frame.width, freshGroup.bounds.width, message)
+          }
+        }
+      }
+    }
+  }
+
   func testKeepsTheSizeOfAPlainView() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let plain = UIView(frame: points(5, 5, 70, 80))
