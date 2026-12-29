@@ -432,30 +432,41 @@ TEST(ConstraintLayout, FlowsItsChildren) {
   EXPECT_EQ(b.getVisibility(), Visibility::Gone);
 }
 
-// As in Android where no margin is lost, and always as in a layout that had no other width before.
+// What Android gives, but for the margin, which it loses.
 TEST(ConstraintLayout, KeepsTheConnectionsOfAFlowForAnotherWidth) {
   struct Case {
     const char* name;
     std::function<void(Params&)> connect;
-    std::optional<Frame> flowFrame;
+    Frame flowFrame;
+    // Where the flow and its last view are after another width, if that is somewhere else. Nothing
+    // is on the left of such a flow, so it stays connected to its last column.
+    std::optional<std::pair<Frame, Frame>> again;
   };
   const Case cases[] = {
-      {"left", [](Params& p) { p.leftToLeft = kParent; }, Frame{0, 0, 130, 10}},
-      {"end", [](Params& p) { p.endToEnd = kParent; }, Frame{0, 0, 130, 10}},
+      {"left", [](Params& p) { p.leftToLeft = kParent; }, {0, 0, 130, 10}, std::nullopt},
+      {"end", [](Params& p) { p.endToEnd = kParent; }, {0, 0, 130, 10}, std::nullopt},
       {"both",
        [](Params& p) {
          p.leftToLeft = kParent;
          p.rightToRight = kParent;
        },
-       Frame{85, 0, 215, 10}},
+       {85, 0, 215, 10},
+       std::nullopt},
       {"left with a margin",
        [](Params& p) {
          p.leftToLeft = kParent;
          p.leftMargin = 7;
        },
+       {7, 0, 137, 10},
        std::nullopt},
-      {"right", [](Params& p) { p.rightToRight = kParent; }, std::nullopt},
-      {"none", [](Params&) {}, std::nullopt},
+      {"right",
+       [](Params& p) { p.rightToRight = kParent; },
+       {170, 0, 300, 10},
+       std::pair{Frame{170, 0, 300, 10}, Frame{140, 0, 170, 10}}},
+      {"none",
+       [](Params&) {},
+       {0, 0, 130, 10},
+       std::pair{Frame{30, 0, 160, 10}, Frame{0, 0, 30, 10}}},
   };
   for (const auto mode :
        {Flow::WrapMode::Chain, Flow::WrapMode::Aligned, Flow::WrapMode::ChainNew}) {
@@ -484,12 +495,19 @@ TEST(ConstraintLayout, KeepsTheConnectionsOfAFlowForAnotherWidth) {
         for (const TestView& view : views) frames.push_back(frameOf(view));
         return frames;
       };
+      std::vector<Frame> wanted = framesFor({300});
+      EXPECT_EQ(wanted[0], each.flowFrame);
       const std::vector<Frame> frames = framesFor({200, 300});
-      EXPECT_EQ(frames, framesFor({300}));
-      EXPECT_EQ(framesFor({200, 300, 200}), framesFor({200}));
-      if (each.flowFrame) {
-        EXPECT_EQ(frames[0], *each.flowFrame);
+      if (each.again && mode != Flow::WrapMode::Aligned) {
+        const auto& [flowFrame, lastFrame] = *each.again;
+        wanted[0] = flowFrame;
+        wanted[3] = lastFrame;
+        // It is connected to the left of the flow.
+        wanted[4] = {flowFrame[0], 10, flowFrame[0] + 20, 20};
+      } else {
+        EXPECT_EQ(framesFor({200, 300, 200}), framesFor({200}));
       }
+      EXPECT_EQ(frames, wanted);
     }
   }
 }
