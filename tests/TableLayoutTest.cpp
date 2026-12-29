@@ -91,7 +91,7 @@ class StretchingRow : public TableRow {
   bool isDone_ = false;
 };
 
-// Does something in its first layout.
+// Does something once, in its next layout.
 class AskingView : public TestView {
  public:
   AskingView() : TestView(10, 10) {}
@@ -479,13 +479,15 @@ TEST(TableLayout, MeasuresAChildAgainThatWasAskedInTheLayout) {
   table.addView(&group);
   table.addView(&last);
   root.addView(&table, -1, params(kWrap, kMatch));
+  for (int i = 0; i < 2; ++i) measureAndLayout(root, 300, 300);
+  ASSERT_EQ(line.getWidth(), 20);
   last.action = [&] {
     table.setLayoutParams(std::make_shared<FrameLayout::LayoutParams>(kWrap, kWrap));
-    last.requestLayout();
   };
   for (int i = 0; i < 3; ++i) {
     SCOPED_TRACE(i);
-    measureAndLayout(root, 200, 200);
+    last.requestLayout();
+    measureAndLayout(root, 300, 300);
     EXPECT_EQ(line.getWidth(), 20);
   }
 }
