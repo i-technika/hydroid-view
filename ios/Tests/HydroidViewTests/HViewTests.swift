@@ -702,22 +702,26 @@ final class HViewTests: XCTestCase {
   func testDoesNotStretchWhatIsLeftInAStackInAnAnimation() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    let (column, stack, views) = makeStack(isNested: false, width: match)
-    window.addSubview(column)
-    column.layoutIfNeeded()
-    CATransaction.flush()
-    UIView.animate(withDuration: 4) {
-      views[0].isHidden = true
-      stack.requestLayout()
+    for isButtonInAnother in [false, true] {
+      let (column, stack, views) = makeStack(isNested: false, width: match)
+      if isButtonInAnother { stack.addArrangedSubview(UIStackView(arrangedSubviews: [views[1]])) }
+      window.addSubview(column)
       column.layoutIfNeeded()
+      CATransaction.flush()
+      UIView.animate(withDuration: 4) {
+        views[0].isHidden = true
+        stack.requestLayout()
+        column.layoutIfNeeded()
+      }
+      CATransaction.flush()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      XCTAssertEqual(stack.bounds.height, 30)
+      let shown = views[1].layer.presentation()
+      XCTAssertNotNil(shown)
+      XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5, "\(isButtonInAnother)")
+      XCTAssertNotNil(stack.layer.animationKeys())
+      column.removeFromSuperview()
     }
-    CATransaction.flush()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-    let shown = views[1].layer.presentation()
-    XCTAssertNotNil(shown)
-    XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5)
-    XCTAssertNotNil(views[1].layer.animationKeys())
-    column.removeFromSuperview()
   }
 
   func testKeepsTheSizeOfAPlainView() {

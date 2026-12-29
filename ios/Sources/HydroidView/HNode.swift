@@ -18,6 +18,9 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
 
+  /// What was hidden in the stacks in other ones as the view was last measured.
+  private var hiddenInInnerStacks: Set<ObjectIdentifier> = []
+
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
 
@@ -275,8 +278,11 @@ final class HNode {
         verticalFittingPriority: .fittingSizeLevel)
     }
     // A stack in another one leaves out what was hidden in an animation only once it is laid out.
-    // The others do so at once, and what is in them would be seen to jump.
-    if !isNew && HNode.hasStackInStack(view) { view.layoutIfNeeded() }
+    // Only then, as the outer one does so at once, and what is in it would be seen to jump. It still
+    // is where something is hidden in both at the same time.
+    let hidden = HNode.hiddenInInnerStacks(of: view)
+    if !isNew && hidden != hiddenInInnerStacks { view.layoutIfNeeded() }
+    hiddenInInnerStacks = hidden
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack.
     for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
@@ -347,12 +353,23 @@ final class HNode {
     return solve(min(wanted, most ?? wanted))
   }
 
-  /// Whether there is a stack in another one, as far down as `labelsThatWrap(in:)` looks.
-  private static func hasStackInStack(_ view: UIView, isInStack: Bool = false) -> Bool {
-    let isStack = view is UIStackView
-    if isStack && isInStack { return true }
-    if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return false }
-    return view.subviews.contains { hasStackInStack($0, isInStack: isInStack || isStack) }
+  /// What is hidden in the stacks that are in another one, as far down as `labelsThatWrap(in:)`
+  /// looks.
+  private static func hiddenInInnerStacks(
+    of view: UIView, isInStack: Bool = false
+  ) -> Set<ObjectIdentifier> {
+    if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return [] }
+    let stack = view as? UIStackView
+    var hidden = Set<ObjectIdentifier>()
+    if let stack = stack, isInStack {
+      for subview in stack.arrangedSubviews where subview.isHidden {
+        hidden.insert(ObjectIdentifier(subview))
+      }
+    }
+    for subview in view.subviews {
+      hidden.formUnion(hiddenInInnerStacks(of: subview, isInStack: isInStack || stack != nil))
+    }
+    return hidden
   }
 
   /// Whether there is a stack around the label, up to this view.
