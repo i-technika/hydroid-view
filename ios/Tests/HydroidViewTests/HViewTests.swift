@@ -686,6 +686,96 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// A label of two lines and a button in a stack, or in one in another, in a column.
+  private func makeStack(
+    isNested: Bool, width: Int32
+  ) -> (column: UIView, stack: UIStackView, views: [UIView]) {
+    let button = UIButton(type: .custom)
+    button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    let views = [makeLabel("word word word word word"), button]
+    var stack = UIStackView(arrangedSubviews: views)
+    stack.axis = .vertical
+    if isNested { stack = UIStackView(arrangedSubviews: [stack]) }
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+    column.addView(stack, HLinearLayout.LayoutParams(width: width, height: wrap))
+    return (column, stack, views)
+  }
+
+  func testMeasuresAStackWithViewsThatAreHiddenAndShown() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    /// Which of the label and the button are hidden, one after the other.
+    let changes = [
+      [[true, false], [true, true], [false, true]],
+      [[false, true], [true, true], [false, true]],
+      [[true, true], [true, false], [false, false]],
+      [[false, true], [false, false]],
+    ]
+    for isNested in [false, true] {
+      for width in [match, wrap] {
+        // Not animated, and for so long.
+        for duration in [nil, 0, 0.05] as [TimeInterval?] {
+          for steps in changes {
+            let (column, stack, views) = makeStack(isNested: isNested, width: width)
+            window.addSubview(column)
+            column.layoutIfNeeded()
+            for (index, step) in steps.enumerated() {
+              func change() {
+                // UIKit counts how often one was hidden in an animation, and shows it after as many.
+                for (view, isHidden) in zip(views, step) where view.isHidden != isHidden {
+                  view.isHidden = isHidden
+                }
+                stack.requestLayout()
+                column.layoutIfNeeded()
+              }
+              if let duration = duration {
+                UIView.animate(withDuration: duration, animations: change)
+              } else {
+                change()
+              }
+              let fresh = makeStack(isNested: isNested, width: width)
+              for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
+              window.addSubview(fresh.column)
+              fresh.column.layoutIfNeeded()
+              XCTAssertEqual(
+                stack.frame, fresh.stack.frame,
+                "\(isNested), \(width), \(String(describing: duration)), \(steps), \(index)")
+              fresh.column.removeFromSuperview()
+            }
+            column.removeFromSuperview()
+          }
+        }
+      }
+    }
+  }
+
+  /// The button would be seen to grow by the height of the label, and to shrink again.
+  func testDoesNotStretchWhatIsLeftInAStackInAnAnimation() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for isButtonInAnother in [false, true] {
+      let (column, stack, views) = makeStack(isNested: false, width: match)
+      if isButtonInAnother { stack.addArrangedSubview(UIStackView(arrangedSubviews: [views[1]])) }
+      window.addSubview(column)
+      column.layoutIfNeeded()
+      CATransaction.flush()
+      UIView.animate(withDuration: 4) {
+        views[0].isHidden = true
+        stack.requestLayout()
+        column.layoutIfNeeded()
+      }
+      CATransaction.flush()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      XCTAssertEqual(stack.bounds.height, 30)
+      let shown = views[1].layer.presentation()
+      XCTAssertNotNil(shown)
+      XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5, "\(isButtonInAnother)")
+      XCTAssertNotNil(stack.layer.animationKeys())
+      column.removeFromSuperview()
+    }
+  }
+
   func testKeepsTheSizeOfAPlainView() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let plain = UIView(frame: points(5, 5, 70, 80))
