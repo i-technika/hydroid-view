@@ -64,8 +64,12 @@ void TableLayout::requestRowsLayout() {
 
 void TableLayout::requestLayout() {
   // A change in one row may be one of the columns, and so of all rows.
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
+  forceRowsLayout();
   LinearLayout::requestLayout();
+}
+
+void TableLayout::forceRowsLayout() {
+  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
 }
 
 void TableLayout::clearMeasureCache() {
@@ -74,13 +78,19 @@ void TableLayout::clearMeasureCache() {
 }
 
 void TableLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
+  // Not as it throws, as the requests in the rows would no longer get to a table that has none.
+  if (rowsDiffer_) forceRowsLayout();
+  rowsDiffer_ = true;
   findLargestCells(widthSpec, heightSpec);
   shrinkAndStretchColumns(widthSpec);
   measureVertical(widthSpec, heightSpec);
+  rowsDiffer_ = false;
 }
 
 void TableLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
+  rowsDiffer_ = true;
   layoutVertical(right - left, bottom - top);
+  rowsDiffer_ = false;
 }
 
 void TableLayout::measureChildBeforeLayout(View& child, int32_t index, MeasureSpec widthSpec,

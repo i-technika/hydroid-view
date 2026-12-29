@@ -67,6 +67,7 @@ class TableLayout : public LinearLayout {
   static bool has(const Columns& columns, int32_t column);
 
   void requestRowsLayout();
+  void forceRowsLayout();
   void findLargestCells(MeasureSpec widthSpec, MeasureSpec heightSpec);
   void shrinkAndStretchColumns(MeasureSpec widthSpec);
   void addToColumns(const Columns& columns, bool all, Int space);
@@ -75,6 +76,9 @@ class TableLayout : public LinearLayout {
   bool shrinkAll_ = false;
   bool stretchAll_ = false;
   std::vector<Int> widths_;
+  // During measure() and layout(), and after one that threw: some rows may be done for columns that
+  // others do not have.
+  bool rowsDiffer_ = false;
 };
 
 }  // namespace hydroid::view

@@ -1,8 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "TestView.h"
+#include "hydroid/view/FrameLayout.h"
 #include "hydroid/view/TableLayout.h"
 #include "hydroid/view/TableRow.h"
 
@@ -170,6 +174,60 @@ TEST_F(TableTest, PutsCellsWithAGravityInTheirColumns) {
   a.setLayoutParams(params);
   measureAndLayout(table, MeasureSpec::atMost(200), MeasureSpec::atMost(200));
   EXPECT_EQ(frameOf(a), (Frame{0, 0, 10, 10}));
+}
+
+// Alone or in a group, as only the one that is asked is told that it failed.
+TEST_F(TableTest, MeasuresAllRowsAgainAfterACellThrew) {
+  class FailingView : public TestView {
+   public:
+    using TestView::TestView;
+    bool failsMeasure = false;
+    bool failsLayout = false;
+
+   protected:
+    void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
+      TestView::onMeasure(widthSpec, heightSpec);
+      if (std::exchange(failsMeasure, false)) throw std::runtime_error("Cannot be measured");
+    }
+    void onLayout(bool, Int, Int, Int, Int) override {
+      if (std::exchange(failsLayout, false)) throw std::runtime_error("Cannot be laid out");
+    }
+  };
+  FailingView failing(20, 10);
+  TableRow third;
+  third.addView(&failing, -1, cell());
+  table.addView(&third);
+  FrameLayout group;
+  for (const bool isAlone : {true, false}) {
+    View& root = isAlone ? static_cast<View&>(table) : group;
+    if (!isAlone) group.addView(&table);
+    for (const bool inMeasure : {true, false}) {
+      for (const bool requested : {true, false}) {
+        SCOPED_TRACE((isAlone ? "alone" : "in a group") +
+                     std::string(inMeasure ? ", measure" : ", layout") +
+                     (requested ? ", requested" : ""));
+        c.wantedWidth = 30;
+        c.requestLayout();
+        for (int i = 0; i < 3; ++i) measureAndLayout(root, 300, 300);
+        ASSERT_EQ(a.getWidth(), 30);
+        if (requested) {
+          for (TestView* view : {&a, &c, static_cast<TestView*>(&failing)}) view->requestLayout();
+        }
+        (inMeasure ? failing.failsMeasure : failing.failsLayout) = true;
+        try {
+          measureAndLayout(root, 200, 200);
+        } catch (const std::runtime_error&) {
+        }
+        c.wantedWidth = 50;
+        c.requestLayout();
+        measureAndLayout(root, 300, 300);
+        EXPECT_EQ(c.getWidth(), 50);
+        EXPECT_EQ(a.getWidth(), 50);
+        failing.failsMeasure = false;
+        failing.failsLayout = false;
+      }
+    }
+  }
 }
 
 TEST_F(TableTest, GoesFromRightToLeft) {

@@ -256,6 +256,56 @@ TEST(View, MovesWhatIsInItForAnotherDirectionOfThePlatform) {
   }
 }
 
+TEST(View, MovesWhatIsInItOnceItLeavesAGroupOfAnotherDirection) {
+  FrameLayout outer;
+  outer.setLayoutDirection(LayoutDirection::Rtl);
+  FrameLayout group;
+  FrameLayout inner;
+  TestView child(20, 10);
+  inner.addView(&child, -1, std::make_shared<LayoutParams>(20, 10));
+  group.addView(&inner);
+  outer.addView(&group);
+  measureAndLayout(outer, 100, 100);
+  ASSERT_EQ(child.getLeft(), 80);
+  outer.removeView(&group);
+  group.setInheritedLayoutDirection(LayoutDirection::Ltr);
+  measureAndLayout(group, 100, 100);
+  EXPECT_FALSE(inner.isLayoutRtl());
+  EXPECT_EQ(child.getLeft(), 0);
+}
+
+// Gives its children places without measuring them, and may fail in that.
+class PlacingGroup : public ViewGroup {
+ public:
+  int32_t childWidth = 10;
+  bool fails = false;
+
+ protected:
+  void onLayout(bool, Int, Int, Int, Int) override {
+    if (std::exchange(fails, false)) throw std::runtime_error("Cannot be laid out");
+    for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->layout(0, 0, childWidth, 10);
+  }
+};
+
+TEST(View, IsLaidOutAgainInTheSameFrameAfterItThrew) {
+  PlacingGroup root;
+  PlacingGroup group;
+  TestView child(20, 10);
+  group.addView(&child);
+  root.addView(&group);
+  measureAndLayout(root, 100, 100);
+  ASSERT_EQ(child.getWidth(), 10);
+  root.childWidth = 50;
+  group.childWidth = 50;
+  group.fails = true;
+  root.requestLayout();
+  EXPECT_THROW(measureAndLayout(root, 100, 100), std::runtime_error);
+  root.requestLayout();
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(group.getWidth(), 50);
+  EXPECT_EQ(child.getWidth(), 50);
+}
+
 TEST(View, HasTheDirectionOfTheParentOnceItIsAdded) {
   FrameLayout root;
   root.setLayoutDirection(LayoutDirection::Rtl);

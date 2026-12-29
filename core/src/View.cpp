@@ -132,7 +132,8 @@ void View::setLayoutDirection(LayoutDirection direction) {
 }
 
 void View::setInheritedLayoutDirection(LayoutDirection direction) {
-  if (direction == rootDirection_) return;
+  // A view that has left a parent still has the direction it had there.
+  if (direction == rootDirection_ && direction == direction_) return;
   rootDirection_ = direction;
   if (parent_ || !isLayoutDirectionInherited()) return;
   resetRtlProperties();
@@ -273,6 +274,8 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   }
   const bool changed = setFrame(left, top, right, bottom);
   if (changed || layoutRequired_) {
+    // If it throws, the same frame is no reason to leave it out the next time.
+    layoutRequired_ = true;
     onLayout(changed, left, top, right, bottom);
     layoutRequired_ = false;
   }
