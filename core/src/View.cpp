@@ -132,7 +132,8 @@ void View::setLayoutDirection(LayoutDirection direction) {
 }
 
 void View::setInheritedLayoutDirection(LayoutDirection direction) {
-  if (direction == rootDirection_) return;
+  // A view that has left a parent still has the direction it had there.
+  if (direction == rootDirection_ && direction == direction_) return;
   rootDirection_ = direction;
   if (parent_ || !isLayoutDirectionInherited()) return;
   resetRtlProperties();
@@ -192,11 +193,17 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
       getMeasuredWidth() == widthSpec.size() && getMeasuredHeight() == heightSpec.size();
   const bool needsLayout = specChanged && (!exactly || !matchesSize);
 
-  if (forceLayout_ || needsLayout) {
+  if (forceLayout_ || forceMeasure_ || needsLayout) {
     measuredDimensionSet_ = false;
+    // It has left a parent of another direction, and what is in it is where that had it.
+    if (!parent_ && !directionResolved_ && isLayoutDirectionInherited() &&
+        direction_ != rootDirection_) {
+      forceLayoutOfTree(*this);
+    }
     resolveRtlPropertiesIfNeeded();
 
-    const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
+    const auto cached =
+        forceLayout_ || forceMeasure_ ? measureCache_.end() : measureCache_.find(key);
     if (cached == measureCache_.end()) {
       try {
         onMeasure(widthSpec, heightSpec);
@@ -283,6 +290,7 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   if (!LayoutRequests::isKept() && parent_ == parent &&
       (!addedInLayout_ || addedInLayout_ == added)) {
     forceLayout_ = false;
+    forceMeasure_ = false;
     LayoutRequests::forgetRequestOfRows(*this);
   }
 }
@@ -295,6 +303,8 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
   top_ = top;
   right_ = right;
   bottom_ = bottom;
+  // If something throws from here on, the same frame is no reason to leave onLayout() out later.
+  layoutRequired_ = true;
   if (getWidth() != oldWidth || getHeight() != oldHeight) {
     onSizeChanged(getWidth(), getHeight(), oldWidth, oldHeight);
   }

@@ -561,6 +561,8 @@ void GridLayout::setUseDefaultMargins(bool use) {
 void GridLayout::setDefaultGap(int32_t gap) {
   if (gap == defaultGap_) return;
   defaultGap_ = gap;
+  // The margins of the cells only grow until then.
+  invalidateStructure();
   requestLayout();
 }
 

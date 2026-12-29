@@ -822,6 +822,81 @@ TEST(LayoutPass, KeepsTheRequestsOfALayoutThatThrew) {
   EXPECT_EQ(asking.getWidth(), 90);
 }
 
+TEST(LayoutPass, HearsOfTheRowsOfATableAfterOneHidesACellAndThrows) {
+  for (const bool hides : {false, true}) {
+    SCOPED_TRACE(hides ? "hides one" : "throws only");
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    TableLayout table;
+    for (int i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i], -1,
+                      std::make_shared<TableRow::LayoutParams>(LayoutParams::kWrapContent,
+                                                               LayoutParams::kWrapContent));
+      table.addView(&rows[i]);
+    }
+    Row root({&table});
+    root.layOutFirst();
+    measureAndLayout(root, 200, 200);
+    cells[1].act(When::Layout, 1, [&] {
+      if (hides) cells[0].setVisibility(Visibility::Gone);
+      throw std::runtime_error("test");
+    });
+    cells[1].requestLayout();
+    EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+    root.requests = 0;
+    cells[2].wantedHeight = 77;
+    cells[2].requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(cells[2].getHeight(), 77);
+  }
+}
+
+// Those around it are done by then, and the one that throws comes after them.
+TEST(LayoutPass, HearsOfAViewNextToOneThatWasHiddenBeforeAnotherThrew) {
+  for (const bool hides : {false, true}) {
+    for (const bool laysOutBetween : {false, true}) {
+      SCOPED_TRACE(std::string(hides ? "hides one" : "asks for a hidden one") +
+                   (laysOutBetween ? ", with a layout between" : ""));
+      const auto size =
+          std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+      ActingView gone(1);
+      ActingView other(2);
+      ActingView asking(3);
+      ActingView failing(4);
+      FrameLayout inner;
+      inner.addView(&gone, -1, size);
+      inner.addView(&other, -1, size);
+      FrameLayout around;
+      around.addView(&inner, -1, size);
+      around.addView(&asking, -1, size);
+      if (!hides) gone.setVisibility(Visibility::Gone);
+      Row root({&around, &failing});
+      root.layOutFirst();
+      measureAndLayout(root, 200, 200);
+      asking.act(When::Layout, 1, [&] {
+        if (hides) {
+          gone.setVisibility(Visibility::Gone);
+        } else {
+          gone.requestLayout();
+        }
+      });
+      failing.act(When::Layout, 1, [] { throw std::runtime_error("test"); });
+      asking.requestLayout();
+      failing.requestLayout();
+      EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+      ASSERT_TRUE(asking.hasActed());
+      if (laysOutBetween) measureAndLayout(root, 200, 200);
+      root.requests = 0;
+      other.wantedHeight = 77;
+      other.requestLayout();
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 200, 200);
+      EXPECT_EQ(other.getHeight(), 77);
+    }
+  }
+}
+
 TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
   ActingView asking(1);
   ActingView actor(2);
@@ -1336,6 +1411,37 @@ TEST(LayoutPass, PlacesTheCellsAfterOneWithASpanThatLeaves) {
     measureAndLayout(table, 300, 100);
     ASSERT_TRUE(cells[0].hasActed());
     EXPECT_EQ(cells[1].getLeft(), below[2].getLeft());
+  }
+}
+
+// The table gets another size, so its rows are measured for new columns, and a cell asks before its
+// row has its place.
+TEST(LayoutPass, KeepsTheRequestsOfTheRowsOfATableThatStretchesApart) {
+  for (const bool shrinks : {false, true}) {
+    SCOPED_TRACE(shrinks ? "shrinks" : "stretches");
+    ActingView cells[2] = {ActingView(1), ActingView(2)};
+    TableRow rows[2];
+    Root<TableLayout> table;
+    for (size_t i = 0; i < 2; ++i) {
+      cells[i].wantedWidth = shrinks ? 400 : 10;
+      rows[i].addView(&cells[i], -1, withSpan(1));
+      table.addView(&rows[i]);
+    }
+    if (shrinks) {
+      table.setColumnShrinkable(0, true);
+    } else {
+      table.setColumnStretchable(0, true);
+    }
+    for (int i = 0; i < 3; ++i) measureAndLayout(table, 200, 200);
+    cells[1].act(When::Layout, 1, [&] { cells[1].requestLayout(); });
+    measureAndLayout(table, 250, 200);
+    ASSERT_TRUE(cells[1].hasActed());
+    table.requests = 0;
+    cells[0].wantedHeight = 77;
+    cells[0].requestLayout();
+    EXPECT_EQ(table.requests, 1);
+    measureAndLayout(table, 250, 200);
+    EXPECT_EQ(cells[0].getHeight(), 77);
   }
 }
 
