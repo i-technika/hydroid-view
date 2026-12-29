@@ -88,7 +88,7 @@ open class HViewGroup: HView {
 
   // MARK: - Subviews
 
-  /// The one that is being added after all others.
+  /// The one that is being added after all others, unless it has the subviews change on its way.
   private weak var lastSubview: UIView?
 
   open override func addSubview(_ view: UIView) {
@@ -103,7 +103,6 @@ open class HViewGroup: HView {
     // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
     // with many.
     if subview === lastSubview {
-      lastSubview = nil
       insertNode(of: subview, at: node.children.count)
     } else {
       matchSubviews()
@@ -113,6 +112,7 @@ open class HViewGroup: HView {
 
   open override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
+    lastSubview = nil
     node.remove(subview.hydroidNode)
     HView.requestLayoutOfRoots(in: subview)
     // Those have it requested as well, but it is still in this view and does not tell UIKit.
@@ -136,6 +136,7 @@ open class HViewGroup: HView {
 
   /// Gives the core the subviews in the order they have.
   private func matchSubviews() {
+    lastSubview = nil
     for (index, subview) in subviews.enumerated() {
       let child = subview.hydroidNode
       if index < node.children.count && node.children[index] === child { continue }

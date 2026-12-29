@@ -1069,22 +1069,27 @@ final class HViewTests: XCTestCase {
 
   func testKeepsTheOrderAsAViewAddsOthersOnItsWay() {
     for place in [nil, 0, 1] {
-      for adds in 0..<3 {
+      for adds in 0..<4 {
         let row = HLinearLayout(.horizontal)
         row.addSubview(UIView())
         row.addSubview(HView())
-        func add() {
+        func change(_ moving: UIView) {
           switch adds {
           case 0: row.addSubview(HView())
           case 1: row.insertSubview(HView(), at: 0)
-          default: row.sendSubviewToBack(row.subviews[1])
+          case 2: row.sendSubviewToBack(row.subviews[1])
+          default: (moving.superview == nil ? row.subviews[0] : moving).removeFromSuperview()
           }
         }
         for isBefore in [true, false] {
           let moving = Moving()
-          if isBefore { moving.onWillMove = add } else { moving.onDidMove = add }
+          if isBefore {
+            moving.onWillMove = { [unowned moving] in change(moving) }
+          } else {
+            moving.onDidMove = { [unowned moving] in change(moving) }
+          }
           if let place = place {
-            row.insertSubview(moving, at: place)
+            row.insertSubview(moving, at: min(place, row.subviews.count))
           } else {
             row.addSubview(moving)
           }
