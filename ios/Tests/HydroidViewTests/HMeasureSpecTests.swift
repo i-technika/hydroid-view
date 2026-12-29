@@ -2,6 +2,7 @@ import XCTest
 
 @testable import HydroidView
 
+@MainActor
 final class HMeasureSpecTests: XCTestCase {
   func testHasTheBitsOfAndroid() {
     XCTAssertEqual(HMeasureSpec(size: 5, mode: .unspecified).rawValue, 5)
