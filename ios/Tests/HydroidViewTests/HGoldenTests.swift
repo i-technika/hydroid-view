@@ -164,7 +164,7 @@ final class HGoldenTests: XCTestCase {
       .appendingPathComponent("../../../golden/data").standardizedFileURL
     let files = try FileManager.default.contentsOfDirectory(atPath: data.path)
       .filter { $0.hasSuffix(".txt") }.sorted()
-    XCTAssertGreaterThanOrEqual(files.count, 9)
+    XCTAssertGreaterThanOrEqual(files.count, 10)
     let differences = try String(
       contentsOf: data.appendingPathComponent("../differences.txt").standardizedFileURL,
       encoding: .utf8
