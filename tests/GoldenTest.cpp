@@ -308,8 +308,8 @@ class Case {
       problem = "as Android, but in differences.txt";
       return false;
     }
-    if (note == "mixed" && got == requested) {
-      problem = "as after a request, but mixed in differences.txt";
+    if (!note.empty() && got == requested) {
+      problem = "as after a request, but " + note + " in differences.txt";
       return false;
     }
     for (size_t at = 0; at < got.size() && note != "bug"; ++at) {

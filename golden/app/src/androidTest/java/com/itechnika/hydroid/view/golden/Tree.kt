@@ -934,7 +934,10 @@ class Tree(
         }
     }
 
-    /** Of a view that is gone, or in one that is, which nothing else hears of. */
+    /**
+     * Of a view that is gone, which those above it hear of, or of one in it, which they do not where
+     * that already has a request.
+     */
     private fun request(): String? {
         val node = nodes.drop(1).filter { node ->
             node.view.parent != null &&
