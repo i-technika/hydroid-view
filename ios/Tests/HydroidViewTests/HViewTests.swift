@@ -299,6 +299,9 @@ private func fill(_ view: UIView, with content: UIView) {
   ])
 }
 
+/// Leaves its size to its constraints, unlike those of UIKit.
+private class PlainControl: UIControl {}
+
 /// Has room around its text, and only tells constraints of it.
 private class PaddedLabel: UILabel {
   override func textRect(forBounds bounds: CGRect, limitedToNumberOfLines lines: Int) -> CGRect {
@@ -486,6 +489,149 @@ final class HViewTests: XCTestCase {
     group.layoutIfNeeded()
     assertFrame(card, 0, 900 - 40 * scale, 50 * scale, 40 * scale)
     XCTAssertEqual(content.frame, CGRect(x: 10, y: 10, width: 30, height: 20))
+  }
+
+  /// A view of UIKit with a label in it that wraps its lines, with a margin of 10 points. The label
+  /// may only be `most` wide, and wraps its lines for `preferred`. The card is to be `wanted` wide.
+  private struct Card {
+    var name: String
+    var inStack = false
+    /// What the label is in is a control that the app has made.
+    var inControl = false
+    /// The label is at the end of the card, or before it.
+    var fills = true
+    var most: CGFloat?
+    var mostPriority = UILayoutPriority.required
+    var wanted: CGFloat?
+    var preferred: CGFloat = 0
+    var resistance: UILayoutPriority?
+    var hugging: UILayoutPriority?
+
+    @MainActor
+    func make(_ text: String) -> (view: UIView, label: UILabel) {
+      let card = UIView()
+      let label = UILabel()
+      label.numberOfLines = 0
+      label.text = text
+      label.preferredMaxLayoutWidth = preferred
+      if let resistance = resistance {
+        label.setContentCompressionResistancePriority(resistance, for: .horizontal)
+      }
+      if let hugging = hugging { label.setContentHuggingPriority(hugging, for: .horizontal) }
+      var content: UIView = inStack ? UIStackView(arrangedSubviews: [label]) : label
+      if inControl {
+        let control = PlainControl()
+        fill(control, with: content)
+        content = control
+      }
+      content.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(content)
+      let end = card.trailingAnchor
+      NSLayoutConstraint.activate([
+        content.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+        content.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+        fills
+          ? end.constraint(equalTo: content.trailingAnchor, constant: 10)
+          : end.constraint(greaterThanOrEqualTo: content.trailingAnchor, constant: 10),
+        card.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: 10),
+      ])
+      if let most = most {
+        let limit = label.widthAnchor.constraint(lessThanOrEqualToConstant: most)
+        limit.priority = mostPriority
+        limit.isActive = true
+      }
+      if let wanted = wanted {
+        let width = card.widthAnchor.constraint(equalToConstant: wanted)
+        width.priority = UILayoutPriority(500)
+        width.isActive = true
+      }
+      return (card, label)
+    }
+  }
+
+  private let cards = [
+    Card(name: "label"),
+    Card(name: "stack", inStack: true),
+    Card(name: "most", most: 100),
+    Card(name: "stack, most", inStack: true, most: 100),
+    Card(name: "preferred", preferred: 100),
+    Card(name: "stack, preferred", inStack: true, preferred: 100),
+    Card(name: "required, most", most: 200, resistance: .required),
+    Card(
+      name: "required, almost most", most: 200, mostPriority: UILayoutPriority(999),
+      resistance: .required),
+    Card(name: "hugs, wanted", wanted: 340, hugging: .defaultHigh),
+    Card(name: "resists as it hugs", resistance: .defaultLow),
+    Card(name: "hugs", hugging: .required),
+    Card(name: "ends before", fills: false),
+    Card(name: "control", inControl: true),
+  ]
+
+  /// The label had the width of its text before, or of the group.
+  func testMeasuresACardWithALabelForItsTextAndRoomOfNow() {
+    func words(_ count: Int) -> String {
+      Array(repeating: "word", count: count).joined(separator: " ")
+    }
+    func put(_ card: UIView, in group: HViewGroup, _ width: CGFloat) {
+      group.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+      group.addView(card, HViewGroup.LayoutParams(width: wrap, height: wrap))
+      group.layoutIfNeeded()
+    }
+    func column() -> HViewGroup {
+      let layout = HLinearLayout()
+      layout.orientation = .vertical
+      return layout
+    }
+    let layouts: [(String, () -> HViewGroup)] = [
+      ("frame", { HFrameLayout() }),
+      ("row", { HLinearLayout() }),
+      ("column", column),
+    ]
+    /// The words and the width of the group before and after.
+    let changes: [((Int, CGFloat), (Int, CGFloat))] = [
+      ((1, 350), (30, 350)),
+      ((5, 350), (30, 350)),
+      ((30, 350), (1, 350)),
+      ((12, 150), (12, 300)),
+      ((12, 300), (12, 150)),
+      ((3, 150), (4, 350)),
+    ]
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 2000))
+    window.isHidden = false
+    func check(_ name: String, _ layout: () -> HViewGroup, inWindow: Bool, _ kind: Card) {
+      for (before, after) in changes {
+        let card = kind.make(words(before.0))
+        let group = layout()
+        if inWindow { window.addSubview(group) }
+        defer { group.removeFromSuperview() }
+        put(card.view, in: group, before.1)
+        group.frame.size.width = after.1
+        card.label.text = words(after.0)
+        card.view.requestLayout()
+        group.layoutIfNeeded()
+
+        let fresh = kind.make(words(after.0))
+        let freshGroup = layout()
+        put(fresh.view, in: freshGroup, after.1)
+        let message = "\(name), \(inWindow), \(kind.name), \(before), \(after)"
+        XCTAssertEqual(card.view.frame, fresh.view.frame, message)
+        XCTAssertEqual(card.label.frame, fresh.label.frame, message)
+        if kind.preferred > 0 {
+          XCTAssertEqual(card.label.preferredMaxLayoutWidth, kind.preferred, message)
+        }
+        XCTAssertEqual(
+          card.label.contentHuggingPriority(for: .horizontal),
+          kind.make("").label.contentHuggingPriority(for: .horizontal), message)
+        // All of its lines are there.
+        let lines = card.label.sizeThatFits(CGSize(width: card.label.bounds.width, height: 0))
+        XCTAssertGreaterThanOrEqual(card.label.bounds.height, lines.height - 1, message)
+      }
+    }
+    for (name, layout) in layouts {
+      for inWindow in [false, true] {
+        for card in cards { check(name, layout, inWindow: inWindow, card) }
+      }
+    }
   }
 
   func testKeepsTheSizeOfAPlainView() {
