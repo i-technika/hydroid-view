@@ -226,18 +226,108 @@ open class HView: UIView {
     }
   }
 
+  /// The cell of a table or a collection view that this view is in.
+  private var enclosingCell: UIView? {
+    var outer = superview
+    while let view = outer {
+      if view is UITableViewCell || view is UICollectionViewCell { return view }
+      outer = view.superview
+    }
+    return nil
+  }
+
   /// A cell that sizes itself did so with the height for another width, and only does it again when
   /// it is told.
   private func invalidateSizeOfEnclosingCell() {
-    guard #available(iOS 16, *) else { return }
-    var outer = superview
-    while let view = outer {
-      if view is UITableViewCell || view is UICollectionViewCell {
-        // The cell of a collection view would be seen to grow otherwise.
-        return UIView.performWithoutAnimation { view.invalidateIntrinsicContentSize() }
-      }
-      outer = view.superview
+    guard #available(iOS 16, *), let cell = enclosingCell else { return }
+    // The cell of a collection view would be seen to grow otherwise.
+    UIView.performWithoutAnimation { cell.invalidateIntrinsicContentSize() }
+  }
+
+  /// What says the height of this view in a cell, where there is one.
+  private var sizer: HCellSizer?
+
+  /// This view is asked for its size without what is around it, where the sizer is.
+  private var isFittingAlone = false
+
+  private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
+
+  /// Whether constraints place this view in a cell. That asks the views right in it for their size
+  /// without what is next to them.
+  private var needsSizer: Bool {
+    guard isLayoutRoot && !translatesAutoresizingMaskIntoConstraints, let cell = enclosingCell
+    else { return false }
+    return superview !== cell
+  }
+
+  private func updateSizer() {
+    let needsSizer = self.needsSizer
+    if needsSizer == hasSizer && needsSizer == (sizer != nil) { return }
+    sizer?.removeFromSuperview()
+    sizer = needsSizer ? HCellSizer(for: self) : nil
+    super.invalidateIntrinsicContentSize()
+  }
+
+  /// An app may still be about to say that constraints place the view.
+  private func updateSizerLater() {
+    if sizer != nil && !hasSizer { updateSizer() }
+    if isLayoutRoot && enclosingCell != nil { setNeedsUpdateConstraints() }
+  }
+
+  open override func updateConstraints() {
+    updateSizer()
+    super.updateConstraints()
+  }
+
+  open override func invalidateIntrinsicContentSize() {
+    super.invalidateIntrinsicContentSize()
+    sizer?.invalidateIntrinsicContentSize()
+  }
+
+  open override func setContentHuggingPriority(
+    _ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis
+  ) {
+    super.setContentHuggingPriority(priority, for: axis)
+    sizer?.takePriorities()
+  }
+
+  open override func setContentCompressionResistancePriority(
+    _ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis
+  ) {
+    super.setContentCompressionResistancePriority(priority, for: axis)
+    sizer?.takePriorities()
+  }
+
+  open override func systemLayoutSizeFitting(
+    _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
+    verticalFittingPriority vertical: UILayoutPriority
+  ) -> CGSize {
+    func fitting() -> CGSize {
+      super.systemLayoutSizeFitting(
+        size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
     }
+    updateSizer()
+    if !hasSizer { return fitting() }
+    isFittingAlone = true
+    super.invalidateIntrinsicContentSize()
+    defer {
+      isFittingAlone = false
+      super.invalidateIntrinsicContentSize()
+    }
+    return fitting()
+  }
+
+  /// The size in a cell that gives this view so much width. That is more than any screen has where
+  /// it is to say how wide it wants to be.
+  func sizeInCell(for width: CGFloat) -> CGSize {
+    updateInheritedDirection()
+    let scale = pixelScale
+    let widthSpec =
+      width < 100_000
+      ? HMeasureSpec(size: width.nearestPixels(scale), mode: .exactly) : .unspecified
+    node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+    return CGSize(
+      width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
   }
 
   /// The direction this view had when it was last laid out by itself.
@@ -289,8 +379,9 @@ open class HView: UIView {
     let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
 
-    // The height was for another width, which matters to what wraps its lines.
-    if let last = intrinsic, last.forWidth != width {
+    // The height was for another width, which matters to what wraps its lines. A sizer knows the
+    // width from the start.
+    if let last = intrinsic, last.forWidth != width, !hasSizer {
       measureForLayout(widthSpec, .unspecified)
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
@@ -346,7 +437,10 @@ open class HView: UIView {
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
-    return CGSize(width: intrinsicSide(width) / scale, height: intrinsicSide(height) / scale)
+    return CGSize(
+      width: intrinsicSide(width) / scale,
+      height: hasSizer && !isFittingAlone
+        ? UIView.noIntrinsicMetric : intrinsicSide(height) / scale)
   }
 
   /// A view with nothing in it leaves its size to the constraints.
@@ -373,6 +467,7 @@ open class HView: UIView {
   open override func didMoveToSuperview() {
     super.didMoveToSuperview()
     node.leaveFormerGroup()
+    updateSizerLater()
     if superview != nil && isLayoutRoot { requestLayout() }
   }
 
@@ -380,6 +475,7 @@ open class HView: UIView {
   /// of it where that goes from one to the other in the same window without leaving the first.
   open override func didMoveToWindow() {
     super.didMoveToWindow()
+    updateSizerLater()
     if isLayoutRoot && layoutDirection == .inherit && inheritsRtl != isLayoutRtl { requestLayout() }
   }
 

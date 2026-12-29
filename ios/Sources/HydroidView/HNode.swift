@@ -386,6 +386,8 @@ final class HNode {
   /// that, and a control of UIKit does it itself.
   private static func labelsThatWrap(in view: UIView) -> [UILabel] {
     view.subviews.flatMap { subview -> [UILabel] in
+      // It says the size of a view next to it, for each width.
+      if subview is HCellSizer { return [] }
       if let label = subview as? UILabel { return label.numberOfLines != 1 ? [label] : [] }
       if subview is HView || (subview is UIControl && isOfUIKit(type(of: subview))) { return [] }
       return labelsThatWrap(in: subview)

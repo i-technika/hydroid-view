@@ -269,7 +269,59 @@ private class Rows: NSObject, UITableViewDataSource {
   }
 }
 
-/// The same in a collection view, each as wide as that.
+/// What is in a cell that is used again: how it is made, what it shows of a row, and how high it is
+/// to be for a width.
+@MainActor
+private struct CellKind {
+  let name: String
+  let make: () -> UIView
+  let show: (UIView, Int) -> Void
+  let height: (Int, CGFloat) -> CGFloat
+  /// That of the view, or nil for the one of the cell.
+  var width: CGFloat?
+}
+
+/// Many rows with cells of a kind that size themselves.
+@MainActor
+private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
+  let kind: CellKind
+
+  init(_ kind: CellKind) { self.kind = kind }
+
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
+
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    let cell = table.dequeueReusableCell(withIdentifier: "cell", for: path)
+    show(path.row, in: cell.contentView)
+    return cell
+  }
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    let cell = view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+    show(path.item, in: cell.contentView)
+    return cell
+  }
+
+  private func show(_ row: Int, in content: UIView) {
+    if content.subviews.isEmpty {
+      let view = kind.make()
+      content.addSubview(view)
+      view.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        view.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+        kind.width.map { view.widthAnchor.constraint(equalToConstant: $0) }
+          ?? view.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        view.topAnchor.constraint(equalTo: content.topAnchor),
+        view.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+      ])
+    }
+    kind.show(content.subviews[0], row)
+  }
+}
+
+/// The rows of `Rows` in a collection view, each as wide as that.
 @MainActor
 private class Items: NSObject, UICollectionViewDataSource {
   let makeContent: () -> UIView
@@ -1553,19 +1605,231 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// The cells had the height for the width before from the second change on.
+  func testSizesACellForEachNewWidth() {
+    let text = String(repeating: "many words ", count: 20)
+    let widths: [CGFloat] = [300, 500, 300, 500, 200, 300]
+    func heights(
+      in view: UIView, _ heightOf: @escaping (IndexPath) -> CGFloat
+    ) -> [[CGFloat]] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 2000))
+      window.addSubview(view)
+      window.isHidden = false
+      return widths.map { width in
+        view.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        view.layoutIfNeeded()
+        return (0..<3).map { heightOf(IndexPath(row: $0, section: 0)) }
+      }
+    }
+    func ofTable(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let rows = Rows(makeContent)
+      let table = UITableView()
+      table.dataSource = rows
+      return heights(in: table) { table.rectForRow(at: $0).height }
+    }
+    func ofCollection(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let items = Items(makeContent)
+      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = items
+      return heights(in: view) { view.cellForItem(at: $0)?.frame.height ?? 0 }
+    }
+    let makeCard = { () -> UIView in
+      let stack = UIStackView(arrangedSubviews: [self.makeColumn(text)])
+      stack.axis = .vertical
+      return stack
+    }
+    let expected = widths.map { width in
+      makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
+    }
+    let all = [
+      ("table", ofTable { self.makeColumn(text) }),
+      ("table, in a stack", ofTable(makeCard)),
+      ("collection", ofCollection { self.makeColumn(text) }),
+      ("collection, in a stack", ofCollection(makeCard)),
+    ]
+    for (name, heights) in all {
+      for (index, width) in widths.enumerated() {
+        for height in heights[index] {
+          XCTAssertEqual(height, expected[index], accuracy: 1, "\(name), \(index): \(width)")
+        }
+      }
+    }
+  }
+
+  /// A layout with a text for each row, or with the same one in all of them, alone and with others.
+  private func makeCellKinds() -> [CellKind] {
+    func ownText(_ row: Int) -> String {
+      String(repeating: "many words ", count: 5 + row * 7 % 30)
+    }
+    func sameText(_ row: Int) -> String { String(repeating: "many words ", count: 20) }
+    func height(_ text: String, _ width: CGFloat) -> CGFloat {
+      makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
+    }
+    func setText(_ text: String, of column: UIView) {
+      let label = column.subviews[0] as! UILabel
+      if label.text == text { return }
+      label.text = text
+      label.requestLayout()
+    }
+    func makeStack(
+      _ axis: NSLayoutConstraint.Axis, _ views: [UIView]
+    ) -> UIStackView {
+      let stack = UIStackView(arrangedSubviews: views)
+      stack.axis = axis
+      if axis == .horizontal { stack.distribution = .fillEqually }
+      return stack
+    }
+    var kinds: [CellKind] = []
+    for (name, text) in [("own", ownText), ("same", sameText)] {
+      for width in [nil, 150] as [CGFloat?] {
+        kinds.append(
+          CellKind(
+            name: "one, \(name), \(String(describing: width))", make: { self.makeColumn("") },
+            show: { setText(text($1), of: $0) }, height: { height(text($0), $1) }, width: width))
+      }
+      kinds.append(
+        CellKind(
+          name: "two beside each other, \(name)",
+          make: { makeStack(.horizontal, [self.makeColumn(""), self.makeColumn("")]) },
+          show: { stack, row in
+            for column in (stack as! UIStackView).arrangedSubviews {
+              setText(text(row), of: column)
+            }
+          }, height: { height(text($0), $1 / 2) }))
+      kinds.append(
+        CellKind(
+          name: "one that is hidden in each second row, \(name)",
+          make: { makeStack(.vertical, [self.makeColumn(""), self.makeColumn("")]) },
+          show: { stack, row in
+            let columns = (stack as! UIStackView).arrangedSubviews
+            for column in columns { setText(text(row), of: column) }
+            columns[1].isHidden = row % 2 == 0
+          }, height: { height(text($0), $1) * ($0 % 2 == 0 ? 1 : 2) }))
+      for (kind, width) in [("match", match), ("wrap", wrap)] {
+        kinds.append(
+          CellKind(
+            name: "one in a stack in another, \(kind), \(name)",
+            make: {
+              let column = self.makeColumn("")
+              column.addView(
+                makeStack(.vertical, [self.makeColumn("")]),
+                HLinearLayout.LayoutParams(width: width, height: wrap))
+              return column
+            },
+            show: { column, row in
+              setText(text(row), of: column)
+              setText(text(row), of: (column.subviews[1] as! UIStackView).arrangedSubviews[0])
+            }, height: { height(text($0), $1) * 2 }))
+      }
+    }
+    return kinds
+  }
+
+  func testSizesACellThatIsUsedAgain() {
+    // The first ones only scroll.
+    let steps: [(width: CGFloat, row: Int)] = [
+      (500, 0), (500, 25), (500, 8), (500, 40), (300, 40), (300, 0), (300, 30), (500, 30), (500, 5),
+      (300, 5), (300, 50), (200, 50), (500, 20),
+    ]
+    func check(
+      _ name: String, _ kind: CellKind, _ view: UIScrollView,
+      scroll: (IndexPath) -> Void, cells: () -> [(row: Int, height: CGFloat)]
+    ) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+      window.addSubview(view)
+      window.isHidden = false
+      for step in steps {
+        view.frame = CGRect(x: 0, y: 0, width: step.width, height: 600)
+        view.layoutIfNeeded()
+        scroll(IndexPath(row: step.row, section: 0))
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(cells().count, 0)
+        for (row, height) in cells() {
+          let expected = kind.height(row, kind.width ?? step.width)
+          XCTAssertEqual(height, expected, accuracy: 1, "\(name), \(kind.name), \(step), \(row)")
+        }
+      }
+    }
+    for kind in makeCellKinds() {
+      let rows = ReusedRows(kind)
+      let table = UITableView()
+      table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+      table.dataSource = rows
+      check(
+        "table", kind, table,
+        scroll: { table.scrollToRow(at: $0, at: .top, animated: false) },
+        cells: {
+          table.visibleCells.compactMap { cell in
+            table.indexPath(for: cell).map { ($0.row, cell.frame.height) }
+          }
+        })
+      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = rows
+      check(
+        "collection", kind, view,
+        scroll: { view.scrollToItem(at: $0, at: .top, animated: false) },
+        cells: {
+          view.visibleCells.compactMap { cell in
+            view.indexPath(for: cell).map { ($0.item, cell.frame.height) }
+          }
+        })
+    }
+  }
+
+  /// It has something next to it there, which says its height.
+  func testHasASizeOfItsOwnInACell() {
+    let text = String(repeating: "many words ", count: 20)
+    let column = makeColumn(text)
+    let cell = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
+    fill(cell.contentView, with: column)
+    let height = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    func fitting(_ view: UIView) -> CGFloat {
+      view.systemLayoutSizeFitting(
+        CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel
+      ).height
+    }
+    XCTAssertEqual(fitting(cell.contentView), height, accuracy: 1)
+    cell.layoutIfNeeded()
+    XCTAssertEqual(fitting(column), height, accuracy: 1)
+    XCTAssertGreaterThan(column.systemLayoutSizeFitting(.zero).height, 0)
+    XCTAssertEqual(fitting(cell.contentView), height, accuracy: 1)
+
+    XCTAssertEqual(column.subviews.count, 1)
+    XCTAssertEqual(cell.contentView.subviews.count, 2)
+    column.removeFromSuperview()
+    XCTAssertEqual(cell.contentView.subviews.count, 0)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+
+    // One with nothing in it has the height the constraints give it.
+    let plain = HView()
+    fill(cell.contentView, with: plain)
+    let constraint = plain.heightAnchor.constraint(equalToConstant: 70)
+    constraint.priority = UILayoutPriority(100)
+    constraint.isActive = true
+    XCTAssertEqual(fitting(cell.contentView), 70)
+  }
+
+  private func makeListLayout() -> UICollectionViewLayout {
+    let size = NSCollectionLayoutSize(
+      widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
+    let group = NSCollectionLayoutGroup.vertical(
+      layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
+    return UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
+  }
+
   func testSizesACellOfACollectionViewWithNoAnimation() {
     let text = String(repeating: "many words ", count: 20)
     func heights(_ makeContent: @escaping () -> UIView) -> [CGFloat] {
       let items = Items(makeContent)
-      let size = NSCollectionLayoutSize(
-        widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
-      let group = NSCollectionLayoutGroup.vertical(
-        layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
-      let view = UICollectionView(
-        frame: window.bounds,
-        collectionViewLayout: UICollectionViewCompositionalLayout(
-          section: NSCollectionLayoutSection(group: group)))
+      let view = UICollectionView(frame: window.bounds, collectionViewLayout: makeListLayout())
       view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
       view.dataSource = items
       window.addSubview(view)
