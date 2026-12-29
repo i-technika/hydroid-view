@@ -487,7 +487,9 @@ TEST(ConstraintLayout, KeepsTheConnectionsOfAFlowForAnotherWidth) {
       const std::vector<Frame> frames = framesFor({200, 300});
       EXPECT_EQ(frames, framesFor({300}));
       EXPECT_EQ(framesFor({200, 300, 200}), framesFor({200}));
-      if (each.flowFrame) EXPECT_EQ(frames[0], *each.flowFrame);
+      if (each.flowFrame) {
+        EXPECT_EQ(frames[0], *each.flowFrame);
+      }
     }
   }
 }
