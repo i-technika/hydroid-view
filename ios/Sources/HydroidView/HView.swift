@@ -338,9 +338,12 @@ open class HView: UIView {
       || previous?.legibilityWeight != traitCollection.legibilityWeight
     {
       requestLayoutOfContent()
-      // In a layout that is lost if this view is still to get its place in it. One that has no size
-      // yet has no old one either, and a layout may make such views each time.
-      if HNode.isLayingOut(self) && (node.measuredWidth > 0 || node.measuredHeight > 0) {
+      // In a layout that is lost if this view is still to get its place in it. Where nothing has a
+      // size yet there is no old one, and a layout may make such views each time.
+      let hasSizes = ([node] + node.children).contains {
+        $0.measuredWidth > 0 || $0.measuredHeight > 0
+      }
+      if hasSizes && HNode.isLayingOut(self) {
         DispatchQueue.main.async { [weak self] in self?.requestLayoutOfContent() }
       }
     }

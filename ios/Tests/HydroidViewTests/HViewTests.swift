@@ -627,7 +627,9 @@ final class HViewTests: XCTestCase {
   /// The change comes to views that have their places in a layout, and to those that have not.
   func testMeasuresViewsOfUIKitAgainForATextSizeThatChangesInALayout() throws {
     guard #available(iOS 17, *) else { throw XCTSkip("The traits only change after the layout") }
-    let moments = ["measure of the root", "layout of the first", "layout of the last", "return"]
+    let moments = [
+      "first measure", "measure of the root", "layout of the first", "layout of the last", "return",
+    ]
     for moment in moments {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
       window.rootViewController = UIViewController()
@@ -646,19 +648,24 @@ final class HViewTests: XCTestCase {
       for (group, view) in [(first, texts[0]), (last, texts[1]), (root, first), (root, last)] {
         group.addView(view, HLinearLayout.LayoutParams(width: wrap, height: wrap))
       }
-      root.addView(texts[2], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      root.insertView(
+        texts[2], at: moment == "first measure" ? 0 : 2,
+        HLinearLayout.LayoutParams(width: wrap, height: wrap))
       root.frame = CGRect(x: 0, y: 300, width: 400, height: 400)
       let view = try XCTUnwrap(window.rootViewController?.view)
       view.addSubview(root)
       view.addSubview(expected)
-      window.layoutIfNeeded()
-      let oldWidth = texts[0].bounds.width
+      window.updateTraitsIfNeeded()
+      let oldWidth = expected.intrinsicContentSize.width
 
       let change = {
         window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
         window.updateTraitsIfNeeded()
       }
+      // The text in the root has its size then, and the root has none.
+      if moment == "first measure" { last.onMeasured = change } else { window.layoutIfNeeded() }
       switch moment {
+      case "first measure": break
       case "measure of the root": root.onMeasured = change
       case "layout of the first": first.onLaidOut = change
       case "layout of the last": last.onLaidOut = change
@@ -687,7 +694,7 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// Each new view hears of the traits of the window.
+  /// Each new view is made with another text size, and hears of the one of the window.
   func testEndsTheLayoutsOfOneThatMakesItsViewsEachTime() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     let parent = UIViewController()
@@ -705,9 +712,11 @@ final class HViewTests: XCTestCase {
     func makeViews() {
       count += 1
       for view in root.subviews { view.removeFromSuperview() }
-      let row = HLinearLayout(.horizontal)
-      row.addView(makeLabel("text"))
-      root.addView(row)
+      UITraitCollection(preferredContentSizeCategory: .small).performAsCurrent {
+        let row = HLinearLayout(.horizontal)
+        row.addView(makeLabel("text"))
+        root.addView(row)
+      }
       root.onMeasured = { makeViews() }
     }
     root.onMeasured = { makeViews() }
