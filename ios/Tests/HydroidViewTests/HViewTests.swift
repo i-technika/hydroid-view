@@ -109,6 +109,42 @@ private class Stairs: HViewGroup {
   }
 }
 
+/// Tells of its way into another view, which may add others meanwhile.
+private class Moving: HView {
+  var onWillMove: (() -> Void)?
+  var onDidMove: (() -> Void)?
+
+  override func willMove(toSuperview superview: UIView?) {
+    super.willMove(toSuperview: superview)
+    if superview != nil { onWillMove?() }
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview != nil { onDidMove?() }
+  }
+}
+
+/// Puts each view that is added before the others.
+private class Sorting: HViewGroup {
+  /// Whether it does before the group hears of the view.
+  var isBefore = false
+  private var isMoving = false
+
+  override func didAddSubview(_ subview: UIView) {
+    if isBefore { moveToFirst(subview) }
+    super.didAddSubview(subview)
+    if !isBefore { moveToFirst(subview) }
+  }
+
+  private func moveToFirst(_ subview: UIView) {
+    if isMoving { return }
+    isMoving = true
+    insertSubview(subview, at: 0)
+    isMoving = false
+  }
+}
+
 /// Does something once after it was measured or laid out.
 private class ActingLayout: HLinearLayout {
   var onMeasured: (() -> Void)?
@@ -1660,6 +1696,95 @@ final class HViewTests: XCTestCase {
     assertOrder([2, 0, 1])
     boxes[2].removeFromSuperview()
     assertOrder([0, 1])
+  }
+
+  func testLetsAViewMoveItselfOnItsWay() {
+    for isBefore in [true, false] {
+      for place in 0..<3 {
+        let row = HLinearLayout(.horizontal)
+        row.addSubview(UIView())
+        row.addSubview(HView())
+        let moving = Moving()
+        var isMoved = false
+        func move() {
+          if isMoved { return }
+          isMoved = true
+          switch place {
+          case 0: row.insertSubview(moving, at: 0)
+          case 1: row.insertSubview(moving, belowSubview: row.subviews[1])
+          default: row.addSubview(moving)
+          }
+        }
+        if isBefore { moving.onWillMove = move } else { moving.onDidMove = move }
+        row.addSubview(moving)
+        (moving.onWillMove, moving.onDidMove) = (nil, nil)
+        XCTAssertTrue(isMoved)
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews, "\(isBefore), \(place)")
+        row.addSubview(HView())
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews, "\(isBefore), \(place)")
+      }
+    }
+  }
+
+  func testLetsAGroupMoveAViewThatIsAdded() {
+    for isBefore in [true, false] {
+      let group = Sorting()
+      group.isBefore = isBefore
+      for _ in 0..<4 {
+        group.addSubview(HView())
+        XCTAssertEqual(group.node.children.map(\.view), group.subviews, "\(isBefore)")
+      }
+      XCTAssertEqual(group.subviews.count, 4)
+    }
+  }
+
+  func testAddsAViewWithParamsAfterTheOthers() {
+    let row = HLinearLayout(.horizontal)
+    let views = [HView(), UIView(), HView()]
+    for view in views { row.addView(view, HLinearLayout.LayoutParams(width: 1, height: 2)) }
+    XCTAssertEqual(row.subviews, views)
+    // One that is there already comes to the front.
+    let params = HLinearLayout.LayoutParams(width: 3, height: 4)
+    row.addView(views[0], params)
+    row.addView(views[1])
+    XCTAssertEqual(row.subviews, [views[2], views[0], views[1]])
+    XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+    XCTAssertTrue(views[0].layoutParams === params)
+  }
+
+  func testKeepsTheOrderAsAViewAddsOthersOnItsWay() {
+    for place in [nil, 0, 1] {
+      for adds in 0..<4 {
+        let row = HLinearLayout(.horizontal)
+        row.addSubview(UIView())
+        row.addSubview(HView())
+        func change(_ moving: UIView) {
+          switch adds {
+          case 0: row.addSubview(HView())
+          case 1: row.insertSubview(HView(), at: 0)
+          case 2: row.sendSubviewToBack(row.subviews[1])
+          default: (moving.superview == nil ? row.subviews[0] : moving).removeFromSuperview()
+          }
+        }
+        for isBefore in [true, false] {
+          let moving = Moving()
+          if isBefore {
+            moving.onWillMove = { [unowned moving] in change(moving) }
+          } else {
+            moving.onDidMove = { [unowned moving] in change(moving) }
+          }
+          if let place = place {
+            row.insertSubview(moving, at: min(place, row.subviews.count))
+          } else {
+            row.addSubview(moving)
+          }
+          XCTAssertEqual(
+            row.node.children.map(\.view), row.subviews, "\(place as Any), \(adds), \(isBefore)")
+        }
+        row.addSubview(HView())
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+      }
+    }
   }
 
   func testLeavesOutThoseThatAreGone() {

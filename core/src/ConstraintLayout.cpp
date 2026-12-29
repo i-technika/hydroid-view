@@ -286,7 +286,14 @@ void ConstraintLayout::Solver::solve(MeasureSpec widthSpec, MeasureSpec heightSp
     if (std::exchange(child.attached, true)) return;
     if (child.helper) child.helper->onAttached();
   });
-  if (isDirty()) rebuild();
+  if (isDirty()) {
+    rebuild();
+  } else {
+    forEach([](View&, Child& child) {
+      if (auto* virtualLayout = child.widget().asVirtualLayout())
+        virtualLayout->restoreConnections();
+    });
+  }
 
   specs_ = {widthSpec, heightSpec};
   const Int paddingLeft = max(0, layout_.getPaddingLeft());

@@ -35,6 +35,7 @@ ConstraintAnchor& endOf(ConstraintWidget& widget, size_t orientation) {
 
 void Flow::updateConstraints() {
   VirtualLayout::updateConstraints();
+  ownLeft_.reset();
   // The solver may run before the next measure(), with the lines of the last one. Android has them
   // even once the flow is not about one of the widgets any more, but here that may be gone for
   // good.
@@ -59,6 +60,15 @@ void Flow::updateConstraints() {
   lines_.clear();
   biggestOfColumns_.clear();
   biggestOfRows_.clear();
+}
+
+// Android goes on from where the last solve has left it, with no margin. It still finds the flow
+// through the old target though, which does not lose it there. With no old target it only has the
+// last line, and so has this.
+void Flow::restoreConnections() {
+  if (!ownLeft_ || !ownLeft_->target) return;
+  left.connect(ownLeft_->target, ownLeft_->margin, ownLeft_->goneMargin);
+  ownLeft_.reset();
 }
 
 Int Flow::sizeOf(ConstraintWidget& widget, size_t sizeOrientation, Int max) {
@@ -394,7 +404,11 @@ void Flow::connectAcross(const Line& line, size_t index, bool isLast, bool mirro
   nearSide.connect(nearTarget, padding);
   if (isLast) farSide.connect(farTarget, line.toPadding[across]);
   if (index > 0) {
+    // For the last one of mirrored lines that is the flow itself.
     ConstraintWidget& before = nearTarget->owner;
+    if (&before == this && !ownLeft_) {
+      ownLeft_ = Connection{left.getTarget(), left.margin, left.goneMargin};
+    }
     (mirrored ? beginOf(before, across) : endOf(before, across)).connect(&nearSide, 0);
   }
 }

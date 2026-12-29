@@ -5,6 +5,7 @@
 #include "hydroid/view/TableLayout.h"
 
 #include <cstddef>
+#include <utility>
 
 #include "hydroid/view/TableRow.h"
 
@@ -59,11 +60,24 @@ void TableLayout::onViewAdded(View& child) {
 }
 
 void TableLayout::requestRowsLayout() {
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
+  {
+    // Each request has the table clear the caches of all its rows, for which once is enough.
+    struct Requesting {
+      explicit Requesting(bool& flag) : flag_(flag), before_(std::exchange(flag, true)) {}
+      ~Requesting() { flag_ = before_; }
+      bool& flag_;
+      const bool before_;
+    } const requesting(requestingRows_);
+    for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
+  }
+  clearMeasureCache();
 }
 
 void TableLayout::requestLayout() {
   // A change in one row may be one of the columns, and so of all rows.
+  // Not of those in a table that is one of the rows: as that has a request then, its own requests
+  // end there, and until the next layout a cell of it that grows does not move those in its other
+  // rows. It is so in Android.
   for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
   LinearLayout::requestLayout();
 }
@@ -80,7 +94,9 @@ void TableLayout::forceRowsMeasure() {
 }
 
 void TableLayout::clearMeasureCache() {
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->clearMeasureCache();
+  for (int32_t i = 0; !requestingRows_ && i < getChildCount(); ++i) {
+    getChildAt(i)->clearMeasureCache();
+  }
   LinearLayout::clearMeasureCache();
 }
 

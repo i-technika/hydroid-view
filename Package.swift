@@ -11,6 +11,7 @@ let package = Package(
     .target(name: "CHydroidView", path: "core", exclude: ["CMakeLists.txt"], sources: ["src"]),
     .target(name: "HydroidView", dependencies: ["CHydroidView"], path: "ios/Sources/HydroidView"),
     .testTarget(
-      name: "HydroidViewTests", dependencies: ["HydroidView"], path: "ios/Tests/HydroidViewTests"),
+      name: "HydroidViewTests", dependencies: ["HydroidView", "CHydroidView"],
+      path: "ios/Tests/HydroidViewTests"),
   ],
   cxxLanguageStandard: .cxx17)

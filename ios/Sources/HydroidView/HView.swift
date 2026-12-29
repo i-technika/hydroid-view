@@ -122,6 +122,48 @@ open class HView: UIView {
     hydroid_view_set_measured_dimension(node.handle, width, height)
   }
 
+  // MARK: - For onMeasure
+
+  /// The bits of what `resolveSizeAndState` gives that are the size.
+  public static let measuredSizeMask: Int32 = 0x00FF_FFFF
+  /// Those that are the state.
+  public static let measuredStateMask = Int32(bitPattern: 0xFF00_0000)
+  /// The state of a size that is less than the view wants.
+  public static let measuredStateTooSmall: Int32 = 0x0100_0000
+  /// How much further to the right the state of the height is in `measuredState`. The one of a child
+  /// is to be shifted back by this for `resolveSizeAndState`.
+  public static let measuredHeightStateShift: Int32 = 16
+
+  /// What a view that wants `size` gets of `spec`, with `childMeasuredState`. It also has
+  /// `measuredStateTooSmall` where a spec that is `atMost` a size has less than that.
+  public static func resolveSizeAndState(
+    _ size: Int32, _ spec: HMeasureSpec, _ childMeasuredState: Int32 = 0
+  ) -> Int32 {
+    hydroid_view_resolve_size_and_state(size, spec.rawValue, childMeasuredState)
+  }
+
+  /// The same without a state.
+  public static func resolveSize(_ size: Int32, _ spec: HMeasureSpec) -> Int32 {
+    resolveSizeAndState(size, spec) & measuredSizeMask
+  }
+
+  /// `size` where `spec` has no limit, and all it has otherwise.
+  public static func getDefaultSize(_ size: Int32, _ spec: HMeasureSpec) -> Int32 {
+    hydroid_view_get_default_size(size, spec.rawValue)
+  }
+
+  /// The `measuredState` of two views together.
+  public static func combineMeasuredStates(_ first: Int32, _ second: Int32) -> Int32 {
+    first | second
+  }
+
+  /// The least width `onMeasure` is to ask for. There is no background with a size of its own here,
+  /// so it is the `minimumWidth`.
+  public var suggestedMinimumWidth: Int32 { minimumWidth }
+
+  /// The least height `onMeasure` is to ask for.
+  public var suggestedMinimumHeight: Int32 { minimumHeight }
+
   // MARK: - In a view that is not an HViewGroup
 
   /// The most the `intrinsicContentSize` is wide, in points, or 0 for no limit, as that of `UILabel`.

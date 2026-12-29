@@ -36,7 +36,8 @@
 | full (8) | `main`으로 가는 PR, `main` push, `gh workflow run ci.yml -f scope=full` | quick의 4개, `core (macos-15)`, `core (windows-2022)`, `core (ubuntu-24.04, release)`, `core (windows-2022, release)` |
 
 스킬이 "full job 전부", "quick job 전부"라고 하면 이 표의 목록을 뜻한다. `ci.yml`의 job을 바꾸면 이 표도 같은
-커밋에서 고친다. `ios`는 Swift 서식을 확인하고 iPhone 시뮬레이터에서 시험을 돌린다.
+커밋에서 고친다. `ios`는 Swift 서식을 확인하고 iPhone 시뮬레이터에서 시험을 돌린 뒤, 공개 API만 쓰는 패키지
+(`ios/Consumer`)를 기기용 Release로 빌드한다.
 
 full 실행 결과를 확인할 때는 job 이름과 수가 위 목록과 맞는지 본다(빠진 job이 있으면 범위가 quick으로
 돈 것이다):
