@@ -36,12 +36,16 @@ class LayoutDumpTest {
     /** Flows, and what is connected to them, with nothing changed but the width. */
     @Test fun flows() = dump("flows", Kind.CONSTRAINT, helpers = true, flows = true)
 
+    /** Tables with tables and other layouts in them, and requests of views that are gone. */
+    @Test fun tables() =
+        dump("tables", Kind.TABLE, all + listOf(Kind.TABLE, Kind.TABLE, Kind.TABLE), tables = true)
+
     /** Each layout in each other. */
     @Test fun mixed() = dump("mixed", null, all)
 
     private fun dump(
         name: String, root: Kind?, nested: List<Kind> = listOfNotNull(root), helpers: Boolean = false,
-        flows: Boolean = false,
+        flows: Boolean = false, tables: Boolean = false,
     ) {
         val file = File(context.filesDir, "golden/$name.txt")
         file.parentFile!!.mkdirs()
@@ -53,7 +57,9 @@ class LayoutDumpTest {
                 fun once() = timed("$name $case") { done ->
                     // A case only depends on its number.
                     val random = Random(name.hashCode() * 31 + case)
-                    case(random, root ?: all.random(random), nested, helpers, flows, done)
+                    val tree =
+                        Tree(context, random, root ?: all.random(random), nested, helpers, flows, tables)
+                    case(random, tree, flows, done)
                 }
                 var lines = once()
                 for (again in 1 until TIMES) if (!lines[0].startsWith("X")) lines = same(lines, once())
@@ -114,10 +120,8 @@ class LayoutDumpTest {
 
     /** Calls [done] with all lines so far once Android takes the tree, and after each round of changes. */
     private fun case(
-        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, flows: Boolean,
-        done: (List<String>) -> Unit,
+        random: Random, tree: Tree, flows: Boolean, done: (List<String>) -> Unit,
     ) {
-        val tree = Tree(context, random, root, nested, helpers, flows)
         val lines = tree.lines.mapTo(ArrayList()) { it.toString() }
         solverErrors.any = false
         fun pass(width: Int, height: Int) {
