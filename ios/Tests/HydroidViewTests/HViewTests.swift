@@ -629,6 +629,65 @@ final class HViewTests: XCTestCase {
     Card(name: "control", inControl: true),
   ]
 
+  /// It resists just as much as the label, which could take its room when it is measured again.
+  func testLeavesItsWidthToWhatIsNextToALabelThatWraps() {
+    func makeIcon() -> UIView {
+      UIImageView(
+        image: UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in })
+    }
+    func makeCard(_ views: [UIView]) -> UIView {
+      let card = UIView()
+      var before = card.leadingAnchor
+      for view in views {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(view)
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: before, constant: 10),
+          view.topAnchor.constraint(equalTo: card.topAnchor),
+          card.bottomAnchor.constraint(greaterThanOrEqualTo: view.bottomAnchor),
+        ])
+        before = view.trailingAnchor
+      }
+      card.trailingAnchor.constraint(equalTo: before, constant: 10).isActive = true
+      return card
+    }
+    func makeStack(_ views: [UIView]) -> UIView {
+      let stack = UIStackView(arrangedSubviews: views)
+      stack.alignment = .top
+      return stack
+    }
+    let makers: [(String, ([UIView]) -> UIView)] = [("card", makeCard), ("stack", makeStack)]
+    let others: [(String, () -> UIView)] = [("switch", { UISwitch() }), ("icon", makeIcon)]
+    for (container, make) in makers {
+      for (kind, makeOther) in others {
+        for isFirst in [true, false] {
+          for width in [match, wrap] {
+            let label = makeLabel(String(repeating: "many words ", count: 12))
+            let other = makeOther()
+            let native = make(isFirst ? [other, label] : [label, other])
+            let group = HLinearLayout(.vertical)
+            group.addView(native, HLinearLayout.LayoutParams(width: width, height: wrap))
+            let name = "\(kind) in a \(container), \(isFirst ? "first" : "last"), \(width)"
+            for (index, room) in ([300, 300, 500, 500, 300, 200, 500] as [CGFloat]).enumerated() {
+              group.frame = CGRect(x: 0, y: 0, width: room, height: 800)
+              native.requestLayout()
+              group.layoutIfNeeded()
+              // UIKit alone chooses one of them the first time, when the label has no width yet.
+              if index == 0 { continue }
+              XCTAssertEqual(
+                other.bounds.width, other.intrinsicContentSize.width, accuracy: 2,
+                "\(name), \(index)")
+              let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+              XCTAssertEqual(native.bounds.height, height, accuracy: 1, "\(name), \(index)")
+            }
+            let resistance = label.contentCompressionResistancePriority(for: .horizontal)
+            XCTAssertEqual(resistance, .defaultHigh, name)
+          }
+        }
+      }
+    }
+  }
+
   /// The label had the width of its text before, or of the group.
   func testMeasuresACardWithALabelForItsTextAndRoomOfNow() {
     func words(_ count: Int) -> String {
