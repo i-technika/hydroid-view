@@ -33,11 +33,15 @@ class LayoutDumpTest {
     @Test fun constraint() = dump("constraint", Kind.CONSTRAINT)
     @Test fun helpers() = dump("helpers", Kind.CONSTRAINT, helpers = true)
 
+    /** Flows, and what is connected to them, with nothing changed but the width. */
+    @Test fun flows() = dump("flows", Kind.CONSTRAINT, helpers = true, flows = true)
+
     /** Each layout in each other. */
     @Test fun mixed() = dump("mixed", null, all)
 
     private fun dump(
         name: String, root: Kind?, nested: List<Kind> = listOfNotNull(root), helpers: Boolean = false,
+        flows: Boolean = false,
     ) {
         val file = File(context.filesDir, "golden/$name.txt")
         file.parentFile!!.mkdirs()
@@ -49,7 +53,7 @@ class LayoutDumpTest {
                 // A case only depends on its number.
                 val random = Random(name.hashCode() * 31 + case)
                 val lines = timed("$name $case") { done ->
-                    case(random, root ?: all.random(random), nested, helpers, done)
+                    case(random, root ?: all.random(random), nested, helpers, flows, done)
                 }
                 if (lines[0].startsWith("X")) ++failed
                 out.write("C $case\n")
@@ -96,9 +100,10 @@ class LayoutDumpTest {
 
     /** Calls [done] with all lines so far once Android takes the tree, and after each round of changes. */
     private fun case(
-        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, done: (List<String>) -> Unit,
+        random: Random, root: Kind, nested: List<Kind>, helpers: Boolean, flows: Boolean,
+        done: (List<String>) -> Unit,
     ) {
-        val tree = Tree(context, random, root, nested, helpers)
+        val tree = Tree(context, random, root, nested, helpers, flows)
         val lines = tree.lines.mapTo(ArrayList()) { it.toString() }
         solverErrors.any = false
         fun pass(width: Int, height: Int) {
@@ -117,7 +122,29 @@ class LayoutDumpTest {
                 else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             }
         }
-        pass(spec(), spec())
+        val firstWidth = spec()
+        val firstHeight = spec()
+        pass(firstWidth, firstHeight)
+        if (flows) {
+            repeat(3) {
+                val width = spec()
+                val start = lines.size
+                pass(width, firstHeight)
+                val again = lines.drop(start)
+                val requests = tree.requestLayouts()
+                lines += requests
+                pass(width, firstHeight)
+                // What Android makes of the width alone may depend on the one before: a flow that has
+                // connected itself to its last column has lost its margin, and one that is measured as
+                // before keeps the size it had without its limits. hydroid-view has no such memory.
+                if (lines.takeLast(2) != again) {
+                    lines.subList(start, start + again.size).clear()
+                    Log.i(TAG, "Only after a request: ${again.first()}")
+                }
+            }
+            done(lines.toList())
+            return
+        }
         // The same views again: with another size, and with another view in them.
         val width = spec()
         val height = spec()

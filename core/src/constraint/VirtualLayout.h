@@ -18,6 +18,9 @@ class VirtualLayout : public HelperWidget {
     for (ConstraintWidget* widget : widgets) widget->inVirtualLayout = true;
   }
 
+  // Connects itself as the app has it again, where addToSolver() has changed that. For another
+  // solve with the constraints of the last one.
+  virtual void restoreConnections() {}
   // Finds the measured size.
   virtual void measure(MeasureSpec widthSpec, MeasureSpec heightSpec) = 0;
   Int getMeasuredWidth() const { return measuredSize_[kHorizontal]; }

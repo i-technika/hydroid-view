@@ -28,9 +28,10 @@ enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
 // parent nor its children, and one that is destroyed leaves both. All use is on the UI thread.
 //
 // During measure() and layout() views may be added, removed and destroyed, and have other params.
-// Only one that is itself being measured or laid out, as the parent of one that is, must not be
-// destroyed, nor one from its own onVisibilityChanged() or getBaseline(), nor one that is being
-// told something, as a Placeholder in setContentId(), or is above such a one.
+// Only one that is itself being measured or laid out, as the parent of one that is, or a Flow while
+// one that it is about is measured, must not be destroyed, nor one from its own
+// onVisibilityChanged() or getBaseline(), nor one that is being told something, as a Placeholder in
+// setContentId(), or is above such a one.
 //
 // What Android throws an exception for throws one here: std::logic_error or a subclass.
 class View {
