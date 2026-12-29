@@ -143,18 +143,34 @@ open class HViewGroup: HView {
     matchSubviews()
   }
 
+  /// Before each measure, as UIKit does not tell of all changes where views are added to one group
+  /// on their way to another.
+  func matchSubviewsIfNeeded() {
+    let subviews = self.subviews
+    let isSame =
+      subviews.count == node.children.count
+      && zip(subviews, node.children).allSatisfy { $0 === $1.view }
+    if !isSame { matchSubviews() }
+  }
+
   /// Gives the core the subviews in the order they have.
   private func matchSubviews() {
     lastSubview = nil
-    for (index, subview) in subviews.enumerated() {
+    var index = 0
+    for subview in subviews where subview.superview === self {
       let child = subview.hydroidNode
-      if index < node.children.count && node.children[index] === child { continue }
-      node.remove(child)
-      insertNode(of: subview, at: min(index, node.children.count))
+      if index >= node.children.count || node.children[index] !== child {
+        node.remove(child)
+        insertNode(of: subview, at: index)
+      }
+      index += 1
     }
+    for child in node.children.dropFirst(index) { node.remove(child) }
   }
 
   private func insertNode(of subview: UIView, at index: Int) {
+    // It may have gone on to another view on its way in.
+    guard subview.superview === self else { return }
     let child = subview.hydroidNode
     if let params = child.layoutParams {
       if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }

@@ -145,6 +145,46 @@ private class Sorting: HViewGroup {
   }
 }
 
+/// What is to be done as views come and go, one at each step.
+@MainActor
+private class Moves {
+  var left: [() -> Void] = []
+
+  func next() {
+    if !left.isEmpty { left.removeFirst()() }
+  }
+}
+
+private class MovingNative: UIView {
+  var moves: Moves?
+
+  override func willMove(toSuperview superview: UIView?) {
+    super.willMove(toSuperview: superview)
+    moves?.next()
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    moves?.next()
+  }
+}
+
+private class MovingGroup: HFrameLayout {
+  var moves: Moves?
+
+  override func didAddSubview(_ subview: UIView) {
+    moves?.next()
+    super.didAddSubview(subview)
+    moves?.next()
+  }
+
+  override func willRemoveSubview(_ subview: UIView) {
+    moves?.next()
+    super.willRemoveSubview(subview)
+    moves?.next()
+  }
+}
+
 /// Does something once after it was measured or laid out.
 private class ActingLayout: HLinearLayout {
   var onMeasured: (() -> Void)?
@@ -164,6 +204,16 @@ private class ActingLayout: HLinearLayout {
     let action = onLaidOut
     onLaidOut = nil
     action?()
+  }
+}
+
+/// The same ones each time.
+private struct Numbers: RandomNumberGenerator {
+  var state: UInt64
+
+  mutating func next() -> UInt64 {
+    state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+    return state ^ (state >> 32)
   }
 }
 
@@ -1678,6 +1728,87 @@ final class HViewTests: XCTestCase {
         }
         row.addSubview(HView())
         XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+      }
+    }
+  }
+
+  func testLetsAViewGoOnToAnotherGroupOnItsWay() {
+    for isNative in [true, false] {
+      // It goes on before it is in the first one, in that, or after.
+      for step in 0..<4 {
+        let moves = Moves()
+        let groups = [MovingGroup(), MovingGroup()]
+        for group in groups { group.frame = points(0, 0, 90, 60) }
+        let view: UIView = isNative ? MovingNative() : Moving()
+        if let view = view as? MovingNative { view.moves = moves }
+        if let view = view as? Moving {
+          view.onWillMove = { moves.next() }
+          view.onDidMove = { moves.next() }
+        }
+        groups[0].moves = moves
+        moves.left = Array(repeating: {}, count: step)
+        moves.left.append { groups[1].addSubview(view) }
+        groups[0].addSubview(view)
+        XCTAssertTrue(moves.left.isEmpty)
+        for group in groups {
+          group.layoutIfNeeded()
+          XCTAssertEqual(group.node.children.map(\.view), group.subviews, "\(isNative), \(step)")
+        }
+        XCTAssertTrue(view.superview is MovingGroup)
+        assertFrame(view, 0, 0, 90, 60)
+      }
+    }
+  }
+
+  func testLeavesAGroupThatItWasOnlyInOnItsWay() {
+    let group = HFrameLayout()
+    let view = Moving()
+    view.onWillMove = {
+      view.onWillMove = nil
+      group.addSubview(view)
+    }
+    let other = UIView()
+    other.addSubview(view)
+    XCTAssertTrue(view.superview === other)
+    XCTAssertTrue(group.node.children.isEmpty)
+  }
+
+  func testKeepsTheSubviewsOfGroupsAsOthersMoveOnTheWay() {
+    var numbers = Numbers(state: 1)
+    func below(_ end: Int) -> Int { Int.random(in: 0..<end, using: &numbers) }
+    for round in 0..<200 {
+      let moves = Moves()
+      let groups = [MovingGroup(), MovingGroup()]
+      let places: [UIView] = [groups[0], groups[1], UIView()]
+      let natives = [MovingNative(), MovingNative()]
+      let others = [Moving(), Moving()]
+      let views: [UIView] = natives + others
+      func move() {
+        let view = views[below(views.count)]
+        let place = places[below(places.count)]
+        switch below(5) {
+        case 0: view.removeFromSuperview()
+        case 1: place.insertSubview(view, at: below(place.subviews.count + 1))
+        default: place.addSubview(view)
+        }
+      }
+      for _ in 0..<4 { move() }
+      for group in groups { group.moves = moves }
+      for view in natives { view.moves = moves }
+      for view in others {
+        view.onWillMove = { moves.next() }
+        view.onDidMove = { moves.next() }
+      }
+      for _ in 0..<6 {
+        moves.left = (0..<below(8)).map { _ in below(2) == 0 ? move : {} }
+        move()
+        moves.left = []
+        for group in groups {
+          group.layoutIfNeeded()
+          // UIKit itself may have one in two of them after that.
+          let subviews = group.subviews.filter { $0.superview === group }
+          XCTAssertEqual(group.node.children.map(\.view), subviews, "round \(round)")
+        }
       }
     }
   }

@@ -362,6 +362,7 @@ open class HView: UIView {
 
   open override func didMoveToSuperview() {
     super.didMoveToSuperview()
+    node.leaveFormerGroup()
     if superview != nil && isLayoutRoot { requestLayout() }
   }
 

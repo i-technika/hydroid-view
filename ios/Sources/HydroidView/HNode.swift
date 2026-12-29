@@ -8,6 +8,7 @@ final class HNode {
   let handle: OpaquePointer
   private(set) weak var view: UIView?
   private(set) var children: [HNode] = []
+  private weak var parent: HNode?
   /// Those last set or read, to give back the same object.
   private var params: HViewGroup.LayoutParams?
   /// The size a native view came to its group with, for one that has no other.
@@ -120,8 +121,18 @@ final class HNode {
   // MARK: - Children
 
   func insert(_ child: HNode, at index: Int) {
-    children.insert(child, at: index)
-    hydroid_view_group_add(handle, child.handle, Int32(index))
+    // The view may have come to another group on its way in, and the core has it only in one.
+    child.parent?.remove(child)
+    let place = min(index, children.count)
+    child.parent = self
+    children.insert(child, at: place)
+    hydroid_view_group_add(handle, child.handle, Int32(place))
+  }
+
+  /// UIKit does not tell a group that a view leaves which was added to it on its way to another
+  /// view, by its own `willMove(toSuperview:)` for one.
+  func leaveFormerGroup() {
+    if let parent = parent, view?.superview !== parent.view { parent.remove(self) }
   }
 
   /// The view has come to a group, and not only to another place in it.
@@ -141,6 +152,7 @@ final class HNode {
   func remove(_ child: HNode) {
     guard let index = children.firstIndex(where: { $0 === child }) else { return }
     children.remove(at: index)
+    child.parent = nil
     hydroid_view_group_remove(handle, child.handle)
   }
 
@@ -159,6 +171,7 @@ final class HNode {
 
   private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
     if let view = view as? HView {
+      (view as? HViewGroup)?.matchSubviewsIfNeeded()
       view.onMeasure(width, height)
     } else if let view = view {
       noteOriginalSize()
