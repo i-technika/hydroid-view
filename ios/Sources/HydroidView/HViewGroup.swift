@@ -138,7 +138,10 @@ open class HViewGroup: HView {
   /// another size.
   open override func setNeedsLayout() {
     super.setNeedsLayout()
-    if HNode.isLayingOut(self) { return }
+    if !HNode.isLayingOut(self) { requestLayoutOfContent() }
+  }
+
+  override func requestLayoutOfContent() {
     for child in node.children where !(child.view is HView) {
       hydroid_view_force_layout(child.handle)
     }

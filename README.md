@@ -35,7 +35,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - A layout takes any `UIView`. What Android asks of a child is in an extension of `UIView`:
   `layoutParams`, `viewId` and `visibility`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
-  Call `requestLayout()` on the view then. An `HView` does that by itself.
+  Call `requestLayout()` on the view then. An `HView` does that by itself. A layout does see to it
+  when the text size or the scale of the screen changes.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
   it. Call it later from there, as with `DispatchQueue.main.async`.

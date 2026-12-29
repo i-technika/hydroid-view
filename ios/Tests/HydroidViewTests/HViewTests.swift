@@ -516,6 +516,79 @@ final class HViewTests: XCTestCase {
     assertFrame(late, 0, 0, 30 * scale, 20 * scale)
   }
 
+  /// The user may change the size of the text while the app runs, or it may go to another screen.
+  func testMeasuresViewsOfUIKitAgainForOtherTraits() {
+    let changes: [(name: String, before: UITraitCollection, after: UITraitCollection)] = [
+      (
+        "text size", UITraitCollection(preferredContentSizeCategory: .small),
+        UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
+      ),
+      (
+        "bold text", UITraitCollection(legibilityWeight: .regular),
+        UITraitCollection(legibilityWeight: .bold)
+      ),
+      ("scale", UITraitCollection(displayScale: 1), UITraitCollection(displayScale: 3)),
+    ]
+    for (name, before, after) in changes {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+      let parent = UIViewController()
+      let child = UIViewController()
+      window.rootViewController = parent
+      window.isHidden = false
+      parent.addChild(child)
+      parent.view.addSubview(child.view)
+      child.view.frame = parent.view.bounds
+      child.didMove(toParent: parent)
+      parent.setOverrideTraitCollection(before, forChild: child)
+
+      func makeText() -> UILabel {
+        let label = makeLabel("Some text of a label")
+        label.numberOfLines = 1
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        return label
+      }
+      /// One in the layout, one in a layout in that, and one in a view of UIKit in it.
+      func makeColumn() -> (column: HLinearLayout, texts: [UILabel]) {
+        let texts = [makeText(), makeText(), makeText()]
+        let column = HLinearLayout(.vertical)
+        let row = HLinearLayout(.horizontal)
+        row.addView(texts[1])
+        column.addView(texts[0], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        column.addView(row, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        column.addView(
+          UIStackView(arrangedSubviews: [texts[2]]),
+          HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        return (column, texts)
+      }
+      let framed = makeColumn()
+      framed.column.frame = CGRect(x: 0, y: 400, width: 400, height: 300)
+      child.view.addSubview(framed.column)
+      let constrained = makeColumn()
+      let expected = makeText()
+      for (index, view) in [constrained.column, expected].enumerated() {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        child.view.addSubview(view)
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: child.view.leadingAnchor),
+          view.topAnchor.constraint(
+            equalTo: child.view.topAnchor, constant: CGFloat(index) * 300),
+        ])
+      }
+      window.layoutIfNeeded()
+      parent.setOverrideTraitCollection(after, forChild: child)
+      for _ in 0..<2 {
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      }
+      for (index, text) in (framed.texts + constrained.texts).enumerated() {
+        let message = "\(name), \(index)"
+        XCTAssertEqual(text.bounds.width, expected.bounds.width, accuracy: 1.5, message)
+        XCTAssertEqual(text.bounds.height, expected.bounds.height, accuracy: 1.5, message)
+      }
+    }
+  }
+
   func testPutsTheBaselinesOfLabelsOnOneLine() {
     let row = HLinearLayout(.horizontal)
     row.frame = points(0, 0, 900, 900)
