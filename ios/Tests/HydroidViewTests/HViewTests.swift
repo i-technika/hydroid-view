@@ -1693,14 +1693,13 @@ final class HViewTests: XCTestCase {
           window.addSubview(group)
         }
         window.layoutIfNeeded()
-        XCTAssertLessThan(group.count, 100, "\(name), \(place)")
+        XCTAssertLessThan(group.count, 60, "\(name), \(place)")
         XCTAssertEqual(group.subviews.count, 1)
-        // The next one of those does not take longer.
+        // It goes on, but only with a few each time the main queue runs.
         let count = group.count
         runMainQueue()
         window.layoutIfNeeded()
-        XCTAssertLessThan(group.count - count, 50, "\(name), \(place)")
-        print("COUNT \(name) \(place): \(count), \(group.count)")
+        XCTAssertLessThan(group.count - count, 10, "\(name), \(place)")
         window.isHidden = true
       }
     }
