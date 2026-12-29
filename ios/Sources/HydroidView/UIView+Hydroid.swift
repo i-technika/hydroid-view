@@ -55,6 +55,8 @@ extension UIView {
   /// `HViewGroup` it has to be called when the view wants another size, as with a new text, or
   /// `setNeedsLayout()` on the group.
   public func requestLayout() {
+    // This may be the only time that is in the animation something was hidden in.
+    if !HNode.isLayingOut(self) { hydroidNode.noteHiddenInStacks() }
     hydroid_view_request_layout(hydroidNode.handle)
   }
 

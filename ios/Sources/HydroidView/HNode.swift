@@ -18,8 +18,8 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
 
-  /// What was hidden in the stacks in other ones as the view was last measured.
-  private var hiddenInInnerStacks: Set<ObjectIdentifier> = []
+  /// What was hidden in the stacks in the view as `noteHiddenInStacks()` last looked.
+  private var hiddenInStacks: Set<ObjectIdentifier> = []
 
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
@@ -252,6 +252,7 @@ final class HNode {
         width: size.width >= 0 ? size.width : originalSize.width,
         height: size.height >= 0 ? size.height : originalSize.height)
     }
+    noteHiddenInStacks()
     if !(view is UIStackView) {
       let fitting = HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view)
       if fitting != UIView.self {
@@ -277,12 +278,6 @@ final class HNode {
         withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
         verticalFittingPriority: .fittingSizeLevel)
     }
-    // A stack in another one leaves out what was hidden in an animation only once it is laid out.
-    // Only then, as the outer one does so at once, and what is in it would be seen to jump. It still
-    // is where something is hidden in both at the same time.
-    let hidden = HNode.hiddenInInnerStacks(of: view)
-    if !isNew && hidden != hiddenInInnerStacks { view.layoutIfNeeded() }
-    hiddenInInnerStacks = hidden
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack.
     for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
@@ -355,23 +350,27 @@ final class HNode {
     return solve(min(wanted, most ?? wanted))
   }
 
-  /// What is hidden in the stacks that are in another one, as far down as `labelsThatWrap(in:)`
-  /// looks.
-  private static func hiddenInInnerStacks(
-    of view: UIView, isInStack: Bool = false
-  ) -> Set<ObjectIdentifier> {
+  /// Has the stacks in a view of UIKit leave out what is hidden in them now. In an animation one only
+  /// does so once it is measured itself or laid out. If the view around it is measured before that,
+  /// it keeps the room for good. Not by a layout, as that may come back to the group that measures.
+  func noteHiddenInStacks() {
+    guard let view = view, !(view is HView) else { return }
+    let stacks = HNode.stacks(in: view)
+    let hidden = Set(
+      stacks.flatMap { $0.arrangedSubviews }.filter { $0.isHidden }.map { ObjectIdentifier($0) })
+    if hidden == hiddenInStacks { return }
+    hiddenInStacks = hidden
+    for stack in stacks {
+      _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+    }
+  }
+
+  /// The stacks in the view, the innermost ones first, as far down as `labelsThatWrap(in:)` looks.
+  private static func stacks(in view: UIView) -> [UIStackView] {
     if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return [] }
-    let stack = view as? UIStackView
-    var hidden = Set<ObjectIdentifier>()
-    if let stack = stack, isInStack {
-      for subview in stack.arrangedSubviews where subview.isHidden {
-        hidden.insert(ObjectIdentifier(subview))
-      }
+    return view.subviews.flatMap { subview in
+      stacks(in: subview) + [subview].compactMap { $0 as? UIStackView }
     }
-    for subview in view.subviews {
-      hidden.formUnion(hiddenInInnerStacks(of: subview, isInStack: isInStack || stack != nil))
-    }
-    return hidden
   }
 
   /// Whether there is a stack around the label, up to this view.
