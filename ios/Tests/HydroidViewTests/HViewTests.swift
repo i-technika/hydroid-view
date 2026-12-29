@@ -639,9 +639,10 @@ final class HViewTests: XCTestCase {
       button.layoutIfNeeded()
       guard let title = button.titleLabel else { return XCTFail(name) }
       XCTAssertEqual(button.bounds.height, 80, name)
+      // The title may be higher than its text, which is in the middle of it.
+      let textTop = row.convert(title.bounds, from: title).midY - title.font.lineHeight / 2
       XCTAssertEqual(
-        row.convert(title.bounds, from: title).minY + title.font.ascender,
-        label.frame.minY + label.font.ascender, accuracy: 1, name)
+        textTop + title.font.ascender, label.frame.minY + label.font.ascender, accuracy: 1, name)
     }
   }
 
