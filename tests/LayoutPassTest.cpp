@@ -852,6 +852,51 @@ TEST(LayoutPass, HearsOfTheRowsOfATableAfterOneHidesACellAndThrows) {
   }
 }
 
+// Those around it are done by then, and the one that throws comes after them.
+TEST(LayoutPass, HearsOfAViewNextToOneThatWasHiddenBeforeAnotherThrew) {
+  for (const bool hides : {false, true}) {
+    for (const bool laysOutBetween : {false, true}) {
+      SCOPED_TRACE(std::string(hides ? "hides one" : "asks for a hidden one") +
+                   (laysOutBetween ? ", with a layout between" : ""));
+      const auto size =
+          std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+      ActingView gone(1);
+      ActingView other(2);
+      ActingView asking(3);
+      ActingView failing(4);
+      FrameLayout inner;
+      inner.addView(&gone, -1, size);
+      inner.addView(&other, -1, size);
+      FrameLayout around;
+      around.addView(&inner, -1, size);
+      around.addView(&asking, -1, size);
+      if (!hides) gone.setVisibility(Visibility::Gone);
+      Row root({&around, &failing});
+      root.layOutFirst();
+      measureAndLayout(root, 200, 200);
+      asking.act(When::Layout, 1, [&] {
+        if (hides) {
+          gone.setVisibility(Visibility::Gone);
+        } else {
+          gone.requestLayout();
+        }
+      });
+      failing.act(When::Layout, 1, [] { throw std::runtime_error("test"); });
+      asking.requestLayout();
+      failing.requestLayout();
+      EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+      ASSERT_TRUE(asking.hasActed());
+      if (laysOutBetween) measureAndLayout(root, 200, 200);
+      root.requests = 0;
+      other.wantedHeight = 77;
+      other.requestLayout();
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 200, 200);
+      EXPECT_EQ(other.getHeight(), 77);
+    }
+  }
+}
+
 TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
   ActingView asking(1);
   ActingView actor(2);
