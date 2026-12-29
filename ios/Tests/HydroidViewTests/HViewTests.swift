@@ -674,9 +674,9 @@ final class HViewTests: XCTestCase {
               group.layoutIfNeeded()
               // UIKit alone chooses one of them the first time, when the label has no width yet.
               if index == 0 { continue }
-              XCTAssertEqual(
-                other.bounds.width, other.intrinsicContentSize.width, accuracy: 2,
-                "\(name), \(index)")
+              // It may get what the lines of the label leave, if it does not hug its content more.
+              XCTAssertGreaterThan(
+                other.bounds.width, other.intrinsicContentSize.width - 2, "\(name), \(index)")
               let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
               XCTAssertEqual(native.bounds.height, height, accuracy: 1, "\(name), \(index)")
             }
