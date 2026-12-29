@@ -287,9 +287,9 @@ class Case {
   }
 
   // The same for the measure in this line and the frames in the next one, where hydroid-view is not
-  // as Android. Then each view is where Android has it with the same specs after a request, in the
-  // next ones, unless it is a bug.
-  bool runDifference(const std::vector<std::string>& lines, size_t index, bool isBug) {
+  // as Android. Then all is as Android has it with the same specs after a request, in the next
+  // ones. The note may be "mixed", where some of it is still as in this one, or "bug".
+  bool runDifference(const std::vector<std::string>& lines, size_t index, const std::string& note) {
     const std::vector<std::string> wanted = answerAt(lines, index);
     size_t next = index + 2;
     while (lines.at(next)[0] != 'M') ++next;
@@ -308,10 +308,14 @@ class Case {
       problem = "as Android, but in differences.txt";
       return false;
     }
-    for (size_t at = 0; at < got.size() && !isBug; ++at) {
-      if (got[at] == wanted[at] || got[at] == requested[at]) continue;
+    if (note == "mixed" && got == requested) {
+      problem = "as after a request, but mixed in differences.txt";
+      return false;
+    }
+    for (size_t at = 0; at < got.size() && note != "bug"; ++at) {
+      if (got[at] == requested[at] || (note == "mixed" && got[at] == wanted[at])) continue;
       problem = (at < 4 ? "measured " : "view " + std::to_string(at - 4) + " is at ") + got[at] +
-                ", and not " + wanted[at] + " or " + requested[at] + frames();
+                ", and not " + requested[at] + " as after a request, or " + wanted[at] + frames();
       return false;
     }
     return true;
@@ -410,12 +414,12 @@ class Case {
 };
 
 constexpr const char* kFiles[] = {"frame",      "linear",  "relative", "table", "grid",
-                                  "constraint", "helpers", "flows",    "mixed"};
+                                  "constraint", "helpers", "flows",    "mixed", "tables"};
 
 // The measures of a file that golden/differences.txt has, by the tree and the number in it, and
-// whether they are bugs.
-std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& name) {
-  std::map<std::pair<size_t, size_t>, bool> differences;
+// what it notes about them.
+std::map<std::pair<size_t, size_t>, std::string> readDifferences(const std::string& name) {
+  std::map<std::pair<size_t, size_t>, std::string> differences;
   std::ifstream file(HYDROID_VIEW_GOLDEN_DIR "/../differences.txt");
   if (!file) throw std::invalid_argument("There is no differences.txt");
   for (std::string line; std::getline(file, line);) {
@@ -423,13 +427,13 @@ std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& nam
     std::string of;
     size_t tree = 0;
     size_t measure = 0;
-    std::string bug;
+    std::string note;
     if (line.empty() || line[0] == '#') continue;
-    if (!(in >> of >> tree >> measure) || (in >> bug && bug != "bug") ||
+    if (!(in >> of >> tree >> measure) || (in >> note && note != "mixed" && note != "bug") ||
         std::find(std::begin(kFiles), std::end(kFiles), of) == std::end(kFiles)) {
       throw std::invalid_argument("What is " + line + '?');
     }
-    if (of == name) differences[{tree, measure}] = !bug.empty();
+    if (of == name) differences[{tree, measure}] = note;
   }
   return differences;
 }
