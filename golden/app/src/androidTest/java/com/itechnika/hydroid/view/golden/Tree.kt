@@ -60,6 +60,8 @@ class Tree(
     private val withHelpers: Boolean,
     /** Whether each ConstraintLayout has a flow, with more to it and with other views connected to it. */
     private val withFlows: Boolean = false,
+    /** Whether a table has other layouts than rows in it, and views that are gone request layouts. */
+    private val withTables: Boolean = false,
 ) {
     class Node(val view: View, var line: StringBuilder) {
         /** Where the view was at first, and how to make other params for it there. */
@@ -158,7 +160,12 @@ class Tree(
         when (view) {
             is TableRow -> repeat(random.nextInt(1, 5)) { child(depth, view) { rowParams(it) } }
             is TableLayout -> repeat(random.nextInt(1, 5)) {
-                make(if (chance(85)) Kind.TABLE_ROW else Kind.LEAF, depth + 1) { row ->
+                val kind = when {
+                    withTables && depth < 2 && chance(35) -> pick(*nested.toTypedArray())
+                    chance(85) -> Kind.TABLE_ROW
+                    else -> Kind.LEAF
+                }
+                make(kind, depth + 1) { row ->
                     row.params = ::tableParams
                     view.addView(row.view, tableParams(row))
                 }
@@ -788,6 +795,7 @@ class Tree(
         changing = true
         after.clear()
         while (true) {
+            if (withTables && chance(35)) return listOf(request() ?: continue)
             val line = when (random.nextInt(100)) {
                 in 0..29 -> changeParams()
                 in 30..41 -> remove()
@@ -924,6 +932,16 @@ class Tree(
             it.view.layoutParams = (it.params ?: it.ownParams)!!(it)
             (it.home as? TableRow)?.let(::findColumns)
         }
+    }
+
+    /** Of a view that is gone, or in one that is, which nothing else hears of. */
+    private fun request(): String? {
+        val node = nodes.drop(1).filter { node ->
+            node.view.parent != null &&
+                generateSequence(node.view) { it.parent as? View }.any { it.visibility == View.GONE }
+        }.randomOrNull(random) ?: return null
+        node.view.requestLayout()
+        return "S ${nodes.indexOf(node)} l"
     }
 
     private fun remove(): String? {
