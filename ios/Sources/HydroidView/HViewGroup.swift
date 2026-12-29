@@ -90,6 +90,9 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    // UIKit also tells of one that is here already and only comes to another place.
+    let child = subview.hydroidNode
+    if !node.children.contains(where: { $0 === child }) { child.didArrive() }
     matchSubviews()
     HView.requestLayoutOfRoots(in: subview)
   }
@@ -138,7 +141,10 @@ open class HViewGroup: HView {
   /// another size.
   open override func setNeedsLayout() {
     super.setNeedsLayout()
-    if HNode.isLayingOut(self) { return }
+    if !HNode.isLayingOut(self) { requestLayoutOfContent() }
+  }
+
+  override func requestLayoutOfContent() {
     for child in node.children where !(child.view is HView) {
       hydroid_view_force_layout(child.handle)
     }
@@ -248,11 +254,10 @@ open class HViewGroup: HView {
       set { self[HYDROID_VIEW_PARAMS_MARGIN_END] = newValue }
     }
 
+    /// A `marginStart` or `marginEnd` that is set takes the place of the left and the right one
+    /// again once the params are set on a view.
     public func setMargins(_ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32) {
-      leftMargin = left
-      topMargin = top
-      rightMargin = right
-      bottomMargin = bottom
+      hydroid_view_params_set_margins(handle, left, top, right, bottom)
     }
   }
 }

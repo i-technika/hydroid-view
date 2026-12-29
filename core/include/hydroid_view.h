@@ -102,6 +102,10 @@ int32_t hydroid_view_params_get_int(const hydroid_view_layout_params* params,
                                     hydroid_view_params_attr attr) HYDROID_VIEW_NOEXCEPT;
 void hydroid_view_params_set_int(hydroid_view_layout_params* params, hydroid_view_params_attr attr,
                                  int32_t value) HYDROID_VIEW_NOEXCEPT;
+/* The four margins at once. As in Android, a start or an end margin that is set takes the place of
+ * the left and the right one again, which it does not where those are set one by one. */
+void hydroid_view_params_set_margins(hydroid_view_layout_params* params, int32_t left, int32_t top,
+                                     int32_t right, int32_t bottom) HYDROID_VIEW_NOEXCEPT;
 float hydroid_view_params_get_float(const hydroid_view_layout_params* params,
                                     hydroid_view_params_attr attr) HYDROID_VIEW_NOEXCEPT;
 void hydroid_view_params_set_float(hydroid_view_layout_params* params,
