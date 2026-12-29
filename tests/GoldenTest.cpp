@@ -268,17 +268,18 @@ class Case {
       const auto wantedWidth = read<int32_t>(in);
       const auto wantedHeight = read<int32_t>(in);
       expectEnd(in);
-      const Node& root = *nodes_.at(0);
-      hydroid_view_measure(root.view, width, height);
-      const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
-      const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
-      hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+      const auto [gotWidth, gotHeight] = pass(width, height);
       hasMeasured_ = true;
       if (gotWidth != wantedWidth || gotHeight != wantedHeight) {
         problem = "measured " + std::to_string(gotWidth) + ' ' + std::to_string(gotHeight) +
                   " for " + line + frames();
         return false;
       }
+    } else if (what == "N") {
+      const auto width = read<int32_t>(in);
+      const auto height = read<int32_t>(in);
+      expectEnd(in);
+      pass(width, height);
     } else if (what == "F") {
       hasMeasured_ = false;
       return compare(in);
@@ -301,6 +302,16 @@ class Case {
   static void expectEnd(std::istringstream& in) {
     std::string rest;
     if (in >> rest) throw std::invalid_argument("What is " + rest + " in " + in.str() + '?');
+  }
+
+  // Measures the first view and lays it out, and gives the size it wants, with the state.
+  std::pair<int32_t, int32_t> pass(int32_t width, int32_t height) {
+    const Node& root = *nodes_.at(0);
+    hydroid_view_measure(root.view, width, height);
+    const int32_t gotWidth = root.get(HYDROID_VIEW_MEASURED_WIDTH_AND_STATE);
+    const int32_t gotHeight = root.get(HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE);
+    hydroid_view_layout(root.view, 0, 0, gotWidth & kSizeMask, gotHeight & kSizeMask);
+    return {gotWidth, gotHeight};
   }
 
   void add(std::istringstream& in, size_t depth, Node* parent, int32_t index) {
