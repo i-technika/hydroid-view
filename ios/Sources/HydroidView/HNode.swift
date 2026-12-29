@@ -341,6 +341,8 @@ final class HNode {
   /// control of UIKit does it itself.
   private static func wrappingLabels(in view: UIView) -> [UILabel] {
     view.subviews.flatMap { subview -> [UILabel] in
+      // It says the size of a view next to it, for each width.
+      if subview is HCellSizer { return [] }
       if let label = subview as? UILabel {
         return label.numberOfLines != 1 && label.preferredMaxLayoutWidth > 0 ? [label] : []
       }
