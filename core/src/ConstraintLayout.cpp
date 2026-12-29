@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "PlacedChildren.h"
 #include "constraint/ConstraintWidgetContainer.h"
 #include "constraint/Guideline.h"
 #include "constraint/HelperWidget.h"
@@ -198,10 +199,9 @@ class ConstraintLayout::Solver final : public constraint::Measurer {
   // Those that a child adds meanwhile are for the next time.
   template <typename Function>
   void forEach(Function function) {
-    const int32_t count = layout_.getChildCount();
-    for (int32_t i = 0; i < std::min(count, layout_.getChildCount()); i++) {
-      View& view = *layout_.getChildAt(i);
-      function(view, childOf(view));
+    const PlacedChildren children(layout_);
+    for (int32_t i = 0; i < children.size(); i++) {
+      if (View* view = children[i]) function(*view, childOf(*view));
     }
   }
 
