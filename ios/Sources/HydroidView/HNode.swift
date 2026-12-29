@@ -275,7 +275,7 @@ final class HNode {
         verticalFittingPriority: .fittingSizeLevel)
     }
     // A stack in another one leaves out what was hidden in an animation only once it is laid out.
-    if UIView.inheritedAnimationDuration > 0 && !view.bounds.isEmpty { view.layoutIfNeeded() }
+    if UIView.inheritedAnimationDuration > 0 && !isNew { view.layoutIfNeeded() }
     // One that is shown again in a stack may still have the height of a single line there.
     for label in HNode.labelsThatWrap(in: view) { label.invalidateIntrinsicContentSize() }
     if !isWidthExact {
