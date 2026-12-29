@@ -90,7 +90,9 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    subview.hydroidNode.didArrive()
+    // UIKit also tells of one that is here already and only comes to another place.
+    let child = subview.hydroidNode
+    if !node.children.contains(where: { $0 === child }) { child.didArrive() }
     matchSubviews()
     HView.requestLayoutOfRoots(in: subview)
   }

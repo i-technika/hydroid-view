@@ -415,6 +415,21 @@ final class HViewTests: XCTestCase {
     assertFrame(plain, 0, 0, 100, 110)
   }
 
+  func testTakesTheSizeOfItsLastLayoutThatAPlainViewIsGivenAgain() {
+    let group = HFrameLayout(frame: points(0, 0, 900, 900))
+    let plain = UIView(frame: points(0, 0, 70, 80))
+    group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    group.layoutIfNeeded()
+    for size in [CGRect.zero, points(0, 0, 100, 110)] {
+      plain.removeFromSuperview()
+      plain.frame = size
+      group.addSubview(plain)
+      plain.frame = points(0, 0, 70, 80)
+      group.layoutIfNeeded()
+      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "\(size)")
+    }
+  }
+
   func testTakesTheSizeAPlainViewIsGivenBeforeItsFirstLayout() {
     for reorders in [false, true] {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
@@ -434,6 +449,10 @@ final class HViewTests: XCTestCase {
       { group, plain, _ in group.sendSubviewToBack(plain) },
       { group, _, other in group.bringSubviewToFront(other) },
       { group, _, _ in group.exchangeSubview(at: 0, withSubviewAt: 1) },
+      { group, plain, _ in group.addSubview(plain) },
+      { group, plain, _ in group.insertSubview(plain, at: 0) },
+      { group, plain, other in group.insertSubview(plain, belowSubview: other) },
+      { group, plain, _ in group.addView(plain) },
     ]
     for (index, reorder) in reorders.enumerated() {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
@@ -738,6 +757,51 @@ final class HViewTests: XCTestCase {
     XCTAssertGreaterThan(title.bounds.height, 2 * title.font.lineHeight)
     let frame = row.convert(title.bounds, from: title)
     XCTAssertEqual(frame.minY, label.frame.minY, accuracy: 1)
+  }
+
+  func testMovesTheTitleOfAButtonInAnAnimation() throws {
+    guard #available(iOS 15, *) else { throw XCTSkip("There is no configuration") }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    let row = HLinearLayout(.horizontal)
+    row.frame = window.bounds
+    window.addSubview(row)
+    let button = makeButtonOfLines()
+    let height = Int32(60 * scale)
+    row.addView(button, HLinearLayout.LayoutParams(width: Int32(100 * scale), height: height))
+    window.layoutIfNeeded()
+    let title = try XCTUnwrap(button.titleLabel)
+    title.layer.removeAllAnimations()
+    button.layoutParams = HLinearLayout.LayoutParams(width: Int32(300 * scale), height: height)
+    UIView.animate(withDuration: 1) { window.layoutIfNeeded() }
+    XCTAssertEqual(button.bounds.width, 300)
+    XCTAssertEqual(title.layer.animationKeys()?.contains("position"), true)
+  }
+
+  func testPutsALabelOnTheLineOfAButtonThatChangesWithItsState() throws {
+    guard #available(iOS 15, *) else { throw XCTSkip("There is no configuration") }
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+    let button = UIButton(type: .system)
+    button.configuration = .plain()
+    button.configuration?.title = "text"
+    button.configurationUpdateHandler = { button in
+      button.configuration?.subtitle = button.isEnabled ? nil : "more"
+    }
+    let side = Int32(120 * scale)
+    row.addView(button, HLinearLayout.LayoutParams(width: side, height: side))
+    let label = makeLabel("text")
+    row.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.layoutIfNeeded()
+    button.isEnabled = false
+    row.setNeedsLayout()
+    row.layoutIfNeeded()
+    button.layoutIfNeeded()
+    let title = try XCTUnwrap(button.titleLabel)
+    let textTop = row.convert(title.bounds, from: title).midY - title.font.lineHeight / 2
+    XCTAssertEqual(
+      textTop + title.font.ascender, label.frame.minY + label.font.ascender, accuracy: 1)
   }
 
   /// The button is given a size to find its baseline, in the middle of a measure.

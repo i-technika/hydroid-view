@@ -132,7 +132,10 @@ final class HNode {
 
   private func noteOriginalSize() {
     // One that comes again as it was placed has not got a size of its own since.
-    if isNew, let size = view?.bounds.size, size != placedSize { originalSize = size }
+    if isNew, let size = view?.bounds.size, size != placedSize {
+      originalSize = size
+      placedSize = nil
+    }
   }
 
   func remove(_ child: HNode) {
@@ -349,10 +352,14 @@ final class HNode {
       UIView.performWithoutAnimation {
         let size = button.bounds.size
         button.bounds.size = bounds.size
+        // Has what a configurationUpdateHandler changes, which layoutSubviews() alone has not.
+        _ = button.intrinsicContentSize
         // Not layoutIfNeeded(), which begins with the views around it, and those are being measured.
         button.layoutSubviews()
         if let label = button.titleLabel { title = label.convert(label.bounds, to: button) }
         button.bounds.size = size
+        // An animation around this layout is to move the title from where it was.
+        if size != bounds.size && size != .zero { button.layoutSubviews() }
       }
     } else {
       title = button.titleRect(forContentRect: button.contentRect(forBounds: bounds))
