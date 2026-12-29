@@ -22,17 +22,20 @@ open class HViewGroup: HView {
 
   /// Adds a view with `params`, or those it has.
   public func addView(_ view: UIView, _ params: LayoutParams? = nil) {
-    insertView(view, at: subviews.count, params)
+    if let params = params { replaceParams(of: view, with: params) }
+    addSubview(view)
   }
 
   /// Adds a view with `params`, or those it has, before the one at `index`.
   public func insertView(_ view: UIView, at index: Int, _ params: LayoutParams? = nil) {
-    if let params = params {
-      // The kind may not be the one of the parent it has until now.
-      view.removeFromSuperview()
-      view.layoutParams = params
-    }
+    if let params = params { replaceParams(of: view, with: params) }
     insertSubview(view, at: index)
+  }
+
+  private func replaceParams(of view: UIView, with params: LayoutParams) {
+    // The kind may not be the one of the parent it has until now.
+    view.removeFromSuperview()
+    view.layoutParams = params
   }
 
   // MARK: - Layout params, to override in a group with its own
@@ -101,8 +104,10 @@ open class HViewGroup: HView {
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
     // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
-    // with many.
-    if subview === lastSubview {
+    // with many. One that moves itself on its way in comes here again, and is not the last then.
+    let isLast = subview === lastSubview
+    lastSubview = nil
+    if isLast {
       insertNode(of: subview, at: node.children.count)
     } else {
       matchSubviews()

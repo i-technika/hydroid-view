@@ -125,6 +125,26 @@ private class Moving: HView {
   }
 }
 
+/// Puts each view that is added before the others.
+private class Sorting: HViewGroup {
+  /// Whether it does before the group hears of the view.
+  var isBefore = false
+  private var isMoving = false
+
+  override func didAddSubview(_ subview: UIView) {
+    if isBefore { moveToFirst(subview) }
+    super.didAddSubview(subview)
+    if !isBefore { moveToFirst(subview) }
+  }
+
+  private func moveToFirst(_ subview: UIView) {
+    if isMoving { return }
+    isMoving = true
+    insertSubview(subview, at: 0)
+    isMoving = false
+  }
+}
+
 /// Rows of a cell that sizes itself, with one view from edge to edge.
 @MainActor
 private class Rows: NSObject, UITableViewDataSource {
@@ -1065,6 +1085,60 @@ final class HViewTests: XCTestCase {
     assertOrder([2, 0, 1])
     boxes[2].removeFromSuperview()
     assertOrder([0, 1])
+  }
+
+  func testLetsAViewMoveItselfOnItsWay() {
+    for isBefore in [true, false] {
+      for place in 0..<3 {
+        let row = HLinearLayout(.horizontal)
+        row.addSubview(UIView())
+        row.addSubview(HView())
+        let moving = Moving()
+        var isMoved = false
+        func move() {
+          if isMoved { return }
+          isMoved = true
+          switch place {
+          case 0: row.insertSubview(moving, at: 0)
+          case 1: row.insertSubview(moving, belowSubview: row.subviews[1])
+          default: row.addSubview(moving)
+          }
+        }
+        if isBefore { moving.onWillMove = move } else { moving.onDidMove = move }
+        row.addSubview(moving)
+        (moving.onWillMove, moving.onDidMove) = (nil, nil)
+        XCTAssertTrue(isMoved)
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews, "\(isBefore), \(place)")
+        row.addSubview(HView())
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews, "\(isBefore), \(place)")
+      }
+    }
+  }
+
+  func testLetsAGroupMoveAViewThatIsAdded() {
+    for isBefore in [true, false] {
+      let group = Sorting()
+      group.isBefore = isBefore
+      for _ in 0..<4 {
+        group.addSubview(HView())
+        XCTAssertEqual(group.node.children.map(\.view), group.subviews, "\(isBefore)")
+      }
+      XCTAssertEqual(group.subviews.count, 4)
+    }
+  }
+
+  func testAddsAViewWithParamsAfterTheOthers() {
+    let row = HLinearLayout(.horizontal)
+    let views = [HView(), UIView(), HView()]
+    for view in views { row.addView(view, HLinearLayout.LayoutParams(width: 1, height: 2)) }
+    XCTAssertEqual(row.subviews, views)
+    // One that is there already comes to the front.
+    let params = HLinearLayout.LayoutParams(width: 3, height: 4)
+    row.addView(views[0], params)
+    row.addView(views[1])
+    XCTAssertEqual(row.subviews, [views[2], views[0], views[1]])
+    XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+    XCTAssertTrue(views[0].layoutParams === params)
   }
 
   func testKeepsTheOrderAsAViewAddsOthersOnItsWay() {

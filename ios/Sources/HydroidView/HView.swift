@@ -134,8 +134,8 @@ open class HView: UIView {
   /// is to be shifted back by this for `resolveSizeAndState`.
   public static let measuredHeightStateShift: Int32 = 16
 
-  /// What a view that wants `size` gets of `spec`, with `measuredStateTooSmall` where that is less,
-  /// or else `childMeasuredState`.
+  /// What a view that wants `size` gets of `spec`, with `childMeasuredState`. It also has
+  /// `measuredStateTooSmall` where a spec that is `atMost` a size has less than that.
   public static func resolveSizeAndState(
     _ size: Int32, _ spec: HMeasureSpec, _ childMeasuredState: Int32 = 0
   ) -> Int32 {

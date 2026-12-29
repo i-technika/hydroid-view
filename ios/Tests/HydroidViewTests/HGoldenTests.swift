@@ -81,12 +81,49 @@ private class Item {
       default: table.setColumnStretchable(ints[1], true)
       }
     case "I": (view as! HConstraintHelper).referencedIds = ints
-    case "w": hydroid_view_flow_set_int(handle, hydroid_view_flow_attr(rawValue: attr), ints[0])
-    case "x": hydroid_view_flow_set_float(handle, hydroid_view_flow_attr(rawValue: attr), float)
+    case "w": apply(ints[0], to: view as! HFlow, hydroid_view_flow_attr(rawValue: attr))
+    case "x": apply(float, to: view as! HFlow, hydroid_view_flow_attr(rawValue: attr))
     case "p":
       let kind = hydroid_view_params_kind(rawValue: UInt32(ints[0]))
       params = .wrap(hydroid_view_params_create(kind, ints[1], ints[2]))
     default: applyToParams(token, attr, ints, float)
+    }
+  }
+
+  // The core does not tell what a Flow has, so that only its layout says whether the properties are
+  // the right ones.
+
+  private func apply(_ value: Int32, to flow: HFlow, _ attr: hydroid_view_flow_attr) {
+    let style = HFlow.ChainStyle(rawValue: value)
+    switch attr {
+    case HYDROID_VIEW_FLOW_ORIENTATION: flow.orientation = HFlow.Orientation(rawValue: value)!
+    case HYDROID_VIEW_FLOW_WRAP_MODE: flow.wrapMode = HFlow.WrapMode(rawValue: value)!
+    case HYDROID_VIEW_FLOW_HORIZONTAL_ALIGN:
+      flow.horizontalAlign = HFlow.HorizontalAlign(rawValue: value)!
+    case HYDROID_VIEW_FLOW_VERTICAL_ALIGN:
+      flow.verticalAlign = HFlow.VerticalAlign(rawValue: value)!
+    case HYDROID_VIEW_FLOW_HORIZONTAL_GAP: flow.horizontalGap = value
+    case HYDROID_VIEW_FLOW_VERTICAL_GAP: flow.verticalGap = value
+    case HYDROID_VIEW_FLOW_MAX_ELEMENTS_WRAP: flow.maxElementsWrap = value
+    case HYDROID_VIEW_FLOW_HORIZONTAL_STYLE: flow.horizontalStyle = style!
+    case HYDROID_VIEW_FLOW_VERTICAL_STYLE: flow.verticalStyle = style!
+    case HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_STYLE: flow.firstHorizontalStyle = style
+    case HYDROID_VIEW_FLOW_FIRST_VERTICAL_STYLE: flow.firstVerticalStyle = style
+    case HYDROID_VIEW_FLOW_LAST_HORIZONTAL_STYLE: flow.lastHorizontalStyle = style
+    case HYDROID_VIEW_FLOW_LAST_VERTICAL_STYLE: flow.lastVerticalStyle = style
+    default: fatalError("No attribute \(attr.rawValue) of a flow")
+    }
+  }
+
+  private func apply(_ value: Float, to flow: HFlow, _ attr: hydroid_view_flow_attr) {
+    switch attr {
+    case HYDROID_VIEW_FLOW_HORIZONTAL_BIAS: flow.horizontalBias = value
+    case HYDROID_VIEW_FLOW_VERTICAL_BIAS: flow.verticalBias = value
+    case HYDROID_VIEW_FLOW_FIRST_HORIZONTAL_BIAS: flow.firstHorizontalBias = value
+    case HYDROID_VIEW_FLOW_FIRST_VERTICAL_BIAS: flow.firstVerticalBias = value
+    case HYDROID_VIEW_FLOW_LAST_HORIZONTAL_BIAS: flow.lastHorizontalBias = value
+    case HYDROID_VIEW_FLOW_LAST_VERTICAL_BIAS: flow.lastVerticalBias = value
+    default: fatalError("No attribute \(attr.rawValue) of a flow")
     }
   }
 
@@ -173,13 +210,15 @@ final class HGoldenTests: XCTestCase {
       item(1).view.removeFromSuperview()
       insert(item(1).view, in: item(2).view, at: Int(words[3])!)
     case "S": item(1).apply(words[2...])
-    case "M":
+    case "M", "N":
       let node = items[0].view.node
       node.whileLayingOut {
         node.measure(
           HMeasureSpec(rawValue: Int32(words[1])!), HMeasureSpec(rawValue: Int32(words[2])!))
         node.layout(0, 0, node.measuredWidth, node.measuredHeight)
       }
+      // What Android measures there is not to be compared.
+      if words[0] == "N" { return nil }
       let size = [
         node[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE], node[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE],
       ]
