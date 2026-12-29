@@ -89,9 +89,9 @@ class LinearLayout : public ViewGroup {
   void forceUniformHeight(MeasureSpec widthSpec);
 
   bool hasDividerBeforeChildAt(int32_t index) const;
-  bool hasDividerAfterChildAt(int32_t index) const;
   // By virtual index: for layout(), as a child that leaves in that changes the indexes.
   std::vector<View*> getVirtualChildren() const;
+  // Before each child, or after each one, where they go from right to left.
   std::vector<bool> findDividers(bool after) const;
   void resetBaselines();
   void addBaseline(View& child, const LayoutParams& params, Int childHeight);

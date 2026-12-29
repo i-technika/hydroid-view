@@ -141,15 +141,6 @@ bool LinearLayout::hasDividerBeforeChildAt(int32_t index) const {
   return (showDividers_ & kShowDividerBeginning) != 0;
 }
 
-bool LinearLayout::hasDividerAfterChildAt(int32_t index) const {
-  if (showDividers_ == kShowDividerNone) return false;
-  for (int32_t i = index + 1; i < getVirtualChildCount(); ++i) {
-    const View* child = getVirtualChildAt(i);
-    if (child && !isGone(*child)) return (showDividers_ & kShowDividerMiddle) != 0;
-  }
-  return (showDividers_ & kShowDividerEnd) != 0;
-}
-
 std::vector<View*> LinearLayout::getVirtualChildren() const {
   std::vector<View*> children(static_cast<size_t>(getVirtualChildCount()));
   for (size_t i = 0; i < children.size(); ++i) {
@@ -159,11 +150,18 @@ std::vector<View*> LinearLayout::getVirtualChildren() const {
 }
 
 std::vector<bool> LinearLayout::findDividers(bool after) const {
-  std::vector<bool> dividers(static_cast<size_t>(getVirtualChildCount()));
+  const int32_t count = getVirtualChildCount();
+  std::vector<bool> dividers(static_cast<size_t>(count));
   if (showDividers_ == kShowDividerNone) return dividers;
-  for (size_t i = 0; i < dividers.size(); ++i) {
-    const auto index = static_cast<int32_t>(i);
-    dividers[i] = after ? hasDividerAfterChildAt(index) : hasDividerBeforeChildAt(index);
+  // As hasDividerBeforeChildAt(), but in one go, however many are gone.
+  bool isAnyShown = false;
+  for (int32_t i = 0; i < count; ++i) {
+    const int32_t index = after ? count - 1 - i : i;
+    const int32_t atEdge = after ? kShowDividerEnd : kShowDividerBeginning;
+    dividers[static_cast<size_t>(index)] =
+        (showDividers_ & (isAnyShown ? kShowDividerMiddle : atEdge)) != 0;
+    const View* child = getVirtualChildAt(index);
+    if (child && !isGone(*child)) isAnyShown = true;
   }
   return dividers;
 }
@@ -652,10 +650,12 @@ void LinearLayout::layoutVertical(Int width, Int height) {
     if (dividers[static_cast<size_t>(i)]) childTop += dividerHeight_;
     childTop += params.topMargin;
     const Int top = childTop + getLocationOffset(child);
+    // It may have other params after its layout, or be in another group.
+    const int32_t skipped = getChildrenSkipCount(child, i);
     child.layout(childLeft, top, childLeft + childWidth, top + childHeight);
     childTop += childHeight + params.bottomMargin + getNextLocationOffset(child);
 
-    i += getChildrenSkipCount(child, i);
+    i += skipped;
   }
 }
 
@@ -713,10 +713,11 @@ void LinearLayout::layoutHorizontal(Int width, Int height) {
     if (dividers[static_cast<size_t>(index)]) childLeft += dividerWidth_;
     childLeft += params.leftMargin;
     const Int left = childLeft + getLocationOffset(child);
+    const int32_t skipped = getChildrenSkipCount(child, index);
     child.layout(left, childTop, left + childWidth, childTop + childHeight);
     childLeft += childWidth + params.rightMargin + getNextLocationOffset(child);
 
-    i += getChildrenSkipCount(child, index);
+    i += skipped;
   }
 }
 

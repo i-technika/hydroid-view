@@ -83,7 +83,9 @@ void LayoutRequests::forgetRequestOfRows(View& view) {
     if (row.getVisibility() == Visibility::Gone || row.layoutRequired_ || row.addedInLayout_) {
       continue;
     }
-    if (!running || !running->hasRequestOf(row)) row.forceLayout_ = false;
+    if (running && running->hasRequestOf(row)) continue;
+    row.forceLayout_ = false;
+    forgetRequestOfRows(row);
   }
 }
 
