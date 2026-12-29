@@ -586,6 +586,65 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// A label of two lines and a button in a stack, or in one in another, in a column.
+  private func makeStack(isNested: Bool, width: Int32) -> (stack: UIStackView, views: [UIView]) {
+    let button = UIButton(type: .custom)
+    button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    let views = [makeLabel("word word word word word"), button]
+    var stack = UIStackView(arrangedSubviews: views)
+    stack.axis = .vertical
+    if isNested { stack = UIStackView(arrangedSubviews: [stack]) }
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+    column.addView(stack, HLinearLayout.LayoutParams(width: width, height: wrap))
+    return (stack, views)
+  }
+
+  func testMeasuresAStackWithViewsThatAreHiddenAndShown() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    /// Which of the label and the button are hidden, one after the other.
+    let changes = [
+      [[true, false], [true, true], [false, true]],
+      [[false, true], [true, true], [false, true]],
+      [[true, true], [true, false], [false, false]],
+      [[false, true], [false, false]],
+    ]
+    for isNested in [false, true] {
+      for width in [match, wrap] {
+        for isAnimated in [false, true] {
+          for steps in changes {
+            let (stack, views) = makeStack(isNested: isNested, width: width)
+            let column = stack.superview!
+            window.addSubview(column)
+            column.layoutIfNeeded()
+            for (index, step) in steps.enumerated() {
+              func change() {
+                for (view, isHidden) in zip(views, step) { view.isHidden = isHidden }
+                stack.requestLayout()
+                column.layoutIfNeeded()
+              }
+              if isAnimated {
+                UIView.animate(withDuration: 0.05, animations: change)
+              } else {
+                change()
+              }
+              let fresh = makeStack(isNested: isNested, width: width)
+              for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
+              window.addSubview(fresh.stack.superview!)
+              fresh.stack.superview!.layoutIfNeeded()
+              XCTAssertEqual(
+                stack.frame, fresh.stack.frame,
+                "\(isNested), \(width), \(isAnimated), \(steps), \(index)")
+              fresh.stack.superview!.removeFromSuperview()
+            }
+            column.removeFromSuperview()
+          }
+        }
+      }
+    }
+  }
+
   func testKeepsTheSizeOfAPlainView() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let plain = UIView(frame: points(5, 5, 70, 80))
