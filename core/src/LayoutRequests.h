@@ -24,7 +24,7 @@ class LayoutRequests {
   // The layout is done.
   void finish();
   // It threw. Those that asked have their requests, but the platform does not hear of them.
-  void fail() { requestAgain(); }
+  void fail();
 
   // The one that lays out the view, or something that it is in. Null if none is running.
   static LayoutRequests* of(const View& view);
@@ -61,6 +61,7 @@ class LayoutRequests {
 
   // A table that is asked has all its rows ask too. Once the request of a table is done with, those
   // that have had their places would keep theirs, and nothing would hear of the next one in them.
+  // They are still measured again the next time, as they have forgotten their sizes.
   // One that asked by itself keeps it for the end of the layout. Does nothing for another view.
   static void forgetRequestOfRows(View& view);
 
@@ -72,6 +73,9 @@ class LayoutRequests {
   View& root_;
   LayoutRequests* const outer_;
   const uint64_t id_;
+  // The one before asked for this one. As in Android, all requests in it are for the next one then,
+  // also those of views that get their places after that.
+  bool isSecond_;
   bool keeping_ = false;
   bool requesting_ = false;
   bool finished_ = false;

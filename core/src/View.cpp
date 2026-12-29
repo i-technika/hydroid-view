@@ -273,7 +273,8 @@ void View::layout(Int left, Int top, Int right, Int bottom) {
 }
 
 void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
-  onlyMeasured_ = false;
+  // Another view keeps it for as long as its request, as its sizes stay until that is done with.
+  if (!parent_) onlyMeasured_ = false;
   const uint64_t added = addedInLayout_;
   const ViewGroup* const parent = parent_;
   if (measureNeededBeforeLayout_) {
@@ -289,6 +290,7 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   // elsewhere, where what is in it may have asked for a layout since.
   if (!LayoutRequests::isKept() && parent_ == parent &&
       (!addedInLayout_ || addedInLayout_ == added)) {
+    onlyMeasured_ = false;
     forceLayout_ = false;
     forceMeasure_ = false;
     LayoutRequests::forgetRequestOfRows(*this);
@@ -322,15 +324,23 @@ void View::requestLayout() {
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {
-    // Those above know, but the platform may have measured them since, for a size of its own.
     View* root = parent_;
-    root->clearMeasureCache();
-    while (root->parent_) {
-      root = root->parent_;
-      root->clearMeasureCache();
-    }
+    while (root->parent_) root = root->parent_;
     // Here as well it has to wait for the end of a layout.
-    if (!LayoutRequests::of(*root) && std::exchange(root->onlyMeasured_, false)) {
+    if (LayoutRequests::of(*root)) return;
+    // Those above know, but the platform may have measured them since, for a size of its own. Once
+    // the next layout is done they would take what that gave for the size they have now.
+    // Only those: one with no request of its own is not measured again for this, and would take its
+    // size in the first of two measures for that of the last. So would one that has yet to get its
+    // place in a layout that is running.
+    for (View* each = parent_; each != root; each = each->parent_) {
+      // Once is enough, as a table goes through all its rows for it.
+      if (std::exchange(each->onlyMeasured_, false) && each->forceLayout_) {
+        each->clearMeasureCache();
+      }
+    }
+    if (std::exchange(root->onlyMeasured_, false)) {
+      if (root->forceLayout_) root->clearMeasureCache();
       root->onRootLayoutRequested();
     }
   }
