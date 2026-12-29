@@ -587,7 +587,9 @@ final class HViewTests: XCTestCase {
   }
 
   /// A label of two lines and a button in a stack, or in one in another, in a column.
-  private func makeStack(isNested: Bool, width: Int32) -> (stack: UIStackView, views: [UIView]) {
+  private func makeStack(
+    isNested: Bool, width: Int32
+  ) -> (column: UIView, stack: UIStackView, views: [UIView]) {
     let button = UIButton(type: .custom)
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
     let views = [makeLabel("word word word word word"), button]
@@ -597,7 +599,7 @@ final class HViewTests: XCTestCase {
     let column = HLinearLayout(.vertical)
     column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
     column.addView(stack, HLinearLayout.LayoutParams(width: width, height: wrap))
-    return (stack, views)
+    return (column, stack, views)
   }
 
   func testMeasuresAStackWithViewsThatAreHiddenAndShown() {
@@ -614,8 +616,7 @@ final class HViewTests: XCTestCase {
       for width in [match, wrap] {
         for isAnimated in [false, true] {
           for steps in changes {
-            let (stack, views) = makeStack(isNested: isNested, width: width)
-            let column = stack.superview!
+            let (column, stack, views) = makeStack(isNested: isNested, width: width)
             window.addSubview(column)
             column.layoutIfNeeded()
             for (index, step) in steps.enumerated() {
@@ -631,12 +632,12 @@ final class HViewTests: XCTestCase {
               }
               let fresh = makeStack(isNested: isNested, width: width)
               for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
-              window.addSubview(fresh.stack.superview!)
-              fresh.stack.superview!.layoutIfNeeded()
+              window.addSubview(fresh.column)
+              fresh.column.layoutIfNeeded()
               XCTAssertEqual(
                 stack.frame, fresh.stack.frame,
                 "\(isNested), \(width), \(isAnimated), \(steps), \(index)")
-              fresh.stack.superview!.removeFromSuperview()
+              fresh.column.removeFromSuperview()
             }
             column.removeFromSuperview()
           }
