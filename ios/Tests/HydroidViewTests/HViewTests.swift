@@ -110,7 +110,7 @@ private class Stairs: HViewGroup {
 }
 
 /// Does something once after it was measured or laid out.
-private class Acting: HLinearLayout {
+private class ActingLayout: HLinearLayout {
   var onMeasured: (() -> Void)?
   var onLaidOut: (() -> Void)?
 
@@ -633,9 +633,9 @@ final class HViewTests: XCTestCase {
       window.rootViewController = UIViewController()
       window.isHidden = false
       window.traitOverrides.preferredContentSizeCategory = .small
-      let root = Acting(.vertical)
-      let first = Acting(.vertical)
-      let last = Acting(.vertical)
+      let root = ActingLayout(.vertical)
+      let first = ActingLayout(.vertical)
+      let last = ActingLayout(.vertical)
       let expected = UILabel()
       let texts = [UILabel(), UILabel(), UILabel()]
       for text in texts + [expected] {
@@ -699,7 +699,7 @@ final class HViewTests: XCTestCase {
     child.didMove(toParent: parent)
     parent.setOverrideTraitCollection(
       UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge), forChild: child)
-    let root = Acting(.vertical)
+    let root = ActingLayout(.vertical)
     root.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
     var count = 0
     func makeViews() {
