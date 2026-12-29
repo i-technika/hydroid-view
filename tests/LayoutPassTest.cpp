@@ -1482,6 +1482,46 @@ TEST(LayoutPass, KeepsTheRequestsOfTheRowsApart) {
   }
 }
 
+// As in Android, where a layout that another one asked for has all its requests wait for the next.
+TEST(LayoutPass, KeepsTheRequestOfAViewInItsOwnSecondLayout) {
+  for (const bool isInGroup : {false, true}) {
+    SCOPED_TRACE(isInGroup);
+    ActingView first(1), last(2);
+    FrameLayout group, lastGroup;
+    Root<FrameLayout> root;
+    if (isInGroup) group.addView(&first, -1, wrap());
+    root.addView(isInGroup ? static_cast<View*>(&group) : &first, -1, wrap());
+    lastGroup.addView(&last, -1, wrap());
+    root.addView(&lastGroup, -1, wrap());
+    for (int i = 0; i < 2; ++i) measureAndLayout(root, 200, 200);
+
+    const auto change = [&] {
+      first.wantedWidth += 50;
+      first.requestLayout();
+    };
+    last.act(When::Layout, 1, [&] { first.requestLayout(); });
+    last.requestLayout();
+    root.requests = 0;
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    EXPECT_EQ(root.requests, 1);
+
+    first.act(When::Layout, 1, change);
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(first.hasActed());
+    EXPECT_EQ(root.requests, 2);
+    EXPECT_EQ(first.getWidth(), 10);
+
+    // That one is a first layout again.
+    first.act(When::Layout, 1, change);
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(first.hasActed());
+    EXPECT_EQ(first.getWidth(), 60);
+    EXPECT_EQ(root.requests, 2);
+    EXPECT_FALSE(root.isLayoutRequested());
+  }
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);

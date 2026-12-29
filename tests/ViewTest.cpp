@@ -6,6 +6,7 @@
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/LinearLayout.h"
 #include "hydroid/view/View.h"
 
 using namespace hydroid::view;
@@ -180,6 +181,66 @@ TEST(View, ForgetsTheSizesFromBeforeAChangeAfterAMeasureWithNoLayout) {
   root.measure(kUnspecified, kUnspecified);
   EXPECT_EQ(root.getMeasuredHeight(), 100);
   for (const FrameLayout& group : groups) EXPECT_EQ(group.getMeasuredHeight(), 100);
+}
+
+TEST(View, ForgetsTheSizesOfEachMeasureWithNoLayout) {
+  const auto measureFor = [](View& root, int32_t size) {
+    root.measure(MeasureSpec::atMost(size), MeasureSpec::atMost(size));
+  };
+  for (const bool measuresBetween : {false, true}) {
+    SCOPED_TRACE(measuresBetween);
+    TestView first(10, 10), second(10, 10);
+    FrameLayout group;
+    group.addView(&first);
+    group.addView(&second);
+    Root root;
+    root.addView(
+        &group, -1,
+        std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+    for (int i = 0; i < 2; ++i) measureAndLayout(root, 100, 100);
+
+    first.requestLayout();
+    measureFor(root, 200);
+    first.wantedWidth = 50;
+    first.requestLayout();
+    if (measuresBetween) measureFor(root, 200);
+    second.wantedWidth = 60;
+    second.requestLayout();
+    measureAndLayout(root, 100, 100);
+    measureFor(root, 200);
+    EXPECT_EQ(group.getMeasuredWidth(), 60);
+    EXPECT_EQ(root.getMeasuredWidth(), 60);
+  }
+}
+
+// The card has no request of its own as one that is gone in it does, and is measured twice.
+TEST(View, KeepsTheSizesOfAParentWithNoRequest) {
+  const auto params = [](int32_t width, int32_t height) {
+    return std::make_shared<LayoutParams>(width, height);
+  };
+  constexpr int32_t kMatch = LayoutParams::kMatchParent;
+  constexpr int32_t kWrap = LayoutParams::kWrapContent;
+  TestView text(20, 10), bar(4, 0), hidden(5, 5), other(20, 10);
+  FrameLayout gone, card;
+  gone.addView(&hidden);
+  gone.setVisibility(Visibility::Gone);
+  card.addView(&text, -1, params(kWrap, kWrap));
+  card.addView(&bar, -1, params(4, kMatch));
+  card.addView(&gone, -1, params(kWrap, kWrap));
+  LinearLayout row;
+  row.addView(&card, -1, params(kWrap, kMatch));
+  row.addView(&other, -1, params(kWrap, kWrap));
+  const auto layOut = [&] {
+    measureAndLayout(row, MeasureSpec::atMost(200), MeasureSpec::atMost(200));
+  };
+  for (int i = 0; i < 2; ++i) layOut();
+  ASSERT_EQ(bar.getHeight(), 10);
+  hidden.requestLayout();
+  layOut();
+  EXPECT_EQ(bar.getHeight(), 10);
+  other.requestLayout();
+  layOut();
+  EXPECT_EQ(bar.getHeight(), 10);
 }
 
 TEST(View, DoesNotAskTheRootAgainDuringItsMeasureOrLayout) {

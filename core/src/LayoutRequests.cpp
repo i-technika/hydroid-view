@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 
 #include "hydroid/view/TableLayout.h"
 
@@ -19,7 +20,11 @@ thread_local uint64_t lastId = 0;
 
 }  // namespace
 
-LayoutRequests::LayoutRequests(View& root) : root_(root), outer_(current), id_(++lastId) {
+LayoutRequests::LayoutRequests(View& root)
+    : root_(root),
+      outer_(current),
+      id_(++lastId),
+      isSecond_(std::exchange(root.askedByLayout_, false)) {
   current = this;
 }
 
@@ -55,14 +60,15 @@ bool LayoutRequests::hasRequestOf(const View& view) const {
 }
 
 // Where the views begin that still have the request of `view` and are to have it again. Null if it
-// was laid out since, or is not in this tree any more. In a view that is gone it stays as it is,
-// and goes on as that is shown.
+// was laid out since, in a layout that no other one asked for, or is not in this tree any more. In
+// a view that is gone it stays as it is, and goes on as that is shown.
 View* LayoutRequests::startOfRequest(View& view) const {
-  if (!view.isLayoutRequested()) return nullptr;
+  const bool isRequested = view.isLayoutRequested();
+  if (!isRequested && !isSecond_) return nullptr;
   View* start = &view;
   for (View* each = &view; each; each = each->getParent()) {
     const bool isGone = each->getVisibility() == Visibility::Gone;
-    if (each == &root_) return isGone ? nullptr : start;
+    if (each == &root_) return isGone || (!isRequested && start != &view) ? nullptr : start;
     if (isGone) {
       start = each->getParent();
     } else if (start != &view && each->addedInLayout_ == id_) {
@@ -84,13 +90,18 @@ void LayoutRequests::forgetRequestOfRows(View& view) {
       continue;
     }
     if (running && running->hasRequestOf(row)) continue;
-    row.forceLayout_ = false;
+    if (std::exchange(row.forceLayout_, false)) row.forceMeasure_ = true;
     forgetRequestOfRows(row);
   }
 }
 
 void LayoutRequests::finish() {
   finished_ = true;
+  requestAgain();
+}
+
+void LayoutRequests::fail() {
+  isSecond_ = false;
   requestAgain();
 }
 
@@ -119,13 +130,19 @@ void LayoutRequests::requestAgain() {
     }
     if (start != view) view = nullptr;
   }
-  // A request only goes on to those that have none yet.
+  // A request only goes on to those that have none yet. In a second layout some above one that has
+  // none may have theirs.
   for (View* start : starts) {
-    for (View* view = start; view && view->forceLayout_; view = view->parent_) {
+    for (View* view = start; view && (view->forceLayout_ || isSecond_); view = view->parent_) {
       view->forceLayout_ = false;
       forgetRequestOfRows(*view);
       if (view == &root_) break;
     }
+  }
+  // Before the requests, as the platform may lay out at once.
+  if (finished_ && !isSecond_ && !root_.parent_) {
+    root_.askedByLayout_ =
+        std::any_of(views_.begin(), views_.end(), [](const View* view) { return view; });
   }
   // By index, as what hears of it may destroy others.
   for (size_t i = 0; i < views_.size(); ++i) {

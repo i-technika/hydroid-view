@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,7 @@ namespace {
 
 constexpr int32_t kMatch = LayoutParams::kMatchParent;
 constexpr int32_t kWrap = LayoutParams::kWrapContent;
+constexpr auto kAnySize = MeasureSpec::unspecified();
 
 std::shared_ptr<TableRow::LayoutParams> cell(int32_t width = kWrap, int32_t height = kWrap) {
   return std::make_shared<TableRow::LayoutParams>(width, height);
@@ -83,6 +85,18 @@ class StretchingRow : public TableRow {
 
  private:
   bool isDone_ = false;
+};
+
+// Does something in its first layout.
+class AskingView : public TestView {
+ public:
+  AskingView() : TestView(10, 10) {}
+  std::function<void()> action;
+
+ protected:
+  void onLayout(bool, Int, Int, Int, Int) override {
+    if (action) std::exchange(action, nullptr)();
+  }
 };
 
 // Two rows of two cells: 10 and 40 wide, and 30 and 20.
@@ -339,19 +353,27 @@ TEST_F(TableTest, HearsOfARequestAfterAMeasureThatStretches) {
   }
 }
 
-// With 800 rows it was most of a second otherwise.
+// With 800 rows it was most of a second otherwise, and seconds in another table.
 TEST(TableLayout, GoesThroughItsRowsOnceForEachThatIsAdded) {
   constexpr int kCount = 50;
-  CountingTable table;
-  CountingRow first;
-  table.addView(&first);
-  std::vector<std::unique_ptr<TableRow>> rows;
-  for (int i = 1; i < kCount; ++i) {
-    rows.push_back(std::make_unique<TableRow>());
-    table.addView(rows.back().get());
+  for (const bool isInTable : {false, true}) {
+    for (const bool isMeasured : {false, true}) {
+      SCOPED_TRACE(std::string(isInTable ? "in a table" : "alone") +
+                   (isMeasured ? ", measured" : ""));
+      CountingTable table, outer;
+      CountingRow first;
+      if (isInTable) outer.addView(&table);
+      table.addView(&first);
+      if (isMeasured) (isInTable ? outer : table).measure(kAnySize, kAnySize);
+      std::vector<std::unique_ptr<TableRow>> rows;
+      for (int i = 1; i < kCount; ++i) {
+        rows.push_back(std::make_unique<TableRow>());
+        table.addView(rows.back().get());
+      }
+      if (!isInTable) EXPECT_EQ(table.requests, kCount);
+      EXPECT_LE(first.clears, 3 * kCount);
+    }
   }
-  EXPECT_EQ(table.requests, kCount);
-  EXPECT_LE(first.clears, 3 * kCount);
 }
 
 TEST(TableLayout, RequestsTheRowsOfATableInItToo) {
@@ -408,17 +430,59 @@ TEST(TableLayout, HasATableInItForgetTheColumnsItHad) {
   }
 }
 
-TEST(TableLayout, HasARowOfATableInItForgetItsSizesThoughThatHasARequest) {
-  CountingRow row;
+TEST(TableLayout, HasARowOfATableInItMeasuredAgainThoughThatHasARequest) {
+  TableRow row;
   TableLayout inner;
   inner.addView(&row);
   TableLayout outer;
   outer.addView(&inner);
   measureAndLayout(outer, 100, 100);
   outer.requestLayout();
-  row.clears = 0;
+  ASSERT_FALSE(row.isLayoutRequested());
   outer.setColumnShrinkable(0, true);
-  EXPECT_GE(row.clears, 1);
+  EXPECT_TRUE(row.isLayoutRequested());
+}
+
+TEST(TableLayout, KeepsTheSizesInATableThatHasNoRequest) {
+  TestView view(20, 36);
+  TableRow row;
+  row.addView(&view, -1, cell());
+  TableLayout inner, middle, outer;
+  inner.addView(&row);
+  middle.addView(&inner);
+  outer.addView(&middle);
+  for (int i = 0; i < 2; ++i) measureAndLayout(outer, 300, 300);
+  ASSERT_EQ(view.getHeight(), 36);
+  outer.setColumnStretchable(0, true);
+  measureAndLayout(outer, 300, 300);
+  EXPECT_EQ(view.getWidth(), 20);
+  EXPECT_EQ(view.getHeight(), 36);
+}
+
+TEST(TableLayout, MeasuresAChildAgainThatWasAskedInTheLayout) {
+  const auto params = [](int32_t width, int32_t height) {
+    return std::make_shared<LayoutParams>(width, height);
+  };
+  TestView text(20, 10), content(5, 5);
+  FrameLayout group, line;
+  line.addView(&content, -1, params(kWrap, kWrap));
+  group.addView(&text, -1, params(kWrap, kWrap));
+  group.addView(&line, -1, params(kMatch, kWrap));
+  AskingView last;
+  FrameLayout root;
+  TableLayout table;
+  table.addView(&group);
+  table.addView(&last);
+  root.addView(&table, -1, params(kWrap, kMatch));
+  last.action = [&] {
+    table.setLayoutParams(params(kWrap, kWrap));
+    last.requestLayout();
+  };
+  for (int i = 0; i < 3; ++i) {
+    SCOPED_TRACE(i);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(line.getWidth(), 20);
+  }
 }
 
 TEST(TableLayout, HearsOfARowAfterALayoutInItsRequest) {
