@@ -1993,6 +1993,25 @@ final class HViewTests: XCTestCase {
     XCTAssertTrue(group.node.children.isEmpty)
   }
 
+  func testTakesAViewThatItHadOnlyOnItsWayBefore() {
+    for removes in [false, true] {
+      let row = HFrameLayout(frame: points(0, 0, 90, 60))
+      row.addSubview(HView())
+      let view = MovingNative()
+      let moves = Moves()
+      view.moves = moves
+      moves.left = [{ row.addSubview(view) }]
+      let other = UIView()
+      other.addSubview(view)
+      XCTAssertTrue(view.superview === other)
+      if removes { view.removeFromSuperview() }
+      row.addSubview(view)
+      row.layoutIfNeeded()
+      XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+      assertFrame(view, 0, 0, 90, 60)
+    }
+  }
+
   /// As to animate that. The one that leaves is still among the subviews then.
   func testLaysOutTheOthersAsOneLeaves() {
     for isNative in [true, false] {
