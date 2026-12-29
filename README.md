@@ -53,9 +53,9 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   later. Have constraints place it in the `contentView`, or in a view in that. It adds a hidden view
   next to it, which tells UIKit the height for each width, so its own `intrinsicContentSize` has no
   height there. So do not put it right in a vertical `UIStackView` that is `.fillProportionally`,
-  which goes by that height, and do not add to the height of `super` in an `intrinsicContentSize`
-  of your own. A layout that is the content view itself, as that of a `UIContentConfiguration` can
-  be, may have the height for the width before. Put it in a `UIView` for that.
+  which goes by that height. A layout that is the content view itself, as that of a
+  `UIContentConfiguration` can be, may have the height for the width before. Put it in a `UIView`
+  for that.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.

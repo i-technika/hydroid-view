@@ -288,10 +288,10 @@ final class HNode {
     for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
       label.invalidateIntrinsicContentSize()
     }
-    if !isWidthExact {
-      let size = sizeForWrappedLabels(of: view, most: width) { solve(width: $0) }
-      if let size = size { return size }
+    let forLabels = sizeForWrappedLabels(of: view, width: width, isExact: isWidthExact) {
+      solve(width: $0)
     }
+    if let size = forLabels { return size }
     var size = solve(width: isWidthExact ? width : nil)
     if let width = width, size.width > width { size = solve(width: width) }
     return size == .zero ? originalSize : size
@@ -301,7 +301,7 @@ final class HNode {
   /// none. A label that was measured or laid out has the size of its lines as they were wrapped for
   /// the width of then, so it is given that of its text here.
   private func sizeForWrappedLabels(
-    of view: UIView, most: CGFloat?, solve: (CGFloat?) -> CGSize
+    of view: UIView, width most: CGFloat?, isExact: Bool, solve: (CGFloat?) -> CGSize
   ) -> CGSize? {
     /// With the priority of the size of a label, which is never as strong as a required constraint
     /// of the app, but stronger than all others if it is required.
@@ -336,6 +336,8 @@ final class HNode {
         label.setContentHuggingPriority(priority, for: .horizontal)
       }
     }
+    // They take what there is for them of a width that is known, and have the height for that.
+    if isExact { return solve(most) }
     _ = solve(nil)
     NSLayoutConstraint.deactivate(rooms)
     // Now it says how much of that it got, or still what the app has set. Its lines may need less,
@@ -437,7 +439,7 @@ final class HNode {
   }
 
   /// The class that has the method the view uses for the selector.
-  private static func lastOverride(of selector: Selector, in view: UIView) -> UIView.Type {
+  static func lastOverride(of selector: Selector, in view: UIView) -> UIView.Type {
     let method = view.method(for: selector)
     var result = type(of: view) as UIView.Type
     while let next = class_getSuperclass(result) as? UIView.Type,

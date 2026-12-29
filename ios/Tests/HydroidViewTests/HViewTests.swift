@@ -351,6 +351,16 @@ private func fill(_ view: UIView, with content: UIView) {
   ])
 }
 
+/// Has a height of its own, which it gets from the one it would have.
+private class ColumnWithHeight: HLinearLayout {
+  var ownHeight: (CGFloat) -> CGFloat = { $0 }
+
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width: size.width, height: ownHeight(size.height))
+  }
+}
+
 /// Leaves its size to its constraints, unlike those of UIKit.
 private class PlainControl: UIControl {}
 
@@ -1725,6 +1735,31 @@ final class HViewTests: XCTestCase {
             }, height: { height(text($0), $1) * 2 }))
       }
     }
+    for (kind, width) in [("match", match), ("wrap", wrap)] {
+      kinds.append(
+        CellKind(
+          name: "a label in a card that may be wider, \(kind)",
+          make: {
+            let card = UIView()
+            let label = self.makeLabel("")
+            label.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(label)
+            NSLayoutConstraint.activate([
+              label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+              label.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -10),
+              label.topAnchor.constraint(equalTo: card.topAnchor),
+              label.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            ])
+            let column = HLinearLayout(.vertical)
+            column.addView(card, HLinearLayout.LayoutParams(width: width, height: wrap))
+            return column
+          },
+          show: { column, row in
+            let card = column.subviews[0]
+            (card.subviews[0] as! UILabel).text = ownText(row)
+            card.requestLayout()
+          }, height: { height(ownText($0), $1 - 20) }))
+    }
     return kinds
   }
 
@@ -1814,6 +1849,51 @@ final class HViewTests: XCTestCase {
     constraint.priority = UILayoutPriority(100)
     constraint.isActive = true
     XCTAssertEqual(fitting(cell.contentView), 70)
+  }
+
+  func testSizesACellForTheHeightASubclassHas() {
+    let text = String(repeating: "many words ", count: 20)
+    let height = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    let heights: [(name: String, of: (CGFloat) -> CGFloat, expected: CGFloat)] = [
+      ("the same", { $0 }, height),
+      ("less", { _ in 44 }, 44),
+      ("more", { _ in 200 }, 200),
+      ("with room", { $0 + 20 }, height + 20),
+    ]
+    for (name, ownHeight, expected) in heights {
+      let rows = heightsOfRows {
+        let column = ColumnWithHeight(.vertical)
+        column.ownHeight = ownHeight
+        column.addView(
+          self.makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
+        return column
+      }
+      for row in rows { XCTAssertEqual(row, expected, accuracy: 1, name) }
+    }
+  }
+
+  /// With the view it is in, which stays the same one.
+  func testHasItsHeightAgainOnceItLeavesACell() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    window.isHidden = false
+    let column = makeColumn(String(repeating: "many words ", count: 20))
+    let box = UIView()
+    fill(box, with: column)
+    let cell = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    window.addSubview(cell)
+    fill(cell.contentView, with: box)
+    cell.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 2)
+    box.removeFromSuperview()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+    fill(window, with: box)
+    window.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+    fill(cell.contentView, with: box)
+    cell.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 2)
   }
 
   private func makeListLayout() -> UICollectionViewLayout {

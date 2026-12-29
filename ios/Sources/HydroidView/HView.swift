@@ -270,7 +270,8 @@ open class HView: UIView {
 
   /// An app may still be about to say that constraints place the view.
   private func updateSizerLater() {
-    if sizer != nil && !hasSizer { updateSizer() }
+    // It may have left the cell in the view it is in.
+    if sizer != nil && (!hasSizer || enclosingCell == nil) { updateSizer() }
     if isLayoutRoot && enclosingCell != nil { setNeedsUpdateConstraints() }
   }
 
@@ -326,9 +327,23 @@ open class HView: UIView {
       width < 100_000
       ? HMeasureSpec(size: width.nearestPixels(scale), mode: .exactly) : .unspecified
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
-    return CGSize(
+    var size = CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
+    let getter = #selector(getter: UIView.intrinsicContentSize)
+    if HNode.lastOverride(of: getter, in: self) != HView.self {
+      // One of the app may have another height, and may get that from the one here.
+      sizeForSizer = CGSize(
+        width: intrinsicSide(node.measuredWidth) / scale,
+        height: intrinsicSide(node.measuredHeight) / scale)
+      let height = intrinsicContentSize.height
+      if height >= 0 { size.height = height }
+      sizeForSizer = nil
+    }
+    return size
   }
+
+  /// What `intrinsicContentSize` is while the sizer asks for it.
+  private var sizeForSizer: CGSize?
 
   /// The direction this view had when it was last laid out by itself.
   private var wasLaidOutRtl = false
@@ -418,6 +433,7 @@ open class HView: UIView {
 
   open override var intrinsicContentSize: CGSize {
     guard isLayoutRoot else { return super.intrinsicContentSize }
+    if let size = sizeForSizer { return size }
     updateInheritedDirection()
     let scale = pixelScale
     let most = preferredMaxLayoutWidth.pixels(scale)
