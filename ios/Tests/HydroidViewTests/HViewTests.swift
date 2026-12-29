@@ -1963,7 +1963,7 @@ final class HViewTests: XCTestCase {
     let text = String(repeating: "many words ", count: 20)
     let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
     let path = IndexPath(row: 0, section: 0)
-    func check(_ name: String, _ view: UIView, _ cell: () -> UIView?, update: () -> Void) {
+    func check(_ name: String, _ view: UIView, cell: () -> UIView?, update: () -> Void) {
       for width in [500, 200] as [CGFloat] {
         for waits in [false, true] {
           let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
@@ -2004,17 +2004,19 @@ final class HViewTests: XCTestCase {
     for updates in [false, true] {
       let table = UITableView()
       table.dataSource = rows
-      check("table, \(updates)", table, { table.cellForRow(at: path) }) {
-        if !updates { return }
-        table.beginUpdates()
-        table.endUpdates()
-      }
+      check(
+        "table, \(updates)", table, cell: { table.cellForRow(at: path) },
+        update: {
+          if !updates { return }
+          table.beginUpdates()
+          table.endUpdates()
+        })
       let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
       view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
       view.dataSource = items
-      check("collection, \(updates)", view, { view.cellForItem(at: path) }) {
-        if updates { view.performBatchUpdates(nil) }
-      }
+      check(
+        "collection, \(updates)", view, cell: { view.cellForItem(at: path) },
+        update: { if updates { view.performBatchUpdates(nil) } })
     }
   }
 
