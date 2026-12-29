@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
 #include "hydroid/view/Gravity.h"
 #include "hydroid/view/ViewGroup.h"
@@ -89,6 +90,9 @@ class LinearLayout : public ViewGroup {
 
   bool hasDividerBeforeChildAt(int32_t index) const;
   bool hasDividerAfterChildAt(int32_t index) const;
+  // By virtual index: for layout(), as a child that leaves in that changes the indexes.
+  std::vector<View*> getVirtualChildren() const;
+  std::vector<bool> findDividers(bool after) const;
   void resetBaselines();
   void addBaseline(View& child, const LayoutParams& params, Int childHeight);
   Int heightOfBaselines() const;

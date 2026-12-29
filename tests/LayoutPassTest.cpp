@@ -998,5 +998,125 @@ TEST(LayoutPass, LaysOutARootThatIsAddedToTheTreeAround) {
   EXPECT_EQ(inner.getWidth(), 30);
 }
 
+// A child takes itself or one before it out, and those after it still get their places.
+TYPED_TEST(LayoutPassTest, LaysOutTheOthersAfterAChildThatLeaves) {
+  for (const bool rtl : {false, true}) {
+    for (const bool destroys : {false, true}) {
+      for (size_t actor = 0; actor < 3; ++actor) {
+        for (size_t other = 0; other < 3; ++other) {
+          if (destroys && other == actor) continue;
+          SCOPED_TRACE((rtl ? "rtl, child " : "child ") + std::to_string(actor) + " to " +
+                       std::to_string(other) + (destroys ? ", destroyed" : ""));
+          const auto setUp = [&](Tree<TypeParam>& tree) {
+            if (rtl) tree.root.setLayoutDirection(LayoutDirection::Rtl);
+            if constexpr (std::is_base_of_v<LinearLayout, TypeParam>) {
+              tree.root.setDividerSize(3, 3);
+              tree.root.setShowDividers(LinearLayout::kShowDividerBeginning |
+                                        LinearLayout::kShowDividerMiddle);
+            }
+          };
+          Tree<TypeParam> before({1, 2, 3});
+          setUp(before);
+          before.run();
+
+          Tree<TypeParam> tree({1, 2, 3});
+          setUp(tree);
+          ActingView* target = tree.views[other].get();
+          tree.views[actor]->act(When::Layout, 1, [&] {
+            if (destroys) {
+              tree.destroy(target);
+            } else {
+              tree.root.removeView(target);
+            }
+          });
+          tree.run();
+
+          int left = 0;
+          for (const auto& view : tree.views) {
+            if (!view->getParent()) continue;
+            ++left;
+            const size_t index = static_cast<size_t>(view->getId() - 1);
+            EXPECT_TRUE(view->hasActed());
+            EXPECT_FALSE(view->isLayoutRequested());
+            EXPECT_GT(view->getWidth(), 0);
+            // One that has its place already leaves the others where they were measured for. The
+            // cells of a grid are found again.
+            const bool isRow =
+                std::is_same_v<TypeParam, LinearLayout> || std::is_same_v<TypeParam, TableRow>;
+            const bool isPlaced = rtl && isRow ? other >= actor : other <= actor;
+            if (isPlaced && !std::is_same_v<TypeParam, GridLayout>) {
+              EXPECT_EQ(frameOf(*view), frameOf(*before.views[index]));
+            }
+          }
+          EXPECT_EQ(left, 2);
+        }
+      }
+    }
+  }
+}
+
+template <class Layout>
+class Root : public Layout {
+ public:
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+// A cell is hidden once the table has its place, by itself or with its row.
+TEST(LayoutPass, HearsOfTheOtherRowsAfterACellIsHidden) {
+  for (const bool hidesRow : {false, true}) {
+    SCOPED_TRACE(hidesRow);
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    TableLayout table;
+    for (size_t i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i]);
+      table.addView(&rows[i]);
+    }
+    ActingView actor(4);
+    Root<FrameLayout> root;
+    root.addView(&table, -1, wrap());
+    root.addView(&actor, -1, wrap());
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 200);
+    ASSERT_FALSE(table.isLayoutRequested());
+
+    actor.act(When::Layout, 1, [&] {
+      View& hidden = hidesRow ? static_cast<View&>(rows[0]) : cells[0];
+      hidden.setVisibility(Visibility::Gone);
+    });
+    actor.requestLayout();
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(actor.hasActed());
+    EXPECT_FALSE(rows[1].isLayoutRequested());
+    root.requests = 0;
+    cells[1].wantedWidth = 100;
+    cells[1].requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(cells[1].getWidth(), 100);
+    EXPECT_EQ(cells[2].getWidth(), 100);
+  }
+}
+
+// Its own platform view has not heard of the request that the group left with.
+TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
+  ActingView child(1);
+  Root<FrameLayout> group;
+  group.addView(&child, -1, wrap());
+  FrameLayout outer;
+  outer.addView(&group, -1, wrap());
+  measureAndLayout(outer, 100, 100);
+  child.requestLayout();
+  ASSERT_TRUE(group.isLayoutRequested());
+  outer.removeView(&group);
+  group.requests = 0;
+  child.requestLayout();
+  EXPECT_EQ(group.requests, 1);
+  child.requestLayout();
+  EXPECT_EQ(group.requests, 1);
+}
+
 }  // namespace
 }  // namespace hydroid::view

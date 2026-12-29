@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 
-#include "hydroid/view/ViewGroup.h"
+#include "hydroid/view/TableLayout.h"
 
 namespace hydroid::view {
 
@@ -69,6 +69,21 @@ View* LayoutRequests::startOfRequest(View& view) const {
   return nullptr;
 }
 
+// A table that is asked has all its rows ask too. Those that have had their places since would keep
+// that, and nothing would hear of the next request in them.
+void LayoutRequests::forgetRequestOfRows(View& view) const {
+  const auto* table = dynamic_cast<const TableLayout*>(&view);
+  if (!table) return;
+  for (int32_t i = 0; i < table->getChildCount(); ++i) {
+    View& row = *table->getChildAt(i);
+    if (row.getVisibility() == Visibility::Gone || row.layoutRequired_ ||
+        row.addedInLayout_ == id_) {
+      continue;
+    }
+    row.forceLayout_ = false;
+  }
+}
+
 void LayoutRequests::finish() {
   finished_ = true;
   requestAgain();
@@ -93,6 +108,7 @@ void LayoutRequests::requestAgain() {
   for (View* start : starts) {
     for (View* view = start; view && view->forceLayout_; view = view->parent_) {
       view->forceLayout_ = false;
+      forgetRequestOfRows(*view);
       if (view == &root_) break;
     }
   }

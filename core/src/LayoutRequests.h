@@ -62,6 +62,7 @@ class LayoutRequests {
  private:
   View* startOfRequest(View& view) const;
   void requestAgain();
+  void forgetRequestOfRows(View& view) const;
 
   View& root_;
   LayoutRequests* const outer_;

@@ -7,6 +7,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "PlacedChildren.h"
+
 namespace hydroid::view {
 
 namespace {
@@ -146,6 +148,24 @@ bool LinearLayout::hasDividerAfterChildAt(int32_t index) const {
     if (child && !isGone(*child)) return (showDividers_ & kShowDividerMiddle) != 0;
   }
   return (showDividers_ & kShowDividerEnd) != 0;
+}
+
+std::vector<View*> LinearLayout::getVirtualChildren() const {
+  std::vector<View*> children(static_cast<size_t>(getVirtualChildCount()));
+  for (size_t i = 0; i < children.size(); ++i) {
+    children[i] = getVirtualChildAt(static_cast<int32_t>(i));
+  }
+  return children;
+}
+
+std::vector<bool> LinearLayout::findDividers(bool after) const {
+  std::vector<bool> dividers(static_cast<size_t>(getVirtualChildCount()));
+  if (showDividers_ == kShowDividerNone) return dividers;
+  for (size_t i = 0; i < dividers.size(); ++i) {
+    const auto index = static_cast<int32_t>(i);
+    dividers[i] = after ? hasDividerAfterChildAt(index) : hasDividerBeforeChildAt(index);
+  }
+  return dividers;
 }
 
 void LinearLayout::measureChildBeforeLayout(View& child, int32_t, MeasureSpec widthSpec,
@@ -602,10 +622,10 @@ void LinearLayout::layoutVertical(Int width, Int height) {
     default: break;
   }
 
-  // One that a child adds has no size yet, and is not to have its place either.
-  const int32_t count = getVirtualChildCount();
-  for (int32_t i = 0; i < count; ++i) {
-    View* virtualChild = getVirtualChildAt(i);
+  const PlacedChildren children(*this, getVirtualChildren());
+  const std::vector<bool> dividers = findDividers(false);
+  for (int32_t i = 0; i < children.size(); ++i) {
+    View* virtualChild = children[i];
     if (!virtualChild) {
       childTop += measureNullChild(i);
       continue;
@@ -629,7 +649,7 @@ void LinearLayout::layoutVertical(Int width, Int height) {
       default: childLeft = getPaddingLeft() + params.leftMargin;
     }
 
-    if (hasDividerBeforeChildAt(i)) childTop += dividerHeight_;
+    if (dividers[static_cast<size_t>(i)]) childTop += dividerHeight_;
     childTop += params.topMargin;
     const Int top = childTop + getLocationOffset(child);
     child.layout(childLeft, top, childLeft + childWidth, top + childHeight);
@@ -653,10 +673,11 @@ void LinearLayout::layoutHorizontal(Int width, Int height) {
 
   // From left to right, so the last child is the first where the layout is right to left.
   const bool rtl = isLayoutRtl();
-  const int32_t count = getVirtualChildCount();
-  for (int32_t i = 0; i < count; ++i) {
-    const int32_t index = rtl ? count - 1 - i : i;
-    View* virtualChild = getVirtualChildAt(index);
+  const PlacedChildren children(*this, getVirtualChildren());
+  const std::vector<bool> dividers = findDividers(rtl);
+  for (int32_t i = 0; i < children.size(); ++i) {
+    const int32_t index = rtl ? children.size() - 1 - i : i;
+    View* virtualChild = children[index];
     if (!virtualChild) {
       childLeft += measureNullChild(index);
       continue;
@@ -689,9 +710,7 @@ void LinearLayout::layoutHorizontal(Int width, Int height) {
       default: childTop = getPaddingTop();
     }
 
-    if (rtl ? hasDividerAfterChildAt(index) : hasDividerBeforeChildAt(index)) {
-      childLeft += dividerWidth_;
-    }
+    if (dividers[static_cast<size_t>(index)]) childLeft += dividerWidth_;
     childLeft += params.leftMargin;
     const Int left = childLeft + getLocationOffset(child);
     child.layout(left, childTop, left + childWidth, childTop + childHeight);
