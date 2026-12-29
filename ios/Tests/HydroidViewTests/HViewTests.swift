@@ -306,7 +306,7 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
       label.numberOfLines = 0
       let column = HLinearLayout(.vertical)
       column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
-      if let width {
+      if let width = width {
         column.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(column)
         NSLayoutConstraint.activate([

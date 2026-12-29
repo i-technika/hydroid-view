@@ -232,7 +232,7 @@ open class HView: UIView {
   /// The width this view has, or will have in a cell that waits to be used again. UIKit does not lay
   /// that out for a new width, but asks for the size, and may not ask again once the cell is used.
   private var widthInCell: CGFloat {
-    guard bounds.width > 0, let cellWidth, let cell = enclosingCell, cell.isHidden,
+    guard bounds.width > 0, let cellWidth = cellWidth, let cell = enclosingCell, cell.isHidden,
       cell.bounds.width != cellWidth
     else { return bounds.width }
     // It is only a guess, as the view may not be as wide as the cell. This looks at it again then.
