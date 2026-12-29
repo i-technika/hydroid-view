@@ -1672,6 +1672,35 @@ TEST(LayoutPass, KeepsTheRequestOfAViewThatIsLaidOutAgainInASecondLayout) {
   EXPECT_EQ(first.getWidth(), 50);
 }
 
+// The group has no request any more then, but the one around it has.
+TEST(LayoutPass, HearsOfAViewInAGroupThatIsLaidOutAgain) {
+  ActingView first(1), last(2);
+  FrameLayout group, outer;
+  group.addView(&first, -1, wrap());
+  outer.addView(&group, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&outer, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] {
+    first.wantedWidth = 50;
+    first.requestLayout();
+    group.layout(0, 0, 10, 5);
+    ASSERT_FALSE(group.isLayoutRequested());
+    ASSERT_TRUE(outer.isLayoutRequested());
+  });
+  last.requestLayout();
+  root.requests = 0;
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  EXPECT_EQ(first.getWidth(), 50);
+  root.requests = 0;
+  first.requestLayout();
+  EXPECT_EQ(root.requests, 1);
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);

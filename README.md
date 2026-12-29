@@ -44,7 +44,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
   it. Call it later from there, as with `DispatchQueue.main.async`. Only in a layout that a request
-  in the one before led to does it count for all views, and has them laid out once more.
+  in the one before led to does it count for all views, and has them laid out once more, unless the
+  view is hidden later in that layout.
 - In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
   know its width, and has the height of lines that do not wrap. It corrects that at once. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: in a header or

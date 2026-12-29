@@ -128,11 +128,11 @@ void LayoutRequests::requestAgain() {
     }
     if (start != view) view = nullptr;
   }
-  // A request only goes on to those that have none yet. In a second layout some above one that has
-  // none may have theirs, if it was laid out again after it asked.
+  // A request only goes on to those that have none yet. Some above one that has none may still have
+  // theirs, if it was laid out again after it asked.
   std::unordered_set<const View*> done;
   for (View* start : starts) {
-    for (View* view = start; view && (view->forceLayout_ || isSecond_); view = view->parent_) {
+    for (View* view = start; view; view = view->parent_) {
       if (!done.insert(view).second) break;
       view->forceLayout_ = false;
       forgetRequestOfRows(*view);

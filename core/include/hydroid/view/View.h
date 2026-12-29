@@ -108,7 +108,8 @@ class View {
   // is lost during a measure(), and during a layout() if this view still gets its place in that.
   // For any other view layout() asks the platform again at its end, unless the view is gone or in
   // one that is, as the request goes on once that is shown. In the layout() that follows from that
-  // no request is lost, and all of them are for the one after it.
+  // all requests are for the one after it, and only one is lost: that of a view that already has
+  // its place and is hidden later in it, or is in one that is.
   virtual void requestLayout();
   void forceLayout();
   // Forgets the sizes measured before, as something in this view has changed.
