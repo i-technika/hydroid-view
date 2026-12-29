@@ -359,6 +359,11 @@ int32_t hydroid_view_params_get_int(const hydroid_view_layout_params* params,
   failNoAttribute();
 }
 
+void hydroid_view_params_set_margins(hydroid_view_layout_params* params, int32_t left, int32_t top,
+                                     int32_t right, int32_t bottom) noexcept {
+  as<MarginLayoutParams>(*params->value).setMargins(left, top, right, bottom);
+}
+
 void hydroid_view_params_set_int(hydroid_view_layout_params* params, hydroid_view_params_attr attr,
                                  int32_t value) noexcept {
   LayoutParams& to = *params->value;
