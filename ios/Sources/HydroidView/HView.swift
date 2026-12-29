@@ -226,18 +226,21 @@ open class HView: UIView {
     }
   }
 
+  private var enclosingCell: UIView? {
+    var outer = superview
+    while let view = outer {
+      if view is UITableViewCell || view is UICollectionViewCell { return view }
+      outer = view.superview
+    }
+    return nil
+  }
+
   /// A cell that sizes itself did so with the height for another width, and only does it again when
   /// it is told.
   private func invalidateSizeOfEnclosingCell() {
-    guard #available(iOS 16, *) else { return }
-    var outer = superview
-    while let view = outer {
-      if view is UITableViewCell || view is UICollectionViewCell {
-        // The cell of a collection view would be seen to grow otherwise.
-        return UIView.performWithoutAnimation { view.invalidateIntrinsicContentSize() }
-      }
-      outer = view.superview
-    }
+    guard #available(iOS 16, *), let cell = enclosingCell else { return }
+    // The cell of a collection view would be seen to grow otherwise.
+    UIView.performWithoutAnimation { cell.invalidateIntrinsicContentSize() }
   }
 
   /// The direction this view had when it was last laid out by itself.
@@ -283,6 +286,7 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    if let cell = enclosingCell { HCellWidthObserver.add(to: cell) }
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
