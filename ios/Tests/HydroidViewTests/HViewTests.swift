@@ -431,16 +431,17 @@ final class HViewTests: XCTestCase {
 
   func testKeepsTheSizeOfAPlainViewThatOnlyChangesItsPlaceInTheOrder() {
     let reorders: [(HFrameLayout, UIView, UIView) -> Void] = [
-      { group, plain, _ in group.bringSubviewToFront(plain) },
-      { group, _, other in group.sendSubviewToBack(other) },
+      { group, plain, _ in group.sendSubviewToBack(plain) },
+      { group, _, other in group.bringSubviewToFront(other) },
       { group, _, _ in group.exchangeSubview(at: 0, withSubviewAt: 1) },
     ]
     for (index, reorder) in reorders.enumerated() {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
       let plain = UIView(frame: points(0, 0, 70, 80))
       let other = UIView()
-      group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      // The core takes out the later one to change the order.
       group.addSubview(other)
+      group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
       group.layoutIfNeeded()
       // As in an animation.
       plain.bounds.size = points(0, 0, 100, 110).size
