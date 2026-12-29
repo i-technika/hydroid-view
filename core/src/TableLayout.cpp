@@ -6,6 +6,7 @@
 
 #include <cstddef>
 
+#include "LayoutRequests.h"
 #include "hydroid/view/TableRow.h"
 
 namespace hydroid::view {
@@ -81,6 +82,8 @@ void TableLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
 void TableLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
   layoutVertical(right - left, bottom - top);
+  // A row may have left or come.
+  LayoutRequests::forgetRequestOfRows(*this);
 }
 
 void TableLayout::measureChildBeforeLayout(View& child, int32_t index, MeasureSpec widthSpec,

@@ -1100,6 +1100,43 @@ TEST(LayoutPass, HearsOfTheOtherRowsAfterACellIsHidden) {
   }
 }
 
+// A row takes itself out as the table is laid out, or gets another padding in the layout of one
+// after it.
+TEST(LayoutPass, KeepsTheRequestsOfTheRowsApart) {
+  for (const bool leaves : {false, true}) {
+    SCOPED_TRACE(leaves);
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    Root<TableLayout> table;
+    for (size_t i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i]);
+      table.addView(&rows[i]);
+    }
+    for (int i = 0; i < 3; ++i) measureAndLayout(table, 200, 200);
+    cells[2].act(When::Layout, 1, [&] {
+      if (leaves) {
+        table.removeView(&rows[2]);
+      } else {
+        rows[0].setPadding(7, 0, 0, 0);
+      }
+    });
+    cells[2].requestLayout();
+    table.requests = 0;
+    measureAndLayout(table, 200, 200);
+    ASSERT_TRUE(cells[2].hasActed());
+    if (!leaves) {
+      EXPECT_EQ(table.requests, 1);
+      measureAndLayout(table, 200, 200);
+      EXPECT_EQ(cells[0].getLeft(), 7);
+    }
+    EXPECT_FALSE(rows[0].isLayoutRequested());
+    EXPECT_FALSE(rows[1].isLayoutRequested());
+    table.requests = 0;
+    cells[1].requestLayout();
+    EXPECT_EQ(table.requests, 1);
+  }
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);

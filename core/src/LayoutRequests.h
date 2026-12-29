@@ -59,10 +59,15 @@ class LayoutRequests {
   };
   static bool isKept();
 
+  // A table that is asked has all its rows ask too. Once the request of a table is done with, those
+  // that have had their places would keep theirs, and nothing would hear of the next one in them.
+  // One that asked by itself keeps it for the end of the layout. Does nothing for another view.
+  static void forgetRequestOfRows(View& view);
+
  private:
+  bool hasRequestOf(const View& view) const;
   View* startOfRequest(View& view) const;
   void requestAgain();
-  void forgetRequestOfRows(View& view) const;
 
   View& root_;
   LayoutRequests* const outer_;
