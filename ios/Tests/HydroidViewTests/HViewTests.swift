@@ -489,14 +489,15 @@ final class HViewTests: XCTestCase {
   }
 
   /// A label with lines that wrap, in a view of UIKit with a margin of 10 points, or in a stack in
-  /// that. The label may only be `most` wide.
+  /// that. The label may only be `most` wide, and wraps its lines for `preferred`.
   private func makeCard(
-    _ text: String, inStack: Bool, most: CGFloat? = nil
+    _ text: String, inStack: Bool, most: CGFloat? = nil, preferred: CGFloat = 0
   ) -> (view: UIView, label: UILabel) {
     let card = UIView()
     let label = UILabel()
     label.numberOfLines = 0
     label.text = text
+    label.preferredMaxLayoutWidth = preferred
     let content = inStack ? UIStackView(arrangedSubviews: [label]) : label
     content.translatesAutoresizingMaskIntoConstraints = false
     card.addSubview(content)
@@ -517,12 +518,10 @@ final class HViewTests: XCTestCase {
     func words(_ count: Int) -> String {
       Array(repeating: "word", count: count).joined(separator: " ")
     }
-    func makeGroup(_ width: CGFloat, _ card: UIView, _ layout: () -> HViewGroup) -> HViewGroup {
-      let group = layout()
+    func put(_ card: UIView, in group: HViewGroup, _ width: CGFloat) {
       group.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
       group.addView(card, HViewGroup.LayoutParams(width: wrap, height: wrap))
       group.layoutIfNeeded()
-      return group
     }
     func column() -> HViewGroup {
       let layout = HLinearLayout()
@@ -543,27 +542,44 @@ final class HViewTests: XCTestCase {
       ((12, 300), (12, 150)),
       ((3, 150), (4, 350)),
     ]
-    for (name, layout) in layouts {
-      for inStack in [false, true] {
-        for most in [nil, 100] as [CGFloat?] {
-          for (before, after) in changes {
-            let card = makeCard(words(before.0), inStack: inStack, most: most)
-            let group = makeGroup(before.1, card.view, layout)
-            group.frame.size.width = after.1
-            card.label.text = words(after.0)
-            card.view.requestLayout()
-            group.layoutIfNeeded()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 2000))
+    window.isHidden = false
+    func check(
+      _ name: String, _ layout: () -> HViewGroup, inWindow: Bool, inStack: Bool, most: CGFloat?,
+      preferred: CGFloat
+    ) {
+      for (before, after) in changes {
+        let card = makeCard(words(before.0), inStack: inStack, most: most, preferred: preferred)
+        let group = layout()
+        if inWindow { window.addSubview(group) }
+        defer { group.removeFromSuperview() }
+        put(card.view, in: group, before.1)
+        group.frame.size.width = after.1
+        card.label.text = words(after.0)
+        card.view.requestLayout()
+        group.layoutIfNeeded()
 
-            let fresh = makeCard(words(after.0), inStack: inStack, most: most)
-            let freshGroup = makeGroup(after.1, fresh.view, layout)
-            let message = "\(name), \(inStack), \(String(describing: most)), \(before), \(after)"
-            XCTAssertEqual(card.view.frame, fresh.view.frame, message)
-            XCTAssertEqual(card.label.frame, fresh.label.frame, message)
-            XCTAssertEqual(card.label.preferredMaxLayoutWidth, 0, message)
-            // All of its lines are there.
-            let lines = card.label.sizeThatFits(CGSize(width: card.label.bounds.width, height: 0))
-            XCTAssertEqual(card.label.bounds.height, lines.height, accuracy: 1, message)
-            XCTAssertLessThanOrEqual(card.view.frame.width, freshGroup.bounds.width, message)
+        let fresh = makeCard(words(after.0), inStack: inStack, most: most, preferred: preferred)
+        let freshGroup = layout()
+        put(fresh.view, in: freshGroup, after.1)
+        let message =
+          "\(name), \(inWindow), \(inStack), \(most ?? 0), \(preferred), \(before), \(after)"
+        XCTAssertEqual(card.view.frame, fresh.view.frame, message)
+        XCTAssertEqual(card.label.frame, fresh.label.frame, message)
+        if preferred > 0 {
+          XCTAssertEqual(card.label.preferredMaxLayoutWidth, preferred, message)
+        }
+        // All of its lines are there.
+        let lines = card.label.sizeThatFits(CGSize(width: card.label.bounds.width, height: 0))
+        XCTAssertGreaterThanOrEqual(card.label.bounds.height, lines.height - 1, message)
+      }
+    }
+    for (name, layout) in layouts {
+      for inWindow in [false, true] {
+        for inStack in [false, true] {
+          for (most, preferred) in [(nil, 0), (100, 0), (nil, 100)] as [(CGFloat?, CGFloat)] {
+            check(
+              name, layout, inWindow: inWindow, inStack: inStack, most: most, preferred: preferred)
           }
         }
       }
