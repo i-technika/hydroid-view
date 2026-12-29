@@ -336,11 +336,15 @@ open class HView: UIView {
         width: intrinsicSide(node.measuredWidth) / scale,
         height: intrinsicSide(node.measuredHeight) / scale)
       let height = intrinsicContentSize.height
-      if height >= 0 { size.height = height }
       sizeForSizer = nil
+      leavesHeightToConstraints = height < 0
+      size.height = max(height, 0)
     }
     return size
   }
+
+  /// Whether a class of the app had no height in the last `sizeInCell(for:)`.
+  private(set) var leavesHeightToConstraints = false
 
   /// What `intrinsicContentSize` is while the sizer asks for it.
   private var sizeForSizer: CGSize?
@@ -388,8 +392,11 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
-    // Nothing tells this view that one it is in has gone to or from a cell in the same window.
+    // Nothing tells this view that one it is in has gone to or from a cell in the same window. The
+    // cell may have its size already, with the height this view had for another width.
+    let hadSizer = hasSizer
     updateSizer()
+    if hasSizer && !hadSizer { invalidateSizeOfEnclosingCell() }
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)

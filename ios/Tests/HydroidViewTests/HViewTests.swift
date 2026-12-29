@@ -1873,6 +1873,84 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testLeavesTheHeightOfACellToConstraintsForASubclassWithNone() {
+    let cell = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
+    let column = ColumnWithHeight(.vertical)
+    column.addView(
+      makeLabel(String(repeating: "many words ", count: 20)),
+      HLinearLayout.LayoutParams(width: match, height: wrap))
+    fill(cell.contentView, with: column)
+    let constraint = column.heightAnchor.constraint(equalToConstant: 70)
+    constraint.priority = UILayoutPriority(100)
+    constraint.isActive = true
+    func height() -> CGFloat {
+      cell.contentView.systemLayoutSizeFitting(
+        CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel
+      ).height
+    }
+    let own = height()
+    XCTAssertGreaterThan(own, 100)
+    column.ownHeight = { _ in UIView.noIntrinsicMetric }
+    column.requestLayout()
+    XCTAssertEqual(height(), 70)
+    column.ownHeight = { $0 }
+    column.requestLayout()
+    XCTAssertEqual(height(), own)
+  }
+
+  /// Nothing tells the layout that the card it is in has another cell, which has its size already.
+  func testSizesACellThatGetsACardFromElsewhere() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    func check(
+      _ name: String, _ view: UIView, content: () -> UIView?, height: () -> CGFloat,
+      update: () -> Void
+    ) {
+      for width in [500, 200] as [CGFloat] {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+        window.isHidden = false
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: 800)
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        let card = UIView()
+        fill(card, with: makeColumn(text))
+        let place = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 400))
+        window.addSubview(place)
+        fill(place, with: card)
+        window.layoutIfNeeded()
+        guard let content = content() else { return XCTFail("\(name) has no cell") }
+        fill(content, with: card)
+        update()
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        update()
+        view.layoutIfNeeded()
+        XCTAssertEqual(height(), expected, accuracy: 1, "\(name), from \(width)")
+        card.removeFromSuperview()
+        view.removeFromSuperview()
+      }
+    }
+    let path = IndexPath(row: 0, section: 0)
+    let rows = Rows { UIView() }
+    let table = UITableView()
+    table.dataSource = rows
+    check(
+      "table", table, content: { table.cellForRow(at: path)?.contentView },
+      height: { table.cellForRow(at: path)?.frame.height ?? 0 },
+      update: {
+        table.beginUpdates()
+        table.endUpdates()
+      })
+    let items = Items { UIView() }
+    let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+    view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+    view.dataSource = items
+    check(
+      "collection", view, content: { view.cellForItem(at: path)?.contentView },
+      height: { view.cellForItem(at: path)?.frame.height ?? 0 }, update: {})
+  }
+
   /// With the view it is in, which stays the same one.
   func testHasItsHeightAgainOnceItLeavesACell() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
