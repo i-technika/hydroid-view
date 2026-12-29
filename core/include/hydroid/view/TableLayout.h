@@ -79,6 +79,7 @@ class TableLayout : public LinearLayout {
   // During measure() and layout(), and after one that threw: some rows may be done for columns that
   // others do not have.
   bool rowsDiffer_ = false;
+  bool requestingRows_ = false;
 };
 
 }  // namespace hydroid::view

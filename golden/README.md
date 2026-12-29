@@ -14,17 +14,19 @@ python scripts/pull_golden.py
 ```
 
 It needs a JDK (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`) with the platform of
-`app/build.gradle.kts`. The files in `data/` are of an emulator with the `google_apis_playstore`
-image of API 37.0 and a density of 420 dpi, and of ConstraintLayout 2.2.2. A tree only depends on the
-name of its file and its number, and on the density for the default margins of a GridLayout, so the
-same generator gives the same trees on such an emulator.
+`app/build.gradle.kts`. The files in `data/` are of an emulator with the `google_apis` image of
+API 37.2 (`CE4A.260930.018`) and a density of 420 dpi, and of ConstraintLayout 2.2.2. A tree only
+depends on the name of its file and its number, and on the density for the default margins of a
+GridLayout, so the same generator gives the same trees on such an emulator.
 
 ## The files
 
 Each line is one of these.
 
 - `C <number>`: a new tree.
-- `X <why>`: there is nothing about this tree, as Android threw or did not come to an end.
+- `X <why>`: there is nothing about this tree, as Android threw, did not come to an end or had another
+  answer when asked again. A ConstraintLayout goes through what is connected to a view in the order of
+  a `HashSet`. A tree that is only like that later has the layouts up to there.
 - `V <depth> <kind> <token>...`: a view, in the last one before it that has a smaller depth by one. The
   kinds are those of `hydroid_view_kind`. Its tokens are to be applied in their order, and then it is
   added to its parent.
@@ -39,6 +41,8 @@ Each line is one of these.
   out with the size it wants. The last two are that size, with the state.
 - `F <frame>...`: where each view is then, as `left,top,right,bottom`. `-` is a view that is gone, and
   `.` one in a view that is gone, or that is not in the first view any more.
+
+[differences.txt](differences.txt) has the layouts for which hydroid-view gives something else, and why.
 
 A token is a letter and what goes with it. The numbers before a `=` are those of the enums of
 `hydroid_view.h`.
