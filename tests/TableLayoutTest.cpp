@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
@@ -35,6 +36,53 @@ class FailingView : public TestView {
   void onLayout(bool, Int, Int, Int, Int) override {
     if (std::exchange(failsLayout, false)) throw std::runtime_error("Cannot be laid out");
   }
+};
+
+class CountingTable : public TableLayout {
+ public:
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+// Belongs to a platform that does not wait with a layout.
+class ImmediateTable : public TableLayout {
+ public:
+  void layOut() { measureAndLayout(*this, 200, 200); }
+
+ protected:
+  void onRootLayoutRequested() override {
+    if (std::exchange(isLayingOut_, true)) return;
+    layOut();
+    isLayingOut_ = false;
+  }
+
+ private:
+  bool isLayingOut_ = false;
+};
+
+class CountingRow : public TableRow {
+ public:
+  void clearMeasureCache() override {
+    ++clears;
+    TableRow::clearMeasureCache();
+  }
+  int clears = 0;
+};
+
+// Has all columns of its table stretch in its first layout.
+class StretchingRow : public TableRow {
+ protected:
+  void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
+    TableRow::onLayout(changed, left, top, right, bottom);
+    if (std::exchange(isDone_, true)) return;
+    auto& table = static_cast<TableLayout&>(*getParent());
+    table.setColumnStretchable(0, true);
+  }
+
+ private:
+  bool isDone_ = false;
 };
 
 // Two rows of two cells: 10 and 40 wide, and 30 and 20.
@@ -288,6 +336,126 @@ TEST_F(TableTest, HearsOfARequestAfterAMeasureThatStretches) {
     measureAndLayout(root, 250, 300);
     EXPECT_EQ(b.getWidth(), 80);
     EXPECT_EQ(d.getWidth(), 80);
+  }
+}
+
+// With 800 rows it was most of a second otherwise.
+TEST(TableLayout, GoesThroughItsRowsOnceForEachThatIsAdded) {
+  constexpr int kCount = 50;
+  CountingTable table;
+  CountingRow first;
+  table.addView(&first);
+  std::vector<std::unique_ptr<TableRow>> rows;
+  for (int i = 1; i < kCount; ++i) {
+    rows.push_back(std::make_unique<TableRow>());
+    table.addView(rows.back().get());
+  }
+  EXPECT_EQ(table.requests, kCount);
+  EXPECT_LE(first.clears, 3 * kCount);
+}
+
+TEST(TableLayout, RequestsTheRowsOfATableInItToo) {
+  for (const bool isAdding : {true, false}) {
+    for (int place = 0; place < 2; ++place) {
+      SCOPED_TRACE(std::string(isAdding ? "adding, " : "changing a column, ") +
+                   std::to_string(place));
+      TestView a(10, 10), b(10, 10), c(10, 10), d(10, 10);
+      TableRow first, second, other, added;
+      first.addView(&a, -1, cell());
+      first.addView(&b, -1, cell());
+      second.addView(&c, -1, cell());
+      second.addView(&d, -1, cell());
+      TableLayout inner;
+      inner.addView(&first);
+      inner.addView(&second);
+      TableLayout outer;
+      outer.addView(&other);
+      outer.addView(&inner, place);
+      for (int i = 0; i < 2; ++i) measureAndLayout(outer, 200, 200);
+      ASSERT_EQ(d.getLeft(), 10);
+      if (isAdding) {
+        outer.addView(&added);
+      } else {
+        outer.setColumnStretchable(0, true);
+      }
+      a.wantedWidth = 40;
+      a.requestLayout();
+      measureAndLayout(outer, 200, 200);
+      EXPECT_EQ(b.getLeft(), 40);
+      EXPECT_EQ(d.getLeft(), 40);
+    }
+  }
+}
+
+TEST(TableLayout, HasATableInItForgetTheColumnsItHad) {
+  for (int place = 0; place < 2; ++place) {
+    SCOPED_TRACE(place);
+    TestView a(10, 10);
+    TableRow row, other;
+    row.addView(&a, -1, cell());
+    TableLayout inner;
+    inner.addView(&row);
+    inner.setStretchAllColumns(true);
+    TableLayout outer;
+    outer.addView(&other);
+    outer.addView(&inner, place);
+    measureAndLayout(outer, 100, 100);
+    ASSERT_EQ(a.getWidth(), 100);
+    inner.setStretchAllColumns(false);
+    outer.setColumnShrinkable(0, true);
+    measureAndLayout(outer, 100, 100);
+    EXPECT_EQ(a.getWidth(), 10);
+  }
+}
+
+TEST(TableLayout, HasARowOfATableInItForgetItsSizesThoughThatHasARequest) {
+  CountingRow row;
+  TableLayout inner;
+  inner.addView(&row);
+  TableLayout outer;
+  outer.addView(&inner);
+  measureAndLayout(outer, 100, 100);
+  outer.requestLayout();
+  row.clears = 0;
+  outer.setColumnShrinkable(0, true);
+  EXPECT_GE(row.clears, 1);
+}
+
+TEST(TableLayout, HearsOfARowAfterALayoutInItsRequest) {
+  TestView a(10, 10), b(10, 10);
+  TableRow first, second;
+  ImmediateTable table;
+  first.addView(&a, -1, cell());
+  second.addView(&b, -1, cell());
+  table.addView(&first);
+  table.addView(&second);
+  table.layOut();
+  table.setColumnShrinkable(0, true);
+  b.wantedWidth = 40;
+  b.requestLayout();
+  EXPECT_EQ(b.getWidth(), 40);
+  EXPECT_EQ(a.getWidth(), 40);
+}
+
+TEST(TableLayout, HearsOfAColumnThatChangesInItsLayout) {
+  // The rows before it are done by then.
+  for (int changing = 1; changing < 3; ++changing) {
+    SCOPED_TRACE(changing);
+    std::vector<std::unique_ptr<TableRow>> rows;
+    std::vector<std::unique_ptr<TestView>> cells;
+    CountingTable table;
+    for (int i = 0; i < 3; ++i) {
+      rows.push_back(i == changing ? std::make_unique<StretchingRow>()
+                                   : std::make_unique<TableRow>());
+      cells.push_back(std::make_unique<TestView>(10, 10));
+      rows.back()->addView(cells.back().get(), -1, cell());
+      table.addView(rows.back().get());
+    }
+    table.requests = 0;
+    measureAndLayout(table, 100, 100);
+    EXPECT_EQ(table.requests, 1);
+    measureAndLayout(table, 100, 100);
+    for (const auto& each : cells) EXPECT_EQ(each->getWidth(), 100);
   }
 }
 
