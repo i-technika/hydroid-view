@@ -621,7 +621,10 @@ final class HViewTests: XCTestCase {
             column.layoutIfNeeded()
             for (index, step) in steps.enumerated() {
               func change() {
-                for (view, isHidden) in zip(views, step) { view.isHidden = isHidden }
+                // UIKit counts how often one was hidden in an animation, and shows it after as many.
+                for (view, isHidden) in zip(views, step) where view.isHidden != isHidden {
+                  view.isHidden = isHidden
+                }
                 stack.requestLayout()
                 column.layoutIfNeeded()
               }
