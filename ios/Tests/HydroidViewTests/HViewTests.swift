@@ -109,6 +109,28 @@ private class Stairs: HViewGroup {
   }
 }
 
+/// Does something once after it was measured or laid out.
+private class Acting: HLinearLayout {
+  var onMeasured: (() -> Void)?
+  var onLaidOut: (() -> Void)?
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    super.onMeasure(widthSpec, heightSpec)
+    let action = onMeasured
+    onMeasured = nil
+    action?()
+  }
+
+  override func onLayout(
+    _ changed: Bool, _ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32
+  ) {
+    super.onLayout(changed, left, top, right, bottom)
+    let action = onLaidOut
+    onLaidOut = nil
+    action?()
+  }
+}
+
 /// Rows of a cell that sizes itself, with one view from edge to edge.
 @MainActor
 private class Rows: NSObject, UITableViewDataSource {
@@ -269,6 +291,13 @@ final class HViewTests: XCTestCase {
     label.font = .systemFont(ofSize: size)
     label.numberOfLines = 0
     return label
+  }
+
+  /// Runs what is waiting on the main queue, however slow the machine is.
+  private func runMainQueue() {
+    let done = expectation(description: "The main queue")
+    DispatchQueue.main.async { done.fulfill() }
+    wait(for: [done], timeout: 60)
   }
 
   // MARK: - Views of UIKit in an HViewGroup
@@ -593,6 +622,108 @@ final class HViewTests: XCTestCase {
         XCTAssertEqual(text.bounds.height, expected.bounds.height, accuracy: 1.5, message)
       }
     }
+  }
+
+  /// The change comes to views that have their places in a layout, and to those that have not.
+  func testMeasuresViewsOfUIKitAgainForATextSizeThatChangesInALayout() throws {
+    guard #available(iOS 17, *) else { throw XCTSkip("The traits only change after the layout") }
+    let moments = ["measure of the root", "layout of the first", "layout of the last", "return"]
+    for moment in moments {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+      window.rootViewController = UIViewController()
+      window.isHidden = false
+      window.traitOverrides.preferredContentSizeCategory = .small
+      let root = Acting(.vertical)
+      let first = Acting(.vertical)
+      let last = Acting(.vertical)
+      let expected = UILabel()
+      let texts = [UILabel(), UILabel(), UILabel()]
+      for text in texts + [expected] {
+        text.text = "Some text of a label"
+        text.font = .preferredFont(forTextStyle: .body)
+        text.adjustsFontForContentSizeCategory = true
+      }
+      for (group, view) in [(first, texts[0]), (last, texts[1]), (root, first), (root, last)] {
+        group.addView(view, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      }
+      root.addView(texts[2], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      root.frame = CGRect(x: 0, y: 300, width: 400, height: 400)
+      let view = try XCTUnwrap(window.rootViewController?.view)
+      view.addSubview(root)
+      view.addSubview(expected)
+      window.layoutIfNeeded()
+      let oldWidth = texts[0].bounds.width
+
+      let change = {
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
+        window.updateTraitsIfNeeded()
+      }
+      switch moment {
+      case "measure of the root": root.onMeasured = change
+      case "layout of the first": first.onLaidOut = change
+      case "layout of the last": last.onLaidOut = change
+      default:
+        // It comes back with the size it had before the change.
+        first.removeFromSuperview()
+        change()
+        root.onMeasured = {
+          root.insertSubview(first, at: 0)
+          window.updateTraitsIfNeeded()
+        }
+      }
+      for group in [first, last, root] { group.requestLayout() }
+      for _ in 0..<3 {
+        window.layoutIfNeeded()
+        runMainQueue()
+      }
+      window.layoutIfNeeded()
+      let size = expected.intrinsicContentSize
+      XCTAssertGreaterThan(size.width, oldWidth + 10)
+      for (index, text) in texts.enumerated() {
+        let message = "\(moment), \(index)"
+        XCTAssertEqual(text.bounds.width, size.width, accuracy: 1.5, message)
+        XCTAssertEqual(text.bounds.height, size.height, accuracy: 1.5, message)
+      }
+    }
+  }
+
+  /// Each new view hears of the traits of the window.
+  func testEndsTheLayoutsOfOneThatMakesItsViewsEachTime() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    let parent = UIViewController()
+    let child = UIViewController()
+    window.rootViewController = parent
+    window.isHidden = false
+    parent.addChild(child)
+    parent.view.addSubview(child.view)
+    child.didMove(toParent: parent)
+    parent.setOverrideTraitCollection(
+      UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge), forChild: child)
+    let root = Acting(.vertical)
+    root.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+    var count = 0
+    func makeViews() {
+      count += 1
+      root.subviews.forEach { $0.removeFromSuperview() }
+      let row = HLinearLayout(.horizontal)
+      row.addView(makeLabel("text"))
+      root.addView(row)
+      root.onMeasured = { makeViews() }
+    }
+    root.onMeasured = { makeViews() }
+    child.view.addSubview(root)
+    for _ in 0..<5 {
+      window.layoutIfNeeded()
+      runMainQueue()
+    }
+    window.layoutIfNeeded()
+    let settled = count
+    XCTAssertGreaterThan(settled, 0)
+    for _ in 0..<5 {
+      runMainQueue()
+      window.layoutIfNeeded()
+    }
+    XCTAssertEqual(count, settled)
   }
 
   func testPutsTheBaselinesOfLabelsOnOneLine() {
