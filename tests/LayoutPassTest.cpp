@@ -1672,6 +1672,166 @@ TEST(LayoutPass, KeepsTheRequestOfAViewThatIsLaidOutAgainInASecondLayout) {
   EXPECT_EQ(first.getWidth(), 50);
 }
 
+// The group has no request any more then, but the one around it has.
+TEST(LayoutPass, HearsOfAViewInAGroupThatIsLaidOutAgain) {
+  ActingView first(1), last(2);
+  FrameLayout group, outer;
+  group.addView(&first, -1, wrap());
+  outer.addView(&group, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&outer, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] {
+    first.wantedWidth = 50;
+    first.requestLayout();
+    group.layout(0, 0, 10, 5);
+    ASSERT_FALSE(group.isLayoutRequested());
+    ASSERT_TRUE(outer.isLayoutRequested());
+  });
+  last.requestLayout();
+  root.requests = 0;
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  EXPECT_EQ(first.getWidth(), 50);
+  root.requests = 0;
+  first.requestLayout();
+  EXPECT_EQ(root.requests, 1);
+}
+
+// It has what it asked for, but those around it still have the request.
+TEST(LayoutPass, HearsOfAViewThatIsLaidOutAgainItself) {
+  for (const bool isGroup : {false, true}) {
+    SCOPED_TRACE(isGroup);
+    ActingView first(1), last(2);
+    FrameLayout group, outer;
+    group.addView(&first, -1, wrap());
+    outer.addView(&group, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&outer, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    last.act(When::Layout, 1, [&] {
+      View& view = isGroup ? static_cast<View&>(group) : first;
+      view.requestLayout();
+      view.layout(0, 0, 10, 5);
+      ASSERT_FALSE(view.isLayoutRequested());
+      ASSERT_TRUE(outer.isLayoutRequested());
+    });
+    last.requestLayout();
+    root.requests = 0;
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    EXPECT_EQ(root.requests, 0);
+    first.wantedWidth = 50;
+    first.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(first.getWidth(), 50);
+  }
+}
+
+// Those around it still have the request here too, with nothing to ask them again.
+TEST(LayoutPass, HearsOfTheViewsNextToOneThatIsHiddenAndLaidOut) {
+  for (const bool isSecond : {false, true}) {
+    SCOPED_TRACE(isSecond);
+    ActingView first(1), other(1), last(2);
+    FrameLayout group, outer;
+    group.addView(&first, -1, wrap());
+    group.addView(&other, -1, wrap());
+    outer.addView(&group, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&outer, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    if (isSecond) {
+      last.act(When::Layout, 1, [&] { first.requestLayout(); });
+      last.requestLayout();
+      measureAndLayout(root, 200, 200);
+      ASSERT_TRUE(last.hasActed());
+    }
+    last.act(When::Layout, 1, [&] {
+      first.setVisibility(Visibility::Gone);
+      first.layout(0, 0, 0, 0);
+      ASSERT_FALSE(first.isLayoutRequested());
+      ASSERT_TRUE(outer.isLayoutRequested());
+    });
+    last.requestLayout();
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    other.wantedWidth = 50;
+    root.requests = 0;
+    other.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(other.getWidth(), 50);
+  }
+}
+
+// The one around both has no request any more, and would keep the next layout from them.
+TEST(LayoutPass, HearsOfAViewThatIsLaidOutAgainItselfBeforeAnotherThrows) {
+  ActingView first(1), last(2);
+  FrameLayout group, outer, around;
+  group.addView(&first, -1, wrap());
+  outer.addView(&group, -1, wrap());
+  around.addView(&outer, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&around, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] {
+    first.requestLayout();
+    first.layout(0, 0, 10, 5);
+    around.layout(0, 0, 10, 5);
+    ASSERT_FALSE(around.isLayoutRequested());
+    ASSERT_TRUE(outer.isLayoutRequested());
+    throw std::runtime_error("no layout");
+  });
+  last.requestLayout();
+  EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+  ASSERT_TRUE(last.hasActed());
+  measureAndLayout(root, 200, 200);
+  first.wantedWidth = 50;
+  root.requests = 0;
+  first.requestLayout();
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  EXPECT_EQ(first.getWidth(), 50);
+}
+
+// It waits since before the layout, in one that was gone, and does not ask again itself.
+TEST(LayoutPass, MeasuresAViewThatIsShownAsAnotherIsHidden) {
+  for (const bool isLaidOut : {false, true}) {
+    SCOPED_TRACE(isLaidOut);
+    ActingView inner(1), text(2), last(3);
+    FrameLayout group, middle, hidden;
+    group.addView(&inner, -1, wrap());
+    middle.addView(&group, -1, wrap());
+    middle.addView(&text, -1, wrap());
+    hidden.addView(&middle, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&hidden, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    hidden.setVisibility(Visibility::Gone);
+    measureAndLayout(root, 200, 200);
+    text.wantedWidth = 50;
+    text.requestLayout();
+    last.act(When::Layout, 1, [&] {
+      inner.setVisibility(Visibility::Gone);
+      if (isLaidOut) group.layout(0, 0, 10, 10);
+      hidden.setVisibility(Visibility::Visible);
+    });
+    last.requestLayout();
+    measureAndLayout(root, 200, 200);
+    ASSERT_TRUE(last.hasActed());
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(text.getWidth(), 50);
+  }
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);
