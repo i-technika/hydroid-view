@@ -5,8 +5,8 @@
 #include "hydroid/view/TableLayout.h"
 
 #include <cstddef>
+#include <utility>
 
-#include "LayoutRequests.h"
 #include "hydroid/view/TableRow.h"
 
 namespace hydroid::view {
@@ -60,15 +60,17 @@ void TableLayout::onViewAdded(View& child) {
 }
 
 void TableLayout::requestRowsLayout() {
-  if (getChildCount() == 0) return;
-  getChildAt(0)->requestLayout();
-  // The views above the others have heard of it now. In a layout each still has a request of its
-  // own, as some may be done and some not.
-  for (int32_t i = 1; i < getChildCount(); ++i) {
-    View* row = getChildAt(i);
-    const LayoutRequests::Request request(*row);
-    row->forceLayout();
+  {
+    // Each request has the table clear the caches of all its rows, for which once is enough.
+    struct Requesting {
+      explicit Requesting(bool& flag) : flag_(flag), before_(std::exchange(flag, true)) {}
+      ~Requesting() { flag_ = before_; }
+      bool& flag_;
+      const bool before_;
+    } const requesting(requestingRows_);
+    for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
   }
+  clearMeasureCache();
 }
 
 void TableLayout::requestLayout() {
@@ -89,7 +91,9 @@ void TableLayout::forceRowsMeasure() {
 }
 
 void TableLayout::clearMeasureCache() {
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->clearMeasureCache();
+  for (int32_t i = 0; !requestingRows_ && i < getChildCount(); ++i) {
+    getChildAt(i)->clearMeasureCache();
+  }
   LinearLayout::clearMeasureCache();
 }
 

@@ -46,6 +46,22 @@ class CountingTable : public TableLayout {
   void onRootLayoutRequested() override { ++requests; }
 };
 
+// Belongs to a platform that does not wait with a layout.
+class ImmediateTable : public TableLayout {
+ public:
+  void layOut() { measureAndLayout(*this, 200, 200); }
+
+ protected:
+  void onRootLayoutRequested() override {
+    if (std::exchange(isLayingOut_, true)) return;
+    layOut();
+    isLayingOut_ = false;
+  }
+
+ private:
+  bool isLayingOut_ = false;
+};
+
 class CountingRow : public TableRow {
  public:
   void clearMeasureCache() override {
@@ -336,6 +352,76 @@ TEST(TableLayout, GoesThroughItsRowsOnceForEachThatIsAdded) {
   }
   EXPECT_EQ(table.requests, kCount);
   EXPECT_LE(first.clears, 3 * kCount);
+}
+
+TEST(TableLayout, RequestsTheRowsOfATableInItToo) {
+  for (const bool isAdding : {true, false}) {
+    for (int place = 0; place < 2; ++place) {
+      SCOPED_TRACE(std::string(isAdding ? "adding, " : "changing a column, ") +
+                   std::to_string(place));
+      TestView a(10, 10), b(10, 10), c(10, 10), d(10, 10);
+      TableRow first, second, other, added;
+      first.addView(&a, -1, cell());
+      first.addView(&b, -1, cell());
+      second.addView(&c, -1, cell());
+      second.addView(&d, -1, cell());
+      TableLayout inner;
+      inner.addView(&first);
+      inner.addView(&second);
+      TableLayout outer;
+      outer.addView(&other);
+      outer.addView(&inner, place);
+      for (int i = 0; i < 2; ++i) measureAndLayout(outer, 200, 200);
+      ASSERT_EQ(d.getLeft(), 10);
+      if (isAdding) {
+        outer.addView(&added);
+      } else {
+        outer.setColumnStretchable(0, true);
+      }
+      a.wantedWidth = 40;
+      a.requestLayout();
+      measureAndLayout(outer, 200, 200);
+      EXPECT_EQ(b.getLeft(), 40);
+      EXPECT_EQ(d.getLeft(), 40);
+    }
+  }
+}
+
+TEST(TableLayout, HasATableInItForgetTheColumnsItHad) {
+  for (int place = 0; place < 2; ++place) {
+    SCOPED_TRACE(place);
+    TestView a(10, 10);
+    TableRow row, other;
+    row.addView(&a, -1, cell());
+    TableLayout inner;
+    inner.addView(&row);
+    inner.setStretchAllColumns(true);
+    TableLayout outer;
+    outer.addView(&other);
+    outer.addView(&inner, place);
+    measureAndLayout(outer, 100, 100);
+    ASSERT_EQ(a.getWidth(), 100);
+    inner.setStretchAllColumns(false);
+    outer.setColumnShrinkable(0, true);
+    measureAndLayout(outer, 100, 100);
+    EXPECT_EQ(a.getWidth(), 10);
+  }
+}
+
+TEST(TableLayout, HearsOfARowAfterALayoutInItsRequest) {
+  TestView a(10, 10), b(10, 10);
+  TableRow first, second;
+  ImmediateTable table;
+  first.addView(&a, -1, cell());
+  second.addView(&b, -1, cell());
+  table.addView(&first);
+  table.addView(&second);
+  table.layOut();
+  table.setColumnShrinkable(0, true);
+  b.wantedWidth = 40;
+  b.requestLayout();
+  EXPECT_EQ(b.getWidth(), 40);
+  EXPECT_EQ(a.getWidth(), 40);
 }
 
 TEST(TableLayout, HearsOfAColumnThatChangesInItsLayout) {
