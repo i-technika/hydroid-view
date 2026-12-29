@@ -12,8 +12,10 @@ final class HNode {
   private var params: HViewGroup.LayoutParams?
   /// The size a native view came to its group with, for one that has no other.
   private var originalSize = CGSize.zero
-  /// The size it last got from a group.
+  /// The size it last had from a group.
   private var placedSize: CGSize?
+  /// It has not got its place in the group yet, so any size it has is its own.
+  private var isNew = false
 
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
@@ -118,10 +120,19 @@ final class HNode {
   // MARK: - Children
 
   func insert(_ child: HNode, at index: Int) {
-    // One that comes again as it was placed has not got a size of its own since.
-    if let size = child.view?.bounds.size, size != child.placedSize { child.originalSize = size }
     children.insert(child, at: index)
     hydroid_view_group_add(handle, child.handle, Int32(index))
+  }
+
+  /// The view has come to a group, and not only to another place in it.
+  func didArrive() {
+    isNew = true
+    noteOriginalSize()
+  }
+
+  private func noteOriginalSize() {
+    // One that comes again as it was placed has not got a size of its own since.
+    if isNew, let size = view?.bounds.size, size != placedSize { originalSize = size }
   }
 
   func remove(_ child: HNode) {
@@ -147,6 +158,7 @@ final class HNode {
     if let view = view as? HView {
       view.onMeasure(width, height)
     } else if let view = view {
+      noteOriginalSize()
       let size = measureNative(view, width, height)
       hydroid_view_set_measured_dimension(handle, size.width, size.height)
     } else {
@@ -180,9 +192,12 @@ final class HNode {
     let size = CGSize(
       width: max(0, CGFloat(self[HYDROID_VIEW_RIGHT]) - left) / scale,
       height: max(0, CGFloat(self[HYDROID_VIEW_BOTTOM]) - top) / scale)
-    placedSize = size
+    noteOriginalSize()
+    isNew = false
     // Not the frame, which is not to be set on a view with a transform.
     if view.bounds.size != size { view.bounds.size = size }
+    // Some views do not take all of it.
+    placedSize = view.bounds.size
     let anchor = view.layer.anchorPoint
     let center = CGPoint(
       x: left / scale + size.width * anchor.x, y: top / scale + size.height * anchor.y)
@@ -312,8 +327,8 @@ final class HNode {
       guard let font = text.font else { return -1 }
       offset = text.textContainerInset.top + font.ascender
     case let button as UIButton:
-      guard let label = button.titleLabel, label.text?.isEmpty == false else { return -1 }
-      offset = baseline(ofTitle: label, of: button, in: bounds)
+      guard let baseline = baseline(ofTitleOf: button, in: bounds) else { return -1 }
+      offset = baseline
     default: return -1
     }
     return Int32((offset * scale).rounded())
@@ -327,22 +342,23 @@ final class HNode {
     return rect.minY + (rect.height - text.height) / 2 + label.font.ascender
   }
 
-  private func baseline(
-    ofTitle label: UILabel, of button: UIButton, in bounds: CGRect
-  ) -> CGFloat {
-    guard #available(iOS 15, *), let insets = button.configuration?.contentInsets else {
-      let content = button.contentRect(forBounds: bounds)
-      return baseline(of: label, in: button.titleRect(forContentRect: content))
+  private func baseline(ofTitleOf button: UIButton, in bounds: CGRect) -> CGFloat? {
+    var title = CGRect.zero
+    if #available(iOS 15, *), button.configuration != nil {
+      // This has no rects to ask for, so the button has to have its size to tell.
+      UIView.performWithoutAnimation {
+        let size = button.bounds.size
+        button.bounds.size = bounds.size
+        // Not layoutIfNeeded(), which begins with the views around it, and those are being measured.
+        button.layoutSubviews()
+        if let label = button.titleLabel { title = label.convert(label.bounds, to: button) }
+        button.bounds.size = size
+      }
+    } else {
+      title = button.titleRect(forContentRect: button.contentRect(forBounds: bounds))
     }
-    // This has no rects to ask for.
-    let spare = bounds.height - insets.top - insets.bottom - label.font.lineHeight
-    let top: CGFloat
-    switch button.contentVerticalAlignment {
-    case .top: top = 0
-    case .bottom: top = spare
-    default: top = spare / 2
-    }
-    return insets.top + top + label.font.ascender
+    guard let label = button.titleLabel, label.text?.isEmpty == false else { return nil }
+    return baseline(of: label, in: title)
   }
 }
 

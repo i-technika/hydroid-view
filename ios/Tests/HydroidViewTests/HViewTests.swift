@@ -415,6 +415,57 @@ final class HViewTests: XCTestCase {
     assertFrame(plain, 0, 0, 100, 110)
   }
 
+  func testTakesTheSizeAPlainViewIsGivenBeforeItsFirstLayout() {
+    for reorders in [false, true] {
+      let group = HFrameLayout(frame: points(0, 0, 900, 900))
+      let plain = UIView()
+      let other = UIView()
+      group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      group.addSubview(other)
+      plain.frame = points(0, 0, 70, 80)
+      if reorders { group.bringSubviewToFront(plain) }
+      group.layoutIfNeeded()
+      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "reorders: \(reorders)")
+    }
+  }
+
+  func testKeepsTheSizeOfAPlainViewThatOnlyChangesItsPlaceInTheOrder() {
+    let reorders: [(HFrameLayout, UIView, UIView) -> Void] = [
+      { group, plain, _ in group.bringSubviewToFront(plain) },
+      { group, _, other in group.sendSubviewToBack(other) },
+      { group, _, _ in group.exchangeSubview(at: 0, withSubviewAt: 1) },
+    ]
+    for (index, reorder) in reorders.enumerated() {
+      let group = HFrameLayout(frame: points(0, 0, 900, 900))
+      let plain = UIView(frame: points(0, 0, 70, 80))
+      let other = UIView()
+      group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      group.addSubview(other)
+      group.layoutIfNeeded()
+      // As in an animation.
+      plain.bounds.size = points(0, 0, 100, 110).size
+      reorder(group, plain, other)
+      group.setNeedsLayout()
+      group.layoutIfNeeded()
+      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "\(index)")
+    }
+  }
+
+  func testKeepsTheSizeOfAViewThatDoesNotTakeAllItGets() {
+    let column = HLinearLayout(.vertical)
+    let progress = UIProgressView(frame: CGRect(x: 0, y: 0, width: 100, height: 4))
+    let params = HLinearLayout.LayoutParams(width: wrap, height: Int32(20 * scale))
+    column.addView(progress, params)
+    let width = column.intrinsicContentSize.width
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    progress.layoutParams = HLinearLayout.LayoutParams(width: match, height: Int32(20 * scale))
+    column.layoutIfNeeded()
+    XCTAssertEqual(progress.bounds.width, 300)
+    progress.removeFromSuperview()
+    column.addView(progress, params)
+    XCTAssertEqual(column.intrinsicContentSize.width, width)
+  }
+
   func testGivesWidgetsThatTakeAllThereIsASizeWithNoLimit() {
     let widgets: [UIView] = [
       UISlider(frame: CGRect(x: 0, y: 0, width: 70, height: 30)), UIProgressView(), UISearchBar(),
@@ -628,6 +679,24 @@ final class HViewTests: XCTestCase {
         $0.configuration = .plain()
         $0.configuration?.contentInsets.top = 30
       }
+      let image = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in }
+      for (name, edge) in [("top", NSDirectionalRectEdge.top), ("bottom", .bottom)] {
+        add("configuration, image at the \(name)") {
+          $0.configuration = .plain()
+          $0.configuration?.image = image
+          $0.configuration?.imagePlacement = edge
+          $0.configuration?.imagePadding = 8
+        }
+      }
+      add("configuration, subtitle") {
+        $0.configuration = .plain()
+        $0.configuration?.subtitle = "more"
+      }
+      add("configuration, title") {
+        $0.setTitle(nil, for: .normal)
+        $0.configuration = .plain()
+        $0.configuration?.title = "text"
+      }
     }
     for (name, button) in buttons {
       let row = HLinearLayout(.horizontal)
@@ -644,6 +713,50 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(
         textTop + title.font.ascender, label.frame.minY + label.font.ascender, accuracy: 1, name)
     }
+  }
+
+  @available(iOS 15, *)
+  private func makeButtonOfLines() -> UIButton {
+    let button = UIButton(type: .system)
+    button.configuration = .plain()
+    button.configuration?.title = "one two three four five six"
+    return button
+  }
+
+  func testPutsALabelOnTheFirstLineOfAButtonWithMore() throws {
+    guard #available(iOS 15, *) else { throw XCTSkip("There is no configuration") }
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+    let button = makeButtonOfLines()
+    row.addView(button, HLinearLayout.LayoutParams(width: Int32(80 * scale), height: match))
+    let label = makeLabel("text")
+    row.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.layoutIfNeeded()
+    button.layoutIfNeeded()
+    let title = try XCTUnwrap(button.titleLabel)
+    XCTAssertGreaterThan(title.bounds.height, 2 * title.font.lineHeight)
+    let frame = row.convert(title.bounds, from: title)
+    XCTAssertEqual(frame.minY, label.frame.minY, accuracy: 1)
+  }
+
+  /// The button is given a size to find its baseline, in the middle of a measure.
+  func testMeasuresARowWithAButtonOnlyOnceForItsBaseline() throws {
+    guard #available(iOS 15, *) else { throw XCTSkip("There is no configuration") }
+    let outer = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    let row = HLinearLayout(.horizontal)
+    outer.addSubview(row)
+    row.frame = outer.bounds
+    let button = makeButtonOfLines()
+    row.addView(button, HLinearLayout.LayoutParams(width: Int32(80 * scale), height: wrap))
+    let box = Box(10, 10)
+    row.addView(box)
+    // Both still need a layout.
+    let size = row.sizeThatFits(CGSize(width: 300, height: 400))
+    XCTAssertEqual(box.bounds.size, .zero)
+    XCTAssertEqual(button.bounds.size, .zero)
+    outer.layoutIfNeeded()
+    XCTAssertEqual(button.frame.width, 80)
+    XCTAssertEqual(row.sizeThatFits(CGSize(width: 300, height: 400)), size)
   }
 
   // MARK: - HViews in views of UIKit

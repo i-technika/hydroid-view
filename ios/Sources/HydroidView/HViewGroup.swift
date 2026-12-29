@@ -90,6 +90,7 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    subview.hydroidNode.didArrive()
     matchSubviews()
     HView.requestLayoutOfRoots(in: subview)
   }
