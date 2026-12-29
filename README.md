@@ -39,7 +39,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   when the text size or the scale of the screen changes.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
-  it. Call it later from there, as with `DispatchQueue.main.async`.
+  it. Call it later from there, as with `DispatchQueue.main.async`. Only in a layout that a request
+  in the one before led to does it count for all views, and has them laid out once more.
 - In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
   know its width, and has the height of lines that do not wrap. It corrects that at once, also in a
   `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set

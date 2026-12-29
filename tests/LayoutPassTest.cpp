@@ -1552,6 +1552,126 @@ TEST(LayoutPass, KeepsTheSizesOfAParentThatComesLater) {
   EXPECT_EQ(line.getWidth(), 20);
 }
 
+TEST(LayoutPass, ForgetsTheSizesOfAParentAfterALayoutThatThrew) {
+  ActingView text(1), failing(2);
+  FrameLayout group;
+  group.addView(&text, -1, wrap());
+  group.addView(&failing, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&group, -1, wrap());
+  measureAndLayout(root, 100, 100);
+  failing.act(When::Layout, 1, [] { throw std::runtime_error("no"); });
+  failing.requestLayout();
+  root.measure(MeasureSpec::atMost(200), MeasureSpec::atMost(200));
+  EXPECT_THROW(measureAndLayout(root, 100, 100), std::runtime_error);
+  text.wantedWidth = 50;
+  text.requestLayout();
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(group.getWidth(), 50);
+  root.measure(MeasureSpec::atMost(200), MeasureSpec::atMost(200));
+  EXPECT_EQ(group.getMeasuredWidth(), 50);
+  EXPECT_EQ(root.getMeasuredWidth(), 50);
+}
+
+TEST(LayoutPass, ForgetsTheSizesOfAParentThatGotItsPlaceWithNoMeasure) {
+  ActingView text(1), adding(1);
+  FrameLayout group, outer;
+  group.addView(&text, -1, wrap());
+  outer.addView(&group, -1, wrap());
+  measureAndLayout(outer, 100, 100);
+  text.requestLayout();
+  outer.measure(MeasureSpec::atMost(200), MeasureSpec::atMost(200));
+  Root<FrameLayout> root;
+  root.addView(&adding, -1, wrap());
+  measureAndLayout(root, 100, 100);
+  adding.act(When::Layout, 1, [&] {
+    root.addView(&outer, -1, wrap());
+    outer.layout(0, 0, 10, 10);
+  });
+  adding.requestLayout();
+  measureAndLayout(root, 100, 100);
+  ASSERT_TRUE(adding.hasActed());
+  text.wantedWidth = 50;
+  text.requestLayout();
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(group.getWidth(), 50);
+  root.measure(MeasureSpec::atMost(200), MeasureSpec::atMost(200));
+  EXPECT_EQ(group.getMeasuredWidth(), 50);
+}
+
+TEST(LayoutPass, HasNoSecondLayoutAfterItWasInAParent) {
+  ActingView first(1), last(2);
+  Root<FrameLayout> root;
+  root.addView(&first, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] { first.requestLayout(); });
+  last.requestLayout();
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  Root<FrameLayout> outer;
+  outer.addView(&root, -1, wrap());
+  for (int i = 0; i < 2; ++i) measureAndLayout(outer, 200, 200);
+  outer.removeView(&root);
+  first.act(When::Layout, 1, [&] { first.requestLayout(); });
+  first.requestLayout();
+  root.requests = 0;
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(first.hasActed());
+  EXPECT_EQ(root.requests, 0);
+}
+
+TEST(LayoutPass, KeepsTheRequestOfASecondLayoutThatThrew) {
+  ActingView first(1), last(2);
+  FrameLayout group;
+  group.addView(&first, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&group, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] { first.requestLayout(); });
+  last.requestLayout();
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  first.act(When::Layout, 1, [&] {
+    first.wantedWidth = 50;
+    first.requestLayout();
+  });
+  last.act(When::Layout, 1, [] { throw std::runtime_error("no"); });
+  last.requestLayout();
+  EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+  last.requestLayout();
+  for (int i = 0; i < 2; ++i) measureAndLayout(root, 200, 200);
+  EXPECT_EQ(first.getWidth(), 50);
+}
+
+// The group is done by then and has the request, while the view in it has none any more.
+TEST(LayoutPass, KeepsTheRequestOfAViewThatIsLaidOutAgainInASecondLayout) {
+  ActingView first(1), last(2);
+  FrameLayout group;
+  group.addView(&first, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&group, -1, wrap());
+  root.addView(&last, -1, wrap());
+  measureAndLayout(root, 200, 200);
+  last.act(When::Layout, 1, [&] { first.requestLayout(); });
+  last.requestLayout();
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  last.act(When::Layout, 1, [&] {
+    first.wantedWidth = 50;
+    first.requestLayout();
+    first.layout(0, 0, 10, 5);
+  });
+  last.requestLayout();
+  root.requests = 0;
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(last.hasActed());
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  EXPECT_EQ(first.getWidth(), 50);
+}
+
 // Its own platform view has not heard of the request that the group left with.
 TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
   ActingView child(1);

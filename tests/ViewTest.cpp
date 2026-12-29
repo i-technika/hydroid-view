@@ -243,6 +243,32 @@ TEST(View, KeepsTheSizesOfAParentWithNoRequest) {
   EXPECT_EQ(bar.getHeight(), 10);
 }
 
+TEST(View, KeepsTheSizesOfAParentWithNoRequestAfterAMeasure) {
+  const auto params = [](int32_t width, int32_t height) {
+    return std::make_shared<LayoutParams>(width, height);
+  };
+  constexpr int32_t kMatch = LayoutParams::kMatchParent;
+  constexpr int32_t kWrap = LayoutParams::kWrapContent;
+  TestView line(20, 10), hidden(20, 10), text(21, 10);
+  FrameLayout gone, group;
+  gone.addView(&hidden, -1, params(kWrap, kWrap));
+  gone.setVisibility(Visibility::Gone);
+  group.addView(&line, -1, params(kMatch, kWrap));
+  group.addView(&gone, -1, params(kWrap, kWrap));
+  group.addView(&text, -1, params(kWrap, kWrap));
+  LinearLayout column;
+  column.setOrientation(LinearLayout::Orientation::Vertical);
+  column.addView(&group, -1, params(kMatch, kWrap));
+  Root root;
+  root.addView(&column, -1, params(kWrap, kWrap));
+  measureAndLayout(root, 300, 300);
+  ASSERT_EQ(line.getWidth(), 21);
+  root.measure(MeasureSpec::exactly(100), MeasureSpec::exactly(60));
+  hidden.requestLayout();
+  measureAndLayout(root, 300, 300);
+  EXPECT_EQ(line.getWidth(), 21);
+}
+
 TEST(View, DoesNotAskTheRootAgainDuringItsMeasureOrLayout) {
   class Asking : public View {
    protected:

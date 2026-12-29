@@ -273,7 +273,8 @@ void View::layout(Int left, Int top, Int right, Int bottom) {
 }
 
 void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
-  onlyMeasured_ = false;
+  // Another view keeps it for as long as its request, as its sizes stay until that is done with.
+  if (!parent_) onlyMeasured_ = false;
   const uint64_t added = addedInLayout_;
   const ViewGroup* const parent = parent_;
   if (measureNeededBeforeLayout_) {
@@ -289,6 +290,7 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   // elsewhere, where what is in it may have asked for a layout since.
   if (!LayoutRequests::isKept() && parent_ == parent &&
       (!addedInLayout_ || addedInLayout_ == added)) {
+    onlyMeasured_ = false;
     forceLayout_ = false;
     forceMeasure_ = false;
     LayoutRequests::forgetRequestOfRows(*this);

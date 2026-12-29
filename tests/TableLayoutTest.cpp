@@ -9,6 +9,7 @@
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/LinearLayout.h"
 #include "hydroid/view/TableLayout.h"
 #include "hydroid/view/TableRow.h"
 
@@ -465,6 +466,50 @@ TEST(TableLayout, KeepsTheSizesInATableThatHasNoRequest) {
   measureAndLayout(root, 300, 300);
   EXPECT_EQ(view.getWidth(), 20);
   EXPECT_EQ(view.getHeight(), 36);
+}
+
+TEST(TableLayout, KeepsTheSizesOfRowsWithNoRequestAfterAMeasure) {
+  TestView view(20, 26);
+  TableRow row;
+  FrameLayout other;
+  row.addView(&view, -1, cell());
+  TableLayout inner, middle, outer;
+  FrameLayout root;
+  inner.addView(&row, -1, params(kWrap, kWrap));
+  middle.addView(&inner, -1, params(kWrap, kWrap));
+  outer.addView(&middle, -1, params(kWrap, kWrap));
+  outer.addView(&other, -1, params(kWrap, kWrap));
+  root.addView(&outer, -1, params(kWrap, kWrap));
+  measureAndLayout(root, 300, 300);
+  ASSERT_EQ(view.getHeight(), 26);
+  root.measure(MeasureSpec::exactly(160), MeasureSpec::exactly(100));
+  outer.setColumnShrinkable(2, true);
+  measureAndLayout(root, 300, 300);
+  EXPECT_EQ(view.getHeight(), 26);
+}
+
+TEST(TableLayout, MeasuresARowAgainAfterTheTableWasAskedInItsLayout) {
+  TestView line(20, 10), moved(20, 10), last(20, 10);
+  AskingView asking;
+  LinearLayout row;
+  row.addView(&line, -1, params(kMatch, kWrap));
+  TableLayout table;
+  FrameLayout root;
+  table.addView(&row, -1, params(kWrap, kWrap));
+  table.addView(&moved, -1, params(kWrap, kWrap));
+  table.addView(&asking, -1, params(kWrap, kWrap));
+  table.addView(&last, -1, params(kWrap, kWrap));
+  root.addView(&table, -1, params(kWrap, kWrap));
+  measureAndLayout(root, 300, 300);
+  asking.action = [&] { table.requestLayout(); };
+  table.removeView(&moved);
+  row.addView(&moved, -1, params(kWrap, kWrap));
+  measureAndLayout(root, 300, 300);
+  ASSERT_FALSE(asking.action);
+  measureAndLayout(root, 100, 100);
+  root.requestLayout();
+  measureAndLayout(root, 100, 100);
+  EXPECT_EQ(line.getWidth(), 40);
 }
 
 TEST(TableLayout, MeasuresAChildAgainThatWasAskedInTheLayout) {
