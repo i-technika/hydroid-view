@@ -149,11 +149,12 @@ open class HViewGroup: HView {
     let subviews = self.subviews
     let isSame =
       subviews.count == node.children.count
-      && zip(subviews, node.children).allSatisfy { $0 === $1.view }
+      && zip(subviews, node.children).allSatisfy { $0 === $1.view && $0.superview === self }
     if !isSame { matchSubviews() }
   }
 
   /// Gives the core the subviews in the order they have.
+  /// Such moves can leave one among the subviews of two views, and it goes by its `superview` then.
   private func matchSubviews() {
     lastSubview = nil
     var index = 0
