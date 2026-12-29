@@ -838,7 +838,7 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  func testMeasuresAStackThatChangesInAnAnimationButIsNotLaidOutInIt() {
+  func testMeasuresAStackHoweverItChangesInAnAnimation() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
     typealias Made = (host: UIView, column: WatchedColumn, native: UIView, views: [UIView])
@@ -851,6 +851,19 @@ final class HViewTests: XCTestCase {
             made.views[1].isHidden = true
             made.native.requestLayout()
             UIView.performWithoutAnimation { made.host.layoutIfNeeded() }
+          }
+          return made.host
+        }
+      ),
+      (
+        "shown and laid out after one that takes no time", false,
+        { made, _ in
+          made.views[1].isHidden = true
+          made.native.requestLayout()
+          made.host.layoutIfNeeded()
+          UIView.animate(withDuration: 0) {
+            made.views[1].isHidden = false
+            made.native.requestLayout()
           }
           return made.host
         }

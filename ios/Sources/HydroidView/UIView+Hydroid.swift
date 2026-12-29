@@ -56,8 +56,10 @@ extension UIView {
   /// `setNeedsLayout()` on the group.
   public func requestLayout() {
     // This may be the only time that is in the animation something was hidden in. Without one the
-    // stacks are asked before they are measured, once for all requests.
-    if UIView.inheritedAnimationDuration > 0 && !HNode.isLayingOut(self) {
+    // stacks are asked before they are measured, once for all requests. One that takes no time or is
+    // of SwiftUI has no `inheritedAnimationDuration`, but does have an action.
+    let isInAnimation = !(action(for: layer, forKey: "position") is NSNull)
+    if isInAnimation && !HNode.isLayingOut(self) {
       hydroidNode.noteHiddenInStacks(evenIfSame: true)
     }
     hydroid_view_request_layout(hydroidNode.handle)
