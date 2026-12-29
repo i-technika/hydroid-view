@@ -285,8 +285,13 @@ private struct CellKind {
 @MainActor
 private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
   let kind: CellKind
+  /// Whether a cell gets a new view for each row.
+  let makesNewViews: Bool
 
-  init(_ kind: CellKind) { self.kind = kind }
+  init(_ kind: CellKind, makesNewViews: Bool = false) {
+    self.kind = kind
+    self.makesNewViews = makesNewViews
+  }
 
   func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
   func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
@@ -305,6 +310,7 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
   }
 
   private func show(_ row: Int, in content: UIView) {
+    if makesNewViews { for view in content.subviews { view.removeFromSuperview() } }
     if content.subviews.isEmpty {
       let view = kind.make()
       content.addSubview(view)
@@ -349,6 +355,16 @@ private func fill(_ view: UIView, with content: UIView) {
     content.topAnchor.constraint(equalTo: view.topAnchor),
     content.bottomAnchor.constraint(equalTo: view.bottomAnchor),
   ])
+}
+
+/// Has a height of its own, which it gets from the one it would have.
+private class ColumnWithHeight: HLinearLayout {
+  var ownHeight: (CGFloat) -> CGFloat = { $0 }
+
+  override var intrinsicContentSize: CGSize {
+    let size = super.intrinsicContentSize
+    return CGSize(width: size.width, height: ownHeight(size.height))
+  }
 }
 
 /// Leaves its size to its constraints, unlike those of UIKit.
@@ -618,6 +634,65 @@ final class HViewTests: XCTestCase {
     Card(name: "ends before", fills: false),
     Card(name: "control", inControl: true),
   ]
+
+  /// It resists just as much as the label, which could take its room when it is measured again.
+  func testLeavesItsWidthToWhatIsNextToALabelThatWraps() {
+    func makeIcon() -> UIView {
+      UIImageView(
+        image: UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in })
+    }
+    func makeCard(_ views: [UIView]) -> UIView {
+      let card = UIView()
+      var before = card.leadingAnchor
+      for view in views {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(view)
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: before, constant: 10),
+          view.topAnchor.constraint(equalTo: card.topAnchor),
+          card.bottomAnchor.constraint(greaterThanOrEqualTo: view.bottomAnchor),
+        ])
+        before = view.trailingAnchor
+      }
+      card.trailingAnchor.constraint(equalTo: before, constant: 10).isActive = true
+      return card
+    }
+    func makeStack(_ views: [UIView]) -> UIView {
+      let stack = UIStackView(arrangedSubviews: views)
+      stack.alignment = .top
+      return stack
+    }
+    let makers: [(String, ([UIView]) -> UIView)] = [("card", makeCard), ("stack", makeStack)]
+    let others: [(String, () -> UIView)] = [("switch", { UISwitch() }), ("icon", makeIcon)]
+    for (container, make) in makers {
+      for (kind, makeOther) in others {
+        for isFirst in [true, false] {
+          for width in [match, wrap] {
+            let label = makeLabel(String(repeating: "many words ", count: 12))
+            let other = makeOther()
+            let native = make(isFirst ? [other, label] : [label, other])
+            let group = HLinearLayout(.vertical)
+            group.addView(native, HLinearLayout.LayoutParams(width: width, height: wrap))
+            let name = "\(kind) in a \(container), \(isFirst ? "first" : "last"), \(width)"
+            for (index, room) in ([300, 300, 500, 500, 300, 200, 500] as [CGFloat]).enumerated() {
+              group.frame = CGRect(x: 0, y: 0, width: room, height: 800)
+              native.requestLayout()
+              group.layoutIfNeeded()
+              // UIKit alone chooses one of them the first time, when the label has no width yet.
+              if index == 0 { continue }
+              // It may get what the lines of the label leave, if it does not hug its content more.
+              XCTAssertGreaterThan(
+                other.bounds.width, other.intrinsicContentSize.width - 2, "\(name), \(index)")
+              let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+              XCTAssertEqual(native.bounds.height, height, accuracy: 1, "\(name), \(index)")
+            }
+            let resistance = label.contentCompressionResistancePriority(for: .horizontal)
+            XCTAssertEqual(resistance, .defaultHigh, name)
+          }
+        }
+      }
+    }
+  }
 
   /// The label had the width of its text before, or of the group.
   func testMeasuresACardWithALabelForItsTextAndRoomOfNow() {
@@ -1725,6 +1800,32 @@ final class HViewTests: XCTestCase {
             }, height: { height(text($0), $1) * 2 }))
       }
     }
+    for (kind, width) in [("match", match), ("wrap", wrap)] {
+      kinds.append(
+        CellKind(
+          name: "a label in a card that may be wider, \(kind)",
+          make: {
+            let card = UIView()
+            let label = self.makeLabel("")
+            label.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(label)
+            NSLayoutConstraint.activate([
+              label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+              card.trailingAnchor.constraint(
+                greaterThanOrEqualTo: label.trailingAnchor, constant: 10),
+              label.topAnchor.constraint(equalTo: card.topAnchor),
+              label.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            ])
+            let column = HLinearLayout(.vertical)
+            column.addView(card, HLinearLayout.LayoutParams(width: width, height: wrap))
+            return column
+          },
+          show: { column, row in
+            let card = column.subviews[0]
+            (card.subviews[0] as! UILabel).text = ownText(row)
+            card.requestLayout()
+          }, height: { height(ownText($0), $1 - 20) }))
+    }
     return kinds
   }
 
@@ -1814,6 +1915,201 @@ final class HViewTests: XCTestCase {
     constraint.priority = UILayoutPriority(100)
     constraint.isActive = true
     XCTAssertEqual(fitting(cell.contentView), 70)
+  }
+
+  func testSizesACellForTheHeightASubclassHas() {
+    let text = String(repeating: "many words ", count: 20)
+    let height = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    let heights: [(name: String, of: (CGFloat) -> CGFloat, expected: CGFloat)] = [
+      ("the same", { $0 }, height),
+      ("less", { _ in 44 }, 44),
+      ("more", { _ in 200 }, 200),
+      ("with room", { $0 + 20 }, height + 20),
+    ]
+    for (name, ownHeight, expected) in heights {
+      let rows = heightsOfRows {
+        let column = ColumnWithHeight(.vertical)
+        column.ownHeight = ownHeight
+        column.addView(
+          self.makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
+        return column
+      }
+      for row in rows { XCTAssertEqual(row, expected, accuracy: 1, name) }
+    }
+  }
+
+  func testLeavesTheHeightOfACellToConstraintsForASubclassWithNone() {
+    let cell = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
+    let column = ColumnWithHeight(.vertical)
+    column.addView(
+      makeLabel(String(repeating: "many words ", count: 20)),
+      HLinearLayout.LayoutParams(width: match, height: wrap))
+    fill(cell.contentView, with: column)
+    let constraint = column.heightAnchor.constraint(equalToConstant: 70)
+    constraint.priority = UILayoutPriority(100)
+    constraint.isActive = true
+    func height() -> CGFloat {
+      cell.contentView.systemLayoutSizeFitting(
+        CGSize(width: 300, height: 0), withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel
+      ).height
+    }
+    let own = height()
+    XCTAssertGreaterThan(own, 100)
+    column.ownHeight = { _ in UIView.noIntrinsicMetric }
+    column.requestLayout()
+    XCTAssertEqual(height(), 70)
+    column.ownHeight = { $0 }
+    column.requestLayout()
+    XCTAssertEqual(height(), own)
+  }
+
+  /// Nothing tells the layout that the card it is in has another cell, which has its size already.
+  func testSizesACellThatGetsACardFromElsewhere() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    let path = IndexPath(row: 0, section: 0)
+    func check(
+      _ name: String, _ view: UIView, from width: CGFloat, cell: () -> UIView?, update: () -> Void
+    ) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+      window.isHidden = false
+      view.frame = CGRect(x: 0, y: 0, width: 300, height: 800)
+      window.addSubview(view)
+      let card = UIView()
+      fill(card, with: makeColumn(text))
+      let place = UIView(frame: CGRect(x: 0, y: 0, width: width, height: 400))
+      window.addSubview(place)
+      fill(place, with: card)
+      window.layoutIfNeeded()
+      let name = "\(name), from \(width)"
+      guard let before = cell() else { return XCTFail(name) }
+      XCTAssertLessThan(before.frame.height, 50, name)
+      let content =
+        (before as? UITableViewCell)?.contentView
+        ?? (before as? UICollectionViewCell)?.contentView
+      fill(content ?? before, with: card)
+      update()
+      view.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+      view.layoutIfNeeded()
+      XCTAssertEqual(cell()?.frame.height ?? 0, expected, accuracy: 1, name)
+    }
+    let rows = Rows { self.makeLabel("row") }
+    let items = Items { self.makeLabel("row") }
+    for updates in [false, true] {
+      for width in [500, 200] as [CGFloat] {
+        // UIKit has a list hear of a new size in a layout two times only, so this is a new one.
+        let table = UITableView()
+        table.dataSource = rows
+        check(
+          "table, \(updates)", table, from: width, cell: { table.cellForRow(at: path) },
+          update: {
+            if !updates { return }
+            table.beginUpdates()
+            table.endUpdates()
+          })
+        let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+        view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+        view.dataSource = items
+        check(
+          "collection, \(updates)", view, from: width, cell: { view.cellForItem(at: path) },
+          update: { if updates { view.performBatchUpdates(nil) } })
+      }
+    }
+  }
+
+  /// UIKit only listens to a cell the first two times in a list, so a layout is not to tell it of a
+  /// height it has already.
+  func testLeavesTheTimesACellIsHeardToTheApp() {
+    let text = String(repeating: "many words ", count: 20)
+    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
+    func check(_ name: String, _ view: UIScrollView, cell: (Int) -> UIView?, show: (Int) -> Void) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+      window.isHidden = false
+      view.frame = window.bounds
+      window.addSubview(view)
+      window.layoutIfNeeded()
+      for row in [45, 0] {
+        show(row)
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      }
+      for row in [1, 2] {
+        let content =
+          (cell(row) as? UITableViewCell)?.contentView
+          ?? (cell(row) as? UICollectionViewCell)?.contentView
+        guard let label = content?.subviews.first?.subviews.first as? UILabel else {
+          return XCTFail("\(name), \(row)")
+        }
+        label.text = text
+        label.requestLayout()
+        cell(row)?.invalidateIntrinsicContentSize()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        XCTAssertEqual(
+          cell(row)?.frame.height ?? 0, expected, accuracy: 1, "\(name), \(row)")
+      }
+    }
+    // It has had a width before it is in a cell.
+    let kind = CellKind(
+      name: "with a frame",
+      make: {
+        let column = self.makeColumn("row")
+        column.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+        return column
+      }, show: { _, _ in }, height: { _, _ in 0 })
+    for makesNewViews in [false, true] {
+      let rows = ReusedRows(kind, makesNewViews: makesNewViews)
+      let table = UITableView()
+      table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+      table.dataSource = rows
+      check(
+        "table, \(makesNewViews)", table,
+        cell: { table.cellForRow(at: IndexPath(row: $0, section: 0)) },
+        show: {
+          table.scrollToRow(at: IndexPath(row: $0, section: 0), at: .top, animated: false)
+        })
+      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = rows
+      check(
+        "collection, \(makesNewViews)", view,
+        cell: { view.cellForItem(at: IndexPath(item: $0, section: 0)) },
+        show: {
+          view.scrollToItem(at: IndexPath(item: $0, section: 0), at: .top, animated: false)
+        })
+    }
+  }
+
+  /// With the view it is in, which stays the same one.
+  func testHasItsHeightAgainOnceItLeavesACell() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    window.isHidden = false
+    let column = makeColumn(String(repeating: "many words ", count: 20))
+    let box = UIView()
+    fill(box, with: column)
+    let cell = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    window.addSubview(cell)
+    fill(cell.contentView, with: box)
+    cell.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 2)
+    box.removeFromSuperview()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+    fill(window, with: box)
+    window.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+    // In the same window, and at once.
+    fill(cell.contentView, with: box)
+    column.requestLayout()
+    cell.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 2)
+    fill(window, with: box)
+    column.requestLayout()
+    window.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
   }
 
   private func makeListLayout() -> UICollectionViewLayout {

@@ -47,7 +47,9 @@ final class HCellSizer: UILabel {
   override var intrinsicContentSize: CGSize {
     var size = super.intrinsicContentSize
     // As that of the view, which leaves its size to the constraints if there is nothing in it.
-    if size.height == 0 && !(view is HViewGroup) { size.height = UIView.noIntrinsicMetric }
+    if size.height == 0, !(view is HViewGroup) || view?.leavesHeightToConstraints == true {
+      size.height = UIView.noIntrinsicMetric
+    }
     return size
   }
 

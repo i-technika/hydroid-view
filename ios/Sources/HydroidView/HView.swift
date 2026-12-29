@@ -250,6 +250,10 @@ open class HView: UIView {
   /// This view is asked for its size without what is around it, where the sizer is.
   private var isFittingAlone = false
 
+  /// Whether this view got its sizer after it was laid out elsewhere, and was not laid out since. The
+  /// cell may have its size already, with the height this view had for the width there.
+  private var hasNewSizer = false
+
   private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
 
   /// Whether constraints place this view in a cell. That asks the views right in it for their size
@@ -265,12 +269,14 @@ open class HView: UIView {
     if needsSizer == hasSizer && needsSizer == (sizer != nil) { return }
     sizer?.removeFromSuperview()
     sizer = needsSizer ? HCellSizer(for: self) : nil
+    hasNewSizer = needsSizer && hasWidth && bounds.width > 0
     super.invalidateIntrinsicContentSize()
   }
 
   /// An app may still be about to say that constraints place the view.
   private func updateSizerLater() {
-    if sizer != nil && !hasSizer { updateSizer() }
+    // It may have left the cell in the view it is in.
+    if sizer != nil && (!hasSizer || enclosingCell == nil) { updateSizer() }
     if isLayoutRoot && enclosingCell != nil { setNeedsUpdateConstraints() }
   }
 
@@ -326,9 +332,27 @@ open class HView: UIView {
       width < 100_000
       ? HMeasureSpec(size: width.nearestPixels(scale), mode: .exactly) : .unspecified
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
-    return CGSize(
+    var size = CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
+    let getter = #selector(getter: UIView.intrinsicContentSize)
+    if HNode.lastOverride(of: getter, in: self) != HView.self {
+      // One of the app may have another height, and may get that from the one here.
+      sizeForSizer = CGSize(
+        width: intrinsicSide(node.measuredWidth) / scale,
+        height: intrinsicSide(node.measuredHeight) / scale)
+      let height = intrinsicContentSize.height
+      sizeForSizer = nil
+      leavesHeightToConstraints = height < 0
+      size.height = max(height, 0)
+    }
+    return size
   }
+
+  /// Whether a class of the app had no height in the last `sizeInCell(for:)`.
+  private(set) var leavesHeightToConstraints = false
+
+  /// What `intrinsicContentSize` is while the sizer asks for it.
+  private var sizeForSizer: CGSize?
 
   /// The direction this view had when it was last laid out by itself.
   private var wasLaidOutRtl = false
@@ -373,6 +397,17 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    // Nothing tells this view that one it is in has gone to or from a cell in the same window.
+    let hadSizer = hasSizer
+    updateSizer()
+    // One that has the right height is not told, as UIKit only listens the first two times in a list,
+    // and the app may need those. The separator of a table takes a pixel of the height.
+    if (hasSizer && !hadSizer) || hasNewSizer,
+      abs(sizeInCell(for: bounds.width).height - bounds.height) * pixelScale > 1.5
+    {
+      invalidateSizeOfEnclosingCell()
+    }
+    hasNewSizer = false
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
@@ -418,6 +453,7 @@ open class HView: UIView {
 
   open override var intrinsicContentSize: CGSize {
     guard isLayoutRoot else { return super.intrinsicContentSize }
+    if let size = sizeForSizer { return size }
     updateInheritedDirection()
     let scale = pixelScale
     let most = preferredMaxLayoutWidth.pixels(scale)
