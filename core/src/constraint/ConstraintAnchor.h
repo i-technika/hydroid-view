@@ -34,6 +34,8 @@ class ConstraintAnchor {
   void connect(ConstraintAnchor* anchor, int32_t newMargin, int32_t newGoneMargin = kNoGoneMargin);
   // Forgets those connected to it too, though they stay so.
   void reset();
+  // Leaves the target, with those connected to this one and the margins as they are.
+  void disconnect();
   bool isValidConnection(const ConstraintAnchor& anchor) const;
 
   ConstraintAnchor* getTarget() const { return target_; }
@@ -60,8 +62,6 @@ class ConstraintAnchor {
   SolverVariable solverVariable;
 
  private:
-  void disconnect();
-
   ConstraintAnchor* target_ = nullptr;
   std::vector<ConstraintAnchor*> dependents_;
   // All that have this one as their target.
