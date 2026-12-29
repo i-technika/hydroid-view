@@ -185,6 +185,16 @@ private class MovingGroup: HFrameLayout {
   }
 }
 
+/// Does something as a view leaves it.
+private class Losing: HLinearLayout {
+  var onRemove: ((Losing) -> Void)?
+
+  override func willRemoveSubview(_ subview: UIView) {
+    super.willRemoveSubview(subview)
+    onRemove?(self)
+  }
+}
+
 /// Does something once after it was measured or laid out.
 private class ActingLayout: HLinearLayout {
   var onMeasured: (() -> Void)?
@@ -1803,6 +1813,48 @@ final class HViewTests: XCTestCase {
     XCTAssertTrue(group.node.children.isEmpty)
   }
 
+  /// As to animate that. The one that leaves is still among the subviews then.
+  func testLaysOutTheOthersAsOneLeaves() {
+    for isNative in [true, false] {
+      for replaces in [false, true] {
+        let message = "native: \(isNative), replaces: \(replaces)"
+        let row = Losing(.horizontal)
+        row.frame = points(0, 0, 900, 90)
+        let views = (0..<3).map { _ in isNative ? UIView() : HView() }
+        for view in views {
+          row.addView(view, HLinearLayout.LayoutParams(width: 50, height: 30))
+        }
+        row.layoutIfNeeded()
+        assertFrame(views[2], 100, 0, 50, 30)
+
+        let new = UIView()
+        new.layoutParams = HLinearLayout.LayoutParams(width: 20, height: 30)
+        let left: CGFloat = replaces ? 20 : 0
+        row.onRemove = {
+          if replaces { $0.insertSubview(new, at: 0) }
+          $0.layoutIfNeeded()
+          self.assertFrame(views[1], left, 0, 50, 30)
+          self.assertFrame(views[2], left + 50, 0, 50, 30)
+        }
+        views[0].removeFromSuperview()
+        row.onRemove = nil
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews, message)
+        for _ in 0..<2 {
+          row.layoutIfNeeded()
+          assertFrame(views[1], left, 0, 50, 30)
+          runMainQueue()
+        }
+
+        // It may come back at once.
+        row.addSubview(views[0])
+        views[0].removeFromSuperview()
+        row.addSubview(views[0])
+        row.layoutIfNeeded()
+        assertFrame(views[0], left + 100, 0, 50, 30)
+      }
+    }
+  }
+
   func testKeepsTheSubviewsOfGroupsAsOthersMoveOnTheWay() {
     var numbers = Numbers(state: 1)
     func below(_ end: Int) -> Int { Int.random(in: 0..<end, using: &numbers) }
@@ -1819,6 +1871,7 @@ final class HViewTests: XCTestCase {
         switch below(5) {
         case 0: view.removeFromSuperview()
         case 1: place.insertSubview(view, at: below(place.subviews.count + 1))
+        case 2 where round % 2 == 1: place.layoutIfNeeded()
         default: place.addSubview(view)
         }
       }
@@ -1833,7 +1886,10 @@ final class HViewTests: XCTestCase {
         moves.left = (0..<below(8)).map { _ in below(2) == 0 ? move : {} }
         move()
         moves.left = []
+        // One that came back to a group as it left it is only heard of then.
+        runMainQueue()
         for group in groups {
+          if round % 2 == 1 { group.requestLayout() }
           group.layoutIfNeeded()
           // UIKit itself may have one in two of them after that.
           let subviews = group.subviews.filter { $0.superview === group }

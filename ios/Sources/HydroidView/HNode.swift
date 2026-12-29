@@ -124,10 +124,9 @@ final class HNode {
     if child.parent !== self { child.didArrive() }
     // The view may have come to another group on its way in, and the core has it only in one.
     child.parent?.remove(child)
-    let place = min(index, children.count)
     child.parent = self
-    children.insert(child, at: place)
-    hydroid_view_group_add(handle, child.handle, Int32(place))
+    children.insert(child, at: index)
+    hydroid_view_group_add(handle, child.handle, Int32(index))
   }
 
   /// UIKit does not tell a group that a view leaves which was added to it on its way to another

@@ -94,6 +94,10 @@ open class HViewGroup: HView {
   /// The one that is being added after all others, unless it has the subviews change on its way.
   private weak var lastSubview: UIView?
 
+  /// Those that are being removed. They are still among the subviews in `willRemoveSubview`, and
+  /// nothing tells when they no longer are.
+  private var leaving: [ObjectIdentifier: HNode] = [:]
+
   open override func addSubview(_ view: UIView) {
     // One that is in this view already only comes to the front.
     lastSubview = view.superview === self ? nil : view
@@ -103,6 +107,7 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    leaving[ObjectIdentifier(subview.hydroidNode)] = nil
     // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
     // with many. One that moves itself on its way in comes here again, and is not the last then.
     let isLast = subview === lastSubview
@@ -120,9 +125,32 @@ open class HViewGroup: HView {
     super.willRemoveSubview(subview)
     lastSubview = nil
     node.remove(subview.hydroidNode)
+    noteLeaving(subview.hydroidNode)
     HView.requestLayoutOfRoots(in: subview)
     // Those have it requested as well, but it is still in this view and does not tell UIKit.
     if subview is HView { subview.setNeedsLayout() }
+  }
+
+  private func noteLeaving(_ child: HNode) {
+    if leaving.isEmpty {
+      // Not this view, which UIKit may call as it is deallocated, when nothing can refer to it.
+      DispatchQueue.main.async { [node] in (node.view as? HViewGroup)?.finishLeaving() }
+    }
+    leaving[ObjectIdentifier(child)] = child
+  }
+
+  private func finishLeaving() {
+    // One that was added to this view again on its way out may still be in it.
+    let isBack = leaving.values.contains { $0.view?.superview === self }
+    leaving = [:]
+    if isBack { requestLayout() }
+  }
+
+  /// Whether the core is to have it. Moves on the way of others can leave a view among the subviews
+  /// of two, and it goes by its `superview` then.
+  private func isChild(_ subview: UIView) -> Bool {
+    subview.superview === self
+      && (leaving.isEmpty || leaving[ObjectIdentifier(subview.hydroidNode)] == nil)
   }
 
   open override func bringSubviewToFront(_ view: UIView) {
@@ -141,21 +169,21 @@ open class HViewGroup: HView {
   }
 
   /// Before each measure, as UIKit does not tell of all changes where views are added to one group
-  /// on their way to another.
+  /// on their way to another. A view of UIKit that this one was laid out with in between keeps its
+  /// room until this one is measured again.
   func matchSubviewsIfNeeded() {
     let subviews = self.subviews
     let isSame =
       subviews.count == node.children.count
-      && zip(subviews, node.children).allSatisfy { $0 === $1.view && $0.superview === self }
+      && zip(subviews, node.children).allSatisfy { $0 === $1.view && isChild($0) }
     if !isSame { matchSubviews() }
   }
 
   /// Gives the core the subviews in the order they have.
-  /// Such moves can leave one among the subviews of two views, and it goes by its `superview` then.
   private func matchSubviews() {
     lastSubview = nil
     var index = 0
-    for subview in subviews where subview.superview === self {
+    for subview in subviews where isChild(subview) {
       let child = subview.hydroidNode
       if index >= node.children.count || node.children[index] !== child {
         insertNode(of: subview, at: index)
@@ -166,8 +194,6 @@ open class HViewGroup: HView {
   }
 
   private func insertNode(of subview: UIView, at index: Int) {
-    // It may have gone on to another view on its way in.
-    guard subview.superview === self else { return }
     let child = subview.hydroidNode
     if let params = child.layoutParams {
       if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
