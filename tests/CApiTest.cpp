@@ -139,6 +139,16 @@ TEST(CApi, HasTheLayoutParamsOfTheParent) {
   EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_WIDTH), 5);
   EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_LEFT_MARGIN), 7);
 
+  // Its start margin is still set, and that of the end is 0 then.
+  hydroid_view_params_set_margins(frame, 1, 2, 3, 4);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_RIGHT_MARGIN), 3);
+  hydroid_view_set_layout_params(child.view, frame);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_LEFT_MARGIN), 7);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_TOP_MARGIN), 2);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_RIGHT_MARGIN), 0);
+  EXPECT_EQ(hydroid_view_params_get_int(frame, HYDROID_VIEW_PARAMS_BOTTOM_MARGIN), 4);
+  hydroid_view_params_set_margins(frame, 0, 0, 0, 0);
+
   hydroid_view_params_set_int(frame, HYDROID_VIEW_PARAMS_GRAVITY, 0x55);
   hydroid_view_set_layout_params(child.view, frame);
   hydroid_view_layout_params* again = hydroid_view_get_layout_params(child.view);
