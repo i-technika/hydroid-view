@@ -18,7 +18,7 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
 
-  /// What was hidden in the stacks in the view as `noteHiddenInStacks()` last looked.
+  /// What was hidden in the `stacks(in:)` the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
   /// The roots whose layouts are running, the innermost one last.
@@ -350,7 +350,7 @@ final class HNode {
     return solve(min(wanted, most ?? wanted))
   }
 
-  /// Has the stacks in a view of UIKit leave out what is hidden in them now. In an animation one only
+  /// Has the stacks of a view of UIKit leave out what is hidden in them now. In an animation one only
   /// does so once it is measured itself or laid out. If the view around it is measured before that,
   /// it keeps the room for good. Not by a layout, as that may come back to the group that measures.
   func noteHiddenInStacks() {
@@ -365,12 +365,11 @@ final class HNode {
     }
   }
 
-  /// The stacks in the view, the innermost ones first, as far down as `labelsThatWrap(in:)` looks.
+  /// The stacks in the view and the view if it is one, the innermost ones first, as far down as
+  /// `labelsThatWrap(in:)` looks.
   private static func stacks(in view: UIView) -> [UIStackView] {
     if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return [] }
-    return view.subviews.flatMap { subview in
-      stacks(in: subview) + [subview].compactMap { $0 as? UIStackView }
-    }
+    return view.subviews.flatMap { stacks(in: $0) } + [view].compactMap { $0 as? UIStackView }
   }
 
   /// Whether there is a stack around the label, up to this view.
