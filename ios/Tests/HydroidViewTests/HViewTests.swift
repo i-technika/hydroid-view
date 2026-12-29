@@ -842,10 +842,10 @@ final class HViewTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
     typealias Made = (host: UIView, column: WatchedColumn, native: UIView, views: [UIView])
-    // They give the view that the stack is in then.
-    let ways: [(String, (Made, Made) -> UIView)] = [
+    // Whether the button is hidden in the end, and they give the view that the stack is in then.
+    let ways: [(String, Bool, (Made, Made) -> UIView)] = [
       (
-        "laid out without",
+        "laid out without", true,
         { made, _ in
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
@@ -856,7 +856,7 @@ final class HViewTests: XCTestCase {
         }
       ),
       (
-        "asked again after it",
+        "asked again after it", true,
         { made, _ in
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
@@ -871,7 +871,7 @@ final class HViewTests: XCTestCase {
         }
       ),
       (
-        "to another layout",
+        "to another layout", true,
         { made, other in
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
@@ -882,14 +882,63 @@ final class HViewTests: XCTestCase {
           return other.host
         }
       ),
+      (
+        "only the group asked", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            made.column.setNeedsLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "asked before", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.native.requestLayout()
+            made.views[1].isHidden = true
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "shown after it was hidden without asking", false,
+        { made, _ in
+          made.views[1].isHidden = true
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = false
+            made.native.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "hidden after it was shown without asking", true,
+        { made, _ in
+          made.views[1].isHidden = true
+          made.native.requestLayout()
+          made.host.layoutIfNeeded()
+          made.views[1].isHidden = false
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            made.native.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
     ]
     for kind in StackKind.allCases {
       for isByFrame in [true, false] {
-        for (name, change) in ways {
+        for (name, isHidden, change) in ways {
           let made = [0, 1, 2].map { _ in makeStack(kind, width: match, isByFrame: isByFrame) }
           let (first, other, fresh) = (made[0], made[1], made[2])
           other.native.removeFromSuperview()
-          fresh.views[1].isHidden = true
+          fresh.views[1].isHidden = isHidden
           for each in made {
             window.addSubview(each.host)
             each.host.layoutIfNeeded()

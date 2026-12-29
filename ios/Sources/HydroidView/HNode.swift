@@ -353,12 +353,14 @@ final class HNode {
   /// Has the stacks of a view of UIKit leave out what is hidden in them now. In an animation one only
   /// does so once it is measured itself or laid out. If the view around it is measured before that,
   /// it keeps the room for good. Not by a layout, as that may come back to the group that measures.
-  func noteHiddenInStacks() {
+  /// Nothing says what was hidden or shown since the last time, if it is as it was then. So they can
+  /// be asked anyway.
+  func noteHiddenInStacks(evenIfSame: Bool = false) {
     guard let view = view, !(view is HView) else { return }
     let stacks = HNode.stacks(in: view)
     let hidden = Set(
       stacks.flatMap { $0.arrangedSubviews }.filter { $0.isHidden }.map { ObjectIdentifier($0) })
-    if hidden == hiddenInStacks { return }
+    if hidden == hiddenInStacks && !evenIfSame { return }
     hiddenInStacks = hidden
     for stack in stacks {
       _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
