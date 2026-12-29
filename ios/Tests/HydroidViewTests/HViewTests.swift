@@ -1649,6 +1649,58 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// However often that is before the main queue runs again.
+  func testLaysOutACardAtOnceEachTimeItChanges() {
+    let window = UIWindow(frame: points(0, 0, 900, 3000))
+    window.isHidden = false
+    let group = HFrameLayout(frame: window.bounds)
+    window.addSubview(group)
+    func words(_ count: Int) -> String {
+      Array(repeating: "words", count: count).joined(separator: " ")
+    }
+    func height(_ text: String, _ width: CGFloat) -> CGFloat {
+      makeLabel(text).sizeThatFits(CGSize(width: width, height: 9000)).height
+    }
+    func makeRow(_ text: String) -> HFrameLayout {
+      let row = HFrameLayout()
+      row.addView(makeLabel(text), HFrameLayout.LayoutParams(width: match, height: wrap))
+      return row
+    }
+
+    // Another card.
+    for number in 0..<30 {
+      let text = words(1 + number % 7 * 9)
+      let card = UIView()
+      fill(card, with: makeRow(text))
+      for view in group.subviews { view.removeFromSuperview() }
+      group.addView(card, HFrameLayout.LayoutParams(width: match, height: wrap))
+      window.layoutIfNeeded()
+      XCTAssertEqual(card.frame.height, height(text, 900 / scale), accuracy: 1, "card \(number)")
+    }
+
+    // The same one, in which only a constraint changes, so just the view in it asks for a layout.
+    let text = words(20)
+    let row = makeRow(text)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    let card = UIView()
+    card.addSubview(row)
+    let width = row.widthAnchor.constraint(equalToConstant: 100)
+    NSLayoutConstraint.activate([
+      width,
+      row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      row.topAnchor.constraint(equalTo: card.topAnchor),
+      row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    group.addView(card, HFrameLayout.LayoutParams(width: match, height: wrap))
+    for number in 0..<30 {
+      width.constant = CGFloat(100 + number % 4 * 40)
+      window.layoutIfNeeded()
+      XCTAssertEqual(
+        card.frame.height, height(text, width.constant), accuracy: 1, "width \(number)")
+      if number > 15 { runMainQueue() }
+    }
+  }
+
   /// No layout comes after that by itself, as one does after the measuring for it.
   func testHearsOfARequestWhileOnlyItsSizeIsAskedFor() {
     let sizes: [(String, (UIView) -> Void)] = [
