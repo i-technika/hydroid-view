@@ -275,21 +275,25 @@ final class HNode {
         verticalFittingPriority: .fittingSizeLevel)
     }
     if !isWidthExact {
-      let wanted = widthForWrappedLabels(of: view) { solve(width: nil).width }
-      if let wanted = wanted { return solve(width: min(wanted, width ?? wanted)) }
+      let size = sizeForWrappedLabels(of: view, most: width) { solve(width: $0) }
+      if let size = size { return size }
     }
     var size = solve(width: isWidthExact ? width : nil)
     if let width = width, size.width > width { size = solve(width: width) }
     return size == .zero ? originalSize : size
   }
 
-  /// The width a view wants that has labels in it with more text than they had room for, or nil if it
-  /// has none. A label that was measured or laid out has the size of its lines as they were wrapped
-  /// for the width of then, so it is given that of its text here.
-  private func widthForWrappedLabels(of view: UIView, solve: () -> CGFloat) -> CGFloat? {
+  /// The size of a view that has labels in it with more text than they had room for, or nil if it has
+  /// none. A label that was measured or laid out has the size of its lines as they were wrapped for
+  /// the width of then, so it is given that of its text here.
+  private func sizeForWrappedLabels(
+    of view: UIView, most: CGFloat?, solve: (CGFloat?) -> CGSize
+  ) -> CGSize? {
     func room(of label: UILabel, _ width: CGFloat) -> NSLayoutConstraint {
       let room = label.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
-      room.priority = label.contentCompressionResistancePriority(for: .horizontal)
+      // As strong as the size of the label itself, which never breaks a constraint of the app.
+      let resistance = label.contentCompressionResistancePriority(for: .horizontal).rawValue
+      room.priority = UILayoutPriority(min(resistance, UILayoutPriority.required.rawValue - 1))
       return room
     }
     func width(of label: UILabel, in most: CGFloat) -> CGFloat {
@@ -299,26 +303,36 @@ final class HNode {
       width(of: $0, in: .greatestFiniteMagnitude) > $0.preferredMaxLayoutWidth
     }
     if labels.isEmpty { return nil }
+    // They would hug the lines of then.
+    let hugging = labels.map { $0.contentHuggingPriority(for: .horizontal) }
+    for label in labels { label.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal) }
     var rooms = labels.map { room(of: $0, width(of: $0, in: .greatestFiniteMagnitude)) }
     NSLayoutConstraint.activate(rooms)
-    _ = solve()
+    defer {
+      NSLayoutConstraint.deactivate(rooms)
+      for (label, priority) in zip(labels, hugging) {
+        label.setContentHuggingPriority(priority, for: .horizontal)
+      }
+    }
+    _ = solve(nil)
     NSLayoutConstraint.deactivate(rooms)
     // Now it says how much of that it got, or still what the app has set. Its lines may need less.
     rooms = labels.map { room(of: $0, width(of: $0, in: $0.preferredMaxLayoutWidth)) }
     NSLayoutConstraint.activate(rooms)
-    defer { NSLayoutConstraint.deactivate(rooms) }
-    return solve()
+    // Also for the height, as not all of them are as wide as the view has them.
+    let wanted = solve(nil).width
+    return solve(min(wanted, most ?? wanted))
   }
 
   /// The labels in the view that wrap their lines and have done so for some width, which they say as
   /// their preferred one where the app has set none. Those in an `HView` are measured by that, and a
-  /// control does it itself.
+  /// control of UIKit does it itself.
   private static func wrappingLabels(in view: UIView) -> [UILabel] {
     view.subviews.flatMap { subview -> [UILabel] in
       if let label = subview as? UILabel {
         return label.numberOfLines != 1 && label.preferredMaxLayoutWidth > 0 ? [label] : []
       }
-      if subview is HView || subview is UIControl { return [] }
+      if subview is HView || (subview is UIControl && isOfUIKit(type(of: subview))) { return [] }
       return wrappingLabels(in: subview)
     }
   }
@@ -358,7 +372,11 @@ final class HNode {
   private static func hasOwnIntrinsicSize(_ view: UIView, below fitting: UIView.Type) -> Bool {
     let intrinsic = lastOverride(of: #selector(getter: UIView.intrinsicContentSize), in: view)
     return intrinsic != fitting && intrinsic.isSubclass(of: fitting)
-      && Bundle(for: intrinsic) != Bundle(for: UIView.self)
+      && !isOfUIKit(intrinsic)
+  }
+
+  private static func isOfUIKit(_ type: UIView.Type) -> Bool {
+    Bundle(for: type) == Bundle(for: UIView.self)
   }
 
   /// The class that has the method the view uses for the selector.
