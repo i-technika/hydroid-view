@@ -23,7 +23,9 @@ GridLayout, so the same generator gives the same trees on such an emulator.
 Each line is one of these.
 
 - `C <number>`: a new tree.
-- `X <why>`: there is nothing about this tree, as Android threw or did not come to an end.
+- `X <why>`: there is nothing about this tree, as Android threw, did not come to an end or had another
+  answer when asked again. A ConstraintLayout goes through what is connected to a view in the order of
+  a `HashSet`. A tree that is only like that later has the layouts up to there.
 - `V <depth> <kind> <token>...`: a view, in the last one before it that has a smaller depth by one. The
   kinds are those of `hydroid_view_kind`. Its tokens are to be applied in their order, and then it is
   added to its parent.
