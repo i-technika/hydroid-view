@@ -1776,7 +1776,7 @@ final class HViewTests: XCTestCase {
   func testKeepsTheSubviewsOfGroupsAsOthersMoveOnTheWay() {
     var numbers = Numbers(state: 1)
     func below(_ end: Int) -> Int { Int.random(in: 0..<end, using: &numbers) }
-    for round in 0..<200 {
+    for round in 0..<1000 {
       let moves = Moves()
       let groups = [MovingGroup(), MovingGroup()]
       let places: [UIView] = [groups[0], groups[1], UIView()]
