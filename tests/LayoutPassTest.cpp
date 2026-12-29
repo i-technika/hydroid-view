@@ -822,6 +822,36 @@ TEST(LayoutPass, KeepsTheRequestsOfALayoutThatThrew) {
   EXPECT_EQ(asking.getWidth(), 90);
 }
 
+TEST(LayoutPass, HearsOfTheRowsOfATableAfterOneHidesACellAndThrows) {
+  for (const bool hides : {false, true}) {
+    SCOPED_TRACE(hides ? "hides one" : "throws only");
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    TableLayout table;
+    for (int i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i], -1,
+                      std::make_shared<TableRow::LayoutParams>(LayoutParams::kWrapContent,
+                                                               LayoutParams::kWrapContent));
+      table.addView(&rows[i]);
+    }
+    Row root({&table});
+    root.layOutFirst();
+    measureAndLayout(root, 200, 200);
+    cells[1].act(When::Layout, 1, [&] {
+      if (hides) cells[0].setVisibility(Visibility::Gone);
+      throw std::runtime_error("test");
+    });
+    cells[1].requestLayout();
+    EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+    root.requests = 0;
+    cells[2].wantedHeight = 77;
+    cells[2].requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(cells[2].getHeight(), 77);
+  }
+}
+
 TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
   ActingView asking(1);
   ActingView actor(2);

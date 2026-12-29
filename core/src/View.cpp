@@ -193,11 +193,17 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
       getMeasuredWidth() == widthSpec.size() && getMeasuredHeight() == heightSpec.size();
   const bool needsLayout = specChanged && (!exactly || !matchesSize);
 
-  if (forceLayout_ || needsLayout) {
+  if (forceLayout_ || forceMeasure_ || needsLayout) {
     measuredDimensionSet_ = false;
+    // It has left a parent of another direction, and what is in it is where that had it.
+    if (!parent_ && !directionResolved_ && isLayoutDirectionInherited() &&
+        direction_ != rootDirection_) {
+      forceLayoutOfTree(*this);
+    }
     resolveRtlPropertiesIfNeeded();
 
-    const auto cached = forceLayout_ ? measureCache_.end() : measureCache_.find(key);
+    const auto cached =
+        forceLayout_ || forceMeasure_ ? measureCache_.end() : measureCache_.find(key);
     if (cached == measureCache_.end()) {
       try {
         onMeasure(widthSpec, heightSpec);
@@ -274,12 +280,13 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   }
   const bool changed = setFrame(left, top, right, bottom);
   if (changed || layoutRequired_) {
-    // If it throws, the same frame is no reason to leave it out the next time.
-    layoutRequired_ = true;
     onLayout(changed, left, top, right, bottom);
     layoutRequired_ = false;
   }
-  if (!LayoutRequests::isKept()) forceLayout_ = false;
+  if (!LayoutRequests::isKept()) {
+    forceLayout_ = false;
+    forceMeasure_ = false;
+  }
 }
 
 bool View::setFrame(Int left, Int top, Int right, Int bottom) {
@@ -290,6 +297,8 @@ bool View::setFrame(Int left, Int top, Int right, Int bottom) {
   top_ = top;
   right_ = right;
   bottom_ = bottom;
+  // If something throws from here on, the same frame is no reason to leave onLayout() out later.
+  layoutRequired_ = true;
   if (getWidth() != oldWidth || getHeight() != oldHeight) {
     onSizeChanged(getWidth(), getHeight(), oldWidth, oldHeight);
   }

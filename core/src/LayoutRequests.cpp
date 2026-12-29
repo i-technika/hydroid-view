@@ -78,7 +78,9 @@ void LayoutRequests::requestAgain() {
   std::vector<View*> starts;
   for (View*& view : views_) {
     View* start = view ? startOfRequest(*view) : nullptr;
-    starts.push_back(start);
+    // After a layout that failed, those around one that is gone may still be waiting for theirs,
+    // and nothing would ask them again.
+    starts.push_back(finished_ || start == view ? start : nullptr);
     if (view && start != view && view->isLayoutRequested()) {
       // Those around it may have been laid out since. They would not measure it once they are shown
       // or in a layout again.

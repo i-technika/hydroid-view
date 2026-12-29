@@ -142,6 +142,7 @@ class View {
 
  private:
   friend class LayoutRequests;
+  friend class TableLayout;
   friend class ViewGroup;
 
   static constexpr int32_t kUndefinedPadding = std::numeric_limits<int32_t>::min();
@@ -179,6 +180,9 @@ class View {
   bool measureNeededBeforeLayout_ = false;
   bool layoutRequired_ = false;
   bool forceLayout_ = false;
+  // The same for measure(), but nothing has requested it, so a request in the view still goes on to
+  // its parent.
+  bool forceMeasure_ = false;
   // measure() is done or has failed, and layout() has not begun, nor has a layout been requested
   // since.
   bool onlyMeasured_ = false;

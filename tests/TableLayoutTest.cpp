@@ -21,6 +21,22 @@ std::shared_ptr<TableRow::LayoutParams> cell(int32_t width = kWrap, int32_t heig
   return std::make_shared<TableRow::LayoutParams>(width, height);
 }
 
+class FailingView : public TestView {
+ public:
+  using TestView::TestView;
+  bool failsMeasure = false;
+  bool failsLayout = false;
+
+ protected:
+  void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
+    TestView::onMeasure(widthSpec, heightSpec);
+    if (std::exchange(failsMeasure, false)) throw std::runtime_error("Cannot be measured");
+  }
+  void onLayout(bool, Int, Int, Int, Int) override {
+    if (std::exchange(failsLayout, false)) throw std::runtime_error("Cannot be laid out");
+  }
+};
+
 // Two rows of two cells: 10 and 40 wide, and 30 and 20.
 class TableTest : public ::testing::Test {
  protected:
@@ -178,21 +194,6 @@ TEST_F(TableTest, PutsCellsWithAGravityInTheirColumns) {
 
 // Alone or in a group, as only the one that is asked is told that it failed.
 TEST_F(TableTest, MeasuresAllRowsAgainAfterACellThrew) {
-  class FailingView : public TestView {
-   public:
-    using TestView::TestView;
-    bool failsMeasure = false;
-    bool failsLayout = false;
-
-   protected:
-    void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
-      TestView::onMeasure(widthSpec, heightSpec);
-      if (std::exchange(failsMeasure, false)) throw std::runtime_error("Cannot be measured");
-    }
-    void onLayout(bool, Int, Int, Int, Int) override {
-      if (std::exchange(failsLayout, false)) throw std::runtime_error("Cannot be laid out");
-    }
-  };
   FailingView failing(20, 10);
   TableRow third;
   third.addView(&failing, -1, cell());
@@ -227,6 +228,66 @@ TEST_F(TableTest, MeasuresAllRowsAgainAfterACellThrew) {
         failing.failsLayout = false;
       }
     }
+  }
+}
+
+TEST_F(TableTest, HearsOfARequestAfterACellThrewAndAMeasure) {
+  FailingView failing(20, 10);
+  TableRow third;
+  third.addView(&failing, -1, cell());
+  table.addView(&third);
+  FrameLayout group;
+  for (const bool isAlone : {true, false}) {
+    View& root = isAlone ? static_cast<View&>(table) : group;
+    if (!isAlone) group.addView(&table);
+    for (const bool inMeasure : {true, false}) {
+      for (const int32_t width : {200, 250}) {
+        for (const bool measuresFirst : {true, false}) {
+          SCOPED_TRACE((isAlone ? "alone" : "in a group") +
+                       std::string(inMeasure ? ", measure, " : ", layout, ") +
+                       std::to_string(width) + (measuresFirst ? ", measured first" : ""));
+          c.wantedWidth = 30;
+          c.requestLayout();
+          for (int i = 0; i < 3; ++i) measureAndLayout(root, 300, 300);
+          ASSERT_EQ(a.getWidth(), 30);
+          (inMeasure ? failing.failsMeasure : failing.failsLayout) = true;
+          try {
+            measureAndLayout(root, 200, 200);
+          } catch (const std::runtime_error&) {
+          }
+          if (measuresFirst) {
+            root.measure(MeasureSpec::exactly(width), MeasureSpec::exactly(200));
+          }
+          c.wantedWidth = 50;
+          c.requestLayout();
+          measureAndLayout(root, width, 200);
+          EXPECT_EQ(c.getWidth(), 50);
+          EXPECT_EQ(a.getWidth(), 50);
+          failing.failsMeasure = false;
+          failing.failsLayout = false;
+        }
+      }
+    }
+  }
+}
+
+TEST_F(TableTest, HearsOfARequestAfterAMeasureThatStretches) {
+  table.setColumnStretchable(0, true);
+  FrameLayout group;
+  for (const bool isAlone : {true, false}) {
+    SCOPED_TRACE(isAlone ? "alone" : "in a group");
+    View& root = isAlone ? static_cast<View&>(table) : group;
+    if (!isAlone) group.addView(&table);
+    b.wantedWidth = 40;
+    b.requestLayout();
+    for (int i = 0; i < 3; ++i) measureAndLayout(root, 300, 300);
+    ASSERT_EQ(b.getWidth(), 40);
+    root.measure(MeasureSpec::atMost(250), MeasureSpec::exactly(300));
+    b.wantedWidth = 80;
+    b.requestLayout();
+    measureAndLayout(root, 250, 300);
+    EXPECT_EQ(b.getWidth(), 80);
+    EXPECT_EQ(d.getWidth(), 80);
   }
 }
 

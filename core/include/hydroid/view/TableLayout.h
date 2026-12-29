@@ -67,7 +67,7 @@ class TableLayout : public LinearLayout {
   static bool has(const Columns& columns, int32_t column);
 
   void requestRowsLayout();
-  void forceRowsLayout();
+  void forceRowsMeasure();
   void findLargestCells(MeasureSpec widthSpec, MeasureSpec heightSpec);
   void shrinkAndStretchColumns(MeasureSpec widthSpec);
   void addToColumns(const Columns& columns, bool all, Int space);

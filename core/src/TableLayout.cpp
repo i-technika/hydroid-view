@@ -64,12 +64,19 @@ void TableLayout::requestRowsLayout() {
 
 void TableLayout::requestLayout() {
   // A change in one row may be one of the columns, and so of all rows.
-  forceRowsLayout();
+  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
   LinearLayout::requestLayout();
 }
 
-void TableLayout::forceRowsLayout() {
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->forceLayout();
+// Android has a layout requested for the rows here. A request in them would not get to the table
+// then, which may have none, and be lost if it comes before layout().
+void TableLayout::forceRowsMeasure() {
+  for (int32_t i = 0; i < getChildCount(); ++i) {
+    View* row = getChildAt(i);
+    if (!dynamic_cast<const TableRow*>(row)) continue;
+    row->measureCache_.clear();
+    row->forceMeasure_ = true;
+  }
 }
 
 void TableLayout::clearMeasureCache() {
@@ -78,8 +85,7 @@ void TableLayout::clearMeasureCache() {
 }
 
 void TableLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
-  // Not as it throws, as the requests in the rows would no longer get to a table that has none.
-  if (rowsDiffer_) forceRowsLayout();
+  if (rowsDiffer_) forceRowsMeasure();
   rowsDiffer_ = true;
   findLargestCells(widthSpec, heightSpec);
   shrinkAndStretchColumns(widthSpec);
@@ -133,9 +139,7 @@ void TableLayout::shrinkAndStretchColumns(MeasureSpec widthSpec) {
 }
 
 void TableLayout::addToColumns(const Columns& columns, bool all, Int space) {
-  for (int32_t i = 0; i < getChildCount(); ++i) {
-    if (auto* row = dynamic_cast<TableRow*>(getChildAt(i))) row->forceLayout();
-  }
+  forceRowsMeasure();
 
   if (all) {
     const Int share = space / static_cast<int32_t>(widths_.size());
