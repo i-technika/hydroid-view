@@ -24,6 +24,10 @@ std::shared_ptr<TableRow::LayoutParams> cell(int32_t width = kWrap, int32_t heig
   return std::make_shared<TableRow::LayoutParams>(width, height);
 }
 
+std::shared_ptr<LayoutParams> params(int32_t width, int32_t height) {
+  return std::make_shared<LayoutParams>(width, height);
+}
+
 class FailingView : public TestView {
  public:
   using TestView::TestView;
@@ -370,7 +374,9 @@ TEST(TableLayout, GoesThroughItsRowsOnceForEachThatIsAdded) {
         rows.push_back(std::make_unique<TableRow>());
         table.addView(rows.back().get());
       }
-      if (!isInTable) EXPECT_EQ(table.requests, kCount);
+      if (!isInTable) {
+        EXPECT_EQ(table.requests, kCount);
+      }
       EXPECT_LE(first.clears, 3 * kCount);
     }
   }
@@ -448,21 +454,20 @@ TEST(TableLayout, KeepsTheSizesInATableThatHasNoRequest) {
   TableRow row;
   row.addView(&view, -1, cell());
   TableLayout inner, middle, outer;
-  inner.addView(&row);
-  middle.addView(&inner);
-  outer.addView(&middle);
-  for (int i = 0; i < 2; ++i) measureAndLayout(outer, 300, 300);
+  FrameLayout root;
+  inner.addView(&row, -1, params(kWrap, kWrap));
+  middle.addView(&inner, -1, params(kWrap, kWrap));
+  outer.addView(&middle, -1, params(kWrap, kWrap));
+  root.addView(&outer, -1, params(kWrap, kWrap));
+  measureAndLayout(root, 300, 300);
   ASSERT_EQ(view.getHeight(), 36);
   outer.setColumnStretchable(0, true);
-  measureAndLayout(outer, 300, 300);
+  measureAndLayout(root, 300, 300);
   EXPECT_EQ(view.getWidth(), 20);
   EXPECT_EQ(view.getHeight(), 36);
 }
 
 TEST(TableLayout, MeasuresAChildAgainThatWasAskedInTheLayout) {
-  const auto params = [](int32_t width, int32_t height) {
-    return std::make_shared<LayoutParams>(width, height);
-  };
   TestView text(20, 10), content(5, 5);
   FrameLayout group, line;
   line.addView(&content, -1, params(kWrap, kWrap));
@@ -475,7 +480,7 @@ TEST(TableLayout, MeasuresAChildAgainThatWasAskedInTheLayout) {
   table.addView(&last);
   root.addView(&table, -1, params(kWrap, kMatch));
   last.action = [&] {
-    table.setLayoutParams(params(kWrap, kWrap));
+    table.setLayoutParams(std::make_shared<FrameLayout::LayoutParams>(kWrap, kWrap));
     last.requestLayout();
   };
   for (int i = 0; i < 3; ++i) {
