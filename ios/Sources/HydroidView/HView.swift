@@ -146,10 +146,30 @@ open class HView: UIView {
   private enum Pass { case running, runningAndRequested }
   private var pass: Pass?
 
+  /// This view is measured, for its layout or only for its size.
+  private enum Measuring { case forLayout, forSize }
+  private var measuring: Measuring?
+
+  private func measure(
+    _ width: HMeasureSpec, _ height: HMeasureSpec, _ reason: Measuring = .forSize
+  ) {
+    let outer = measuring
+    measuring = reason
+    node.whileLayingOut { node.measure(width, height) }
+    measuring = outer
+  }
+
   func onRootLayoutRequested() {
     guard isLayoutRoot else { return }
     if pass != nil {
       pass = .runningAndRequested
+      return
+    }
+    if let measuring = measuring {
+      // It does nothing, as in Android. UIKit would ask for the size again for each one, and so
+      // forever where a view has others in it each time. They still have to get their places, which
+      // only a layout sees to.
+      if measuring == .forSize { super.setNeedsLayout() }
       return
     }
     super.setNeedsLayout()
@@ -237,7 +257,7 @@ open class HView: UIView {
 
     // The height was for another width, which matters to what wraps its lines.
     if let last = intrinsic, last.forWidth != width {
-      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      measure(widthSpec, .unspecified, .forLayout)
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
@@ -248,11 +268,9 @@ open class HView: UIView {
     hasWidth = true
     /// Whether another one was requested during it.
     func layOut() -> Bool {
-      node.whileLayingOut {
-        node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
-        pass = .running
-        node.layout(0, 0, width, height)
-      }
+      measure(widthSpec, HMeasureSpec(size: height, mode: .exactly), .forLayout)
+      pass = .running
+      node.whileLayingOut { node.layout(0, 0, width, height) }
       defer { pass = nil }
       return pass == .runningAndRequested
     }
@@ -280,7 +298,7 @@ open class HView: UIView {
     let most = preferredMaxLayoutWidth.pixels(scale)
     let widthSpec =
       most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
-    node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+    measure(widthSpec, .unspecified)
     let width = node.measuredWidth
     var forWidth = width
     if hasWidth && bounds.width > 0 {
@@ -291,7 +309,7 @@ open class HView: UIView {
     // Even if that is the width it came to, as what fills it may have been measured before that was
     // known, and still have the height for less.
     let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
-    node.whileLayingOut { node.measure(exactWidth, .unspecified) }
+    measure(exactWidth, .unspecified)
     let height = node.measuredHeight
     intrinsic = (forWidth, height)
     return CGSize(width: intrinsicSide(width) / scale, height: intrinsicSide(height) / scale)
@@ -313,7 +331,7 @@ open class HView: UIView {
       return pixels > 0 && pixels < 0x3FFF_FFFF
         ? HMeasureSpec(size: Int32(pixels), mode: .atMost) : .unspecified
     }
-    node.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
+    measure(spec(size.width), spec(size.height))
     return CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
   }
