@@ -164,32 +164,54 @@ final class HGoldenTests: XCTestCase {
       .appendingPathComponent("../../../golden/data").standardizedFileURL
     let files = try FileManager.default.contentsOfDirectory(atPath: data.path)
       .filter { $0.hasSuffix(".txt") }.sorted()
-    XCTAssertGreaterThanOrEqual(files.count, 8)
+    XCTAssertGreaterThanOrEqual(files.count, 9)
+    let differences = try String(
+      contentsOf: data.appendingPathComponent("../differences.txt").standardizedFileURL,
+      encoding: .utf8
+    )
+    .split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: " ") }
+    var skipped = 0
     for file in files {
       let text = try String(contentsOf: data.appendingPathComponent(file), encoding: .utf8)
       var layouts = 0
       var tree = ""
       var problem: String?
+      var measures = 0
+      var isDifferent = false
       for line in text.split(separator: "\n") {
         let words = line.split(separator: " ")
         if words[0] == "C" {
           if let problem = problem { XCTFail("\(file), \(tree): \(problem)") }
           tree = String(line)
           problem = nil
+          measures = 0
           items = []
           if Int(words[1])! == treesOfFile { break }
         } else if problem == nil {
-          problem = run(words)
-          if words[0] == "F" { layouts += 1 }
+          if words[0] == "M" {
+            measures += 1
+            isDifferent = differences.contains {
+              "\($0[0]).txt" == file && "C \($0[1])" == tree && Int($0[2]) == measures
+            }
+          } else if words[0] == "F" {
+            layouts += 1
+            if isDifferent {
+              // The tests of the core see to what it is instead.
+              skipped += 1
+              continue
+            }
+          }
+          problem = run(words, comparing: !isDifferent)
         }
       }
       XCTAssertGreaterThan(layouts, treesOfFile * 3, file)
     }
     items = []
+    XCTAssertGreaterThan(skipped, 0)
   }
 
   /// Does what the line says, and gives what is not as on Android.
-  private func run(_ words: [Substring]) -> String? {
+  private func run(_ words: [Substring], comparing: Bool) -> String? {
     func item(_ word: Int) -> Item { items[Int(words[word])!] }
     switch words[0] {
     case "X": return nil
@@ -210,15 +232,14 @@ final class HGoldenTests: XCTestCase {
       item(1).view.removeFromSuperview()
       insert(item(1).view, in: item(2).view, at: Int(words[3])!)
     case "S": item(1).apply(words[2...])
-    case "M", "N":
+    case "M":
       let node = items[0].view.node
       node.whileLayingOut {
         node.measure(
           HMeasureSpec(rawValue: Int32(words[1])!), HMeasureSpec(rawValue: Int32(words[2])!))
         node.layout(0, 0, node.measuredWidth, node.measuredHeight)
       }
-      // What Android measures there is not to be compared.
-      if words[0] == "N" { return nil }
+      if !comparing { return nil }
       let size = [
         node[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE], node[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE],
       ]
