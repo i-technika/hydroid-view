@@ -209,18 +209,8 @@ open class HViewGroup: HView {
   /// another size.
   open override func setNeedsLayout() {
     super.setNeedsLayout()
-    // UIKit calls it for a new safe area, which a view has that comes to the edge of the screen.
-    let isForSafeArea = safeAreaInsets != lastSafeAreaInsets
-    lastSafeAreaInsets = safeAreaInsets
-    if HNode.isLayingOut(self) { return }
-    if isForSafeArea {
-      HView.asLaidOutByUIKit { requestLayoutOfContent() }
-    } else {
-      requestLayoutOfContent()
-    }
+    if !HNode.isLayingOut(self) { requestLayoutOfContent() }
   }
-
-  private var lastSafeAreaInsets = UIEdgeInsets.zero
 
   override func requestLayoutOfContent() {
     for child in node.children where !(child.view is HView) {

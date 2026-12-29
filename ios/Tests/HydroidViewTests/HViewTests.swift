@@ -243,26 +243,6 @@ private class Refilling: HLinearLayout {
   }
 }
 
-/// Has another view of UIKit with a view of its own in it each time it is measured.
-private class RefillingWithCards: HFrameLayout {
-  var makeContent: () -> UIView = { UIView() }
-  private(set) var count = 0
-
-  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
-    count += 1
-    // It would not come to an end otherwise.
-    if count < 300 {
-      for view in subviews { view.removeFromSuperview() }
-      let card = UIView()
-      let row = HLinearLayout(.horizontal)
-      row.addView(makeContent())
-      fill(card, with: row)
-      addView(card, LayoutParams(width: LayoutParams.matchParent, height: LayoutParams.wrapContent))
-    }
-    super.onMeasure(widthSpec, heightSpec)
-  }
-}
-
 /// Does something each time it is measured.
 private class Measured: HFrameLayout {
   var action: (() -> Void)?
@@ -1669,57 +1649,55 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  func testEndsTheLayoutOfOneThatHasAnotherCardInItEachTime() throws {
-    let long = Array(repeating: "words", count: 60).joined(separator: " ")
-    let contents: [(String, () -> UIView)] = [
-      ("box", { Box(60, 30) }), ("label", { self.makeLabel(long) }),
-    ]
-    for (name, makeContent) in contents {
-      // At the edge of the screen, away from it, and in another view of UIKit in a group.
-      for place in 0..<3 {
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.isHidden = false
-        let group = RefillingWithCards()
-        group.makeContent = makeContent
-        if place == 2 {
-          let outer = HFrameLayout(frame: window.bounds)
-          let card = UIView()
-          fill(card, with: group)
-          outer.addView(card, HFrameLayout.LayoutParams(width: match, height: wrap))
-          window.addSubview(outer)
-        } else {
-          group.frame = window.bounds
-          if place == 1 { group.frame = window.bounds.insetBy(dx: 100, dy: 200) }
-          window.addSubview(group)
-        }
-        window.layoutIfNeeded()
-        XCTAssertLessThan(group.count, 60, "\(name), \(place)")
-        XCTAssertEqual(group.subviews.count, 1)
-        // It goes on, but only with a few each time the main queue runs.
-        let count = group.count
-        runMainQueue()
-        window.layoutIfNeeded()
-        XCTAssertLessThan(group.count - count, 10, "\(name), \(place)")
-        window.isHidden = true
-      }
+  /// However often that is before the main queue runs again.
+  func testLaysOutACardAtOnceEachTimeItChanges() {
+    let window = UIWindow(frame: points(0, 0, 900, 3000))
+    window.isHidden = false
+    let group = HFrameLayout(frame: window.bounds)
+    window.addSubview(group)
+    func words(_ count: Int) -> String {
+      Array(repeating: "words", count: count).joined(separator: " ")
     }
-  }
-
-  /// However many the app asks for, each is in the next layout.
-  func testLaysOutACardAtOnceEachTimeTheAppAsks() {
-    let group = HFrameLayout(frame: points(0, 0, 300, 3000))
-    for number in 0..<40 {
-      let text = Array(repeating: "words", count: 1 + number % 7 * 9).joined(separator: " ")
-      let label = makeLabel(text)
+    func height(_ text: String, _ width: CGFloat) -> CGFloat {
+      makeLabel(text).sizeThatFits(CGSize(width: width, height: 9000)).height
+    }
+    func makeRow(_ text: String) -> HFrameLayout {
       let row = HFrameLayout()
-      row.addView(label, HFrameLayout.LayoutParams(width: match, height: wrap))
+      row.addView(makeLabel(text), HFrameLayout.LayoutParams(width: match, height: wrap))
+      return row
+    }
+
+    // Another card.
+    for number in 0..<30 {
+      let text = words(1 + number % 7 * 9)
       let card = UIView()
-      fill(card, with: row)
+      fill(card, with: makeRow(text))
       for view in group.subviews { view.removeFromSuperview() }
       group.addView(card, HFrameLayout.LayoutParams(width: match, height: wrap))
-      group.layoutIfNeeded()
-      let expected = makeLabel(text).sizeThatFits(CGSize(width: 300 / scale, height: 9000))
-      XCTAssertEqual(card.frame.height, expected.height, accuracy: 1, "\(number)")
+      window.layoutIfNeeded()
+      XCTAssertEqual(card.frame.height, height(text, 900 / scale), accuracy: 1, "card \(number)")
+    }
+
+    // The same one, in which only a constraint changes, so just the view in it asks for a layout.
+    let text = words(20)
+    let row = makeRow(text)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    let card = UIView()
+    card.addSubview(row)
+    let width = row.widthAnchor.constraint(equalToConstant: 100)
+    NSLayoutConstraint.activate([
+      width,
+      row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      row.topAnchor.constraint(equalTo: card.topAnchor),
+      row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+    ])
+    group.addView(card, HFrameLayout.LayoutParams(width: match, height: wrap))
+    for number in 0..<30 {
+      width.constant = CGFloat(100 + number % 4 * 40)
+      window.layoutIfNeeded()
+      XCTAssertEqual(
+        card.frame.height, height(text, width.constant), accuracy: 1, "width \(number)")
+      if number > 15 { runMainQueue() }
     }
   }
 

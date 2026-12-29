@@ -211,38 +211,11 @@ open class HView: UIView {
     requestLayoutOfEnclosingGroup()
   }
 
-  /// UIKit is laying out a view that asks for something because of that, and not the app.
-  private static var isLaidOutByUIKit = false
-
-  static func asLaidOutByUIKit(_ body: () -> Void) {
-    let before = isLaidOutByUIKit
-    isLaidOutByUIKit = true
-    body()
-    isLaidOutByUIKit = before
-  }
-
-  /// The layouts of this view in a row that only the views in it asked for as they were laid out,
-  /// and whether the next one is another.
-  private var repeats = (count: 0, isNext: false)
-
-  /// Enough for views in views in views that each find out their width after the one around them.
-  private static let mostRepeats = 10
-
   /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well.
   private func requestLayoutOfEnclosingGroup() {
     var inner: UIView = self
     while let outer = inner.superview {
       if outer is HViewGroup {
-        if HView.isLaidOutByUIKit, let root = HNode.root(of: outer) as? HView {
-          root.repeats.isNext = true
-          // A group with new views in it each time it is measured would never come to an end.
-          if root.repeats.count >= HView.mostRepeats {
-            DispatchQueue.main.async { [weak inner] in
-              HView.asLaidOutByUIKit { inner?.requestLayout() }
-            }
-            return
-          }
-        }
         // As that one is measured it would forget it for the root, but not for the groups in
         // between. Those would not tell the root of the next one then.
         let isPlacing = (HNode.root(of: outer) as? HView)?.pass != nil
@@ -310,7 +283,6 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
-    repeats = (repeats.isNext ? repeats.count + 1 : 0, false)
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
@@ -323,7 +295,7 @@ open class HView: UIView {
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
-        HView.asLaidOutByUIKit { requestLayoutOfEnclosingGroup() }
+        requestLayoutOfEnclosingGroup()
         invalidateSizeOfEnclosingCell()
       }
     }
@@ -344,7 +316,7 @@ open class HView: UIView {
         DispatchQueue.main.async { [weak self] in self?.onRootLayoutRequested() }
       } else {
         invalidateIntrinsicContentSize()
-        HView.asLaidOutByUIKit { requestLayoutOfEnclosingGroup() }
+        requestLayoutOfEnclosingGroup()
       }
     }
     if isLayoutRtl != wasLaidOutRtl {
