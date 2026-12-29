@@ -6,6 +6,7 @@
 
 #include <cstddef>
 
+#include "LayoutRequests.h"
 #include "hydroid/view/TableRow.h"
 
 namespace hydroid::view {
@@ -59,7 +60,15 @@ void TableLayout::onViewAdded(View& child) {
 }
 
 void TableLayout::requestRowsLayout() {
-  for (int32_t i = 0; i < getChildCount(); ++i) getChildAt(i)->requestLayout();
+  if (getChildCount() == 0) return;
+  getChildAt(0)->requestLayout();
+  // The views above the others have heard of it now. In a layout each still has a request of its
+  // own, as some may be done and some not.
+  for (int32_t i = 1; i < getChildCount(); ++i) {
+    View* row = getChildAt(i);
+    const LayoutRequests::Request request(*row);
+    row->forceLayout();
+  }
 }
 
 void TableLayout::requestLayout() {

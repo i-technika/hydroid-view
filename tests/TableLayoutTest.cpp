@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "TestView.h"
 #include "hydroid/view/FrameLayout.h"
@@ -35,6 +36,37 @@ class FailingView : public TestView {
   void onLayout(bool, Int, Int, Int, Int) override {
     if (std::exchange(failsLayout, false)) throw std::runtime_error("Cannot be laid out");
   }
+};
+
+class CountingTable : public TableLayout {
+ public:
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+class CountingRow : public TableRow {
+ public:
+  void clearMeasureCache() override {
+    ++clears;
+    TableRow::clearMeasureCache();
+  }
+  int clears = 0;
+};
+
+// Has all columns of its table stretch in its first layout.
+class StretchingRow : public TableRow {
+ protected:
+  void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
+    TableRow::onLayout(changed, left, top, right, bottom);
+    if (std::exchange(isDone_, true)) return;
+    auto& table = static_cast<TableLayout&>(*getParent());
+    table.setColumnStretchable(0, true);
+  }
+
+ private:
+  bool isDone_ = false;
 };
 
 // Two rows of two cells: 10 and 40 wide, and 30 and 20.
@@ -288,6 +320,43 @@ TEST_F(TableTest, HearsOfARequestAfterAMeasureThatStretches) {
     measureAndLayout(root, 250, 300);
     EXPECT_EQ(b.getWidth(), 80);
     EXPECT_EQ(d.getWidth(), 80);
+  }
+}
+
+// With 800 rows it was most of a second otherwise.
+TEST(TableLayout, GoesThroughItsRowsOnceForEachThatIsAdded) {
+  constexpr int kCount = 50;
+  CountingTable table;
+  CountingRow first;
+  table.addView(&first);
+  std::vector<std::unique_ptr<TableRow>> rows;
+  for (int i = 1; i < kCount; ++i) {
+    rows.push_back(std::make_unique<TableRow>());
+    table.addView(rows.back().get());
+  }
+  EXPECT_EQ(table.requests, kCount);
+  EXPECT_LE(first.clears, 3 * kCount);
+}
+
+TEST(TableLayout, HearsOfAColumnThatChangesInItsLayout) {
+  // The rows before it are done by then.
+  for (int changing = 1; changing < 3; ++changing) {
+    SCOPED_TRACE(changing);
+    std::vector<std::unique_ptr<TableRow>> rows;
+    std::vector<std::unique_ptr<TestView>> cells;
+    CountingTable table;
+    for (int i = 0; i < 3; ++i) {
+      rows.push_back(i == changing ? std::make_unique<StretchingRow>()
+                                   : std::make_unique<TableRow>());
+      cells.push_back(std::make_unique<TestView>(10, 10));
+      rows.back()->addView(cells.back().get(), -1, cell());
+      table.addView(rows.back().get());
+    }
+    table.requests = 0;
+    measureAndLayout(table, 100, 100);
+    EXPECT_EQ(table.requests, 1);
+    measureAndLayout(table, 100, 100);
+    for (const auto& each : cells) EXPECT_EQ(each->getWidth(), 100);
   }
 }
 
