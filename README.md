@@ -37,6 +37,9 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the view then. An `HView` does that by itself. A layout does see to it
   when the text size or the scale of the screen changes.
+- A `UIStackView` in another one keeps the room of what is hidden in it in an animation, if it is
+  laid out in `UIView.performWithoutAnimation` there or goes to another layout at the same time.
+  Call `requestLayout()` on the outer one again after the animation.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
   it. Call it later from there, as with `DispatchQueue.main.async`. Only in a layout that a request

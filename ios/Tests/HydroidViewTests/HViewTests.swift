@@ -662,7 +662,8 @@ final class HViewTests: XCTestCase {
     ]
     for isNested in [false, true] {
       for width in [match, wrap] {
-        for isAnimated in [false, true] {
+        // Not animated, and for so long.
+        for duration in [nil, 0, 0.05] as [TimeInterval?] {
           for steps in changes {
             let (column, stack, views) = makeStack(isNested: isNested, width: width)
             window.addSubview(column)
@@ -676,8 +677,8 @@ final class HViewTests: XCTestCase {
                 stack.requestLayout()
                 column.layoutIfNeeded()
               }
-              if isAnimated {
-                UIView.animate(withDuration: 0.05, animations: change)
+              if let duration = duration {
+                UIView.animate(withDuration: duration, animations: change)
               } else {
                 change()
               }
@@ -687,7 +688,7 @@ final class HViewTests: XCTestCase {
               fresh.column.layoutIfNeeded()
               XCTAssertEqual(
                 stack.frame, fresh.stack.frame,
-                "\(isNested), \(width), \(isAnimated), \(steps), \(index)")
+                "\(isNested), \(width), \(String(describing: duration)), \(steps), \(index)")
               fresh.column.removeFromSuperview()
             }
             column.removeFromSuperview()
@@ -695,6 +696,28 @@ final class HViewTests: XCTestCase {
         }
       }
     }
+  }
+
+  /// The button would be seen to grow by the height of the label, and to shrink again.
+  func testDoesNotStretchWhatIsLeftInAStackInAnAnimation() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let (column, stack, views) = makeStack(isNested: false, width: match)
+    window.addSubview(column)
+    column.layoutIfNeeded()
+    CATransaction.flush()
+    UIView.animate(withDuration: 4) {
+      views[0].isHidden = true
+      stack.requestLayout()
+      column.layoutIfNeeded()
+    }
+    CATransaction.flush()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let shown = views[1].layer.presentation()
+    XCTAssertNotNil(shown)
+    XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5)
+    XCTAssertNotNil(views[1].layer.animationKeys())
+    column.removeFromSuperview()
   }
 
   func testKeepsTheSizeOfAPlainView() {

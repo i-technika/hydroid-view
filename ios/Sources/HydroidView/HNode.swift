@@ -275,9 +275,13 @@ final class HNode {
         verticalFittingPriority: .fittingSizeLevel)
     }
     // A stack in another one leaves out what was hidden in an animation only once it is laid out.
-    if UIView.inheritedAnimationDuration > 0 && !isNew { view.layoutIfNeeded() }
-    // One that is shown again in a stack may still have the height of a single line there.
-    for label in HNode.labelsThatWrap(in: view) { label.invalidateIntrinsicContentSize() }
+    // The others do so at once, and what is in them would be seen to jump.
+    if !isNew && HNode.hasStackInStack(view) { view.layoutIfNeeded() }
+    // One that is shown again in a stack may still have the height of a single line there. Nothing
+    // says which were, so this is for all in a stack.
+    for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
+      label.invalidateIntrinsicContentSize()
+    }
     if !isWidthExact {
       let size = sizeForWrappedLabels(of: view, most: width) { solve(width: $0) }
       if let size = size { return size }
@@ -341,6 +345,24 @@ final class HNode {
     // Also for the height, as not all of them are as wide as the view has them.
     let wanted = solve(nil).width
     return solve(min(wanted, most ?? wanted))
+  }
+
+  /// Whether there is a stack in another one, as far down as `labelsThatWrap(in:)` looks.
+  private static func hasStackInStack(_ view: UIView, isInStack: Bool = false) -> Bool {
+    let isStack = view is UIStackView
+    if isStack && isInStack { return true }
+    if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return false }
+    return view.subviews.contains { hasStackInStack($0, isInStack: isInStack || isStack) }
+  }
+
+  /// Whether there is a stack around the label, up to this view.
+  private static func isInStack(_ label: UILabel, in view: UIView) -> Bool {
+    var inner: UIView = label
+    while inner !== view, let outer = inner.superview {
+      if outer is UIStackView { return true }
+      inner = outer
+    }
+    return false
   }
 
   /// The labels in the view that may have more than one line. Those in an `HView` are measured by
