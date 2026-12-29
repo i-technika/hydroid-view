@@ -1892,9 +1892,16 @@ final class HViewTests: XCTestCase {
     window.layoutIfNeeded()
     XCTAssertEqual(box.subviews.count, 1)
     XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
+    // In the same window, and at once.
     fill(cell.contentView, with: box)
+    column.requestLayout()
     cell.layoutIfNeeded()
     XCTAssertEqual(box.subviews.count, 2)
+    fill(window, with: box)
+    column.requestLayout()
+    window.layoutIfNeeded()
+    XCTAssertEqual(box.subviews.count, 1)
+    XCTAssertGreaterThan(column.intrinsicContentSize.height, 0)
   }
 
   private func makeListLayout() -> UICollectionViewLayout {

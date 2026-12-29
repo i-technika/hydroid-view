@@ -388,6 +388,8 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    // Nothing tells this view that one it is in has gone to or from a cell in the same window.
+    updateSizer()
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
