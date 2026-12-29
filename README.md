@@ -45,6 +45,9 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or later. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: before iOS 16,
   in a header or footer of a table or a collection view, or for `systemLayoutSizeFitting`.
+- A view that comes to another width and height each time it is measured needs a frame, or
+  constraints that give it a width no matter what it asks for. Those to a view that is only as wide
+  as this one do not. Without that, UIKit asks for its size forever.
 - A `layoutDirection` that is set on an `HViewGroup` goes for all of the `HView`s in it, but not for
   the views of UIKit. Set the `semanticContentAttribute` of those. To take one with an `HView` in it
   to a group with another direction, call `removeFromSuperview()` on it first.

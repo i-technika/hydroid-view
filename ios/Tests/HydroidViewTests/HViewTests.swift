@@ -167,6 +167,32 @@ private class ActingLayout: HLinearLayout {
   }
 }
 
+/// Has another view in it each time it is measured.
+private class Refilling: HLinearLayout {
+  var wanted: (width: Int32, height: Int32) = (60, 30)
+  private(set) var count = 0
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    count += 1
+    // It would not come to an end otherwise.
+    if count < 300 {
+      for view in subviews { view.removeFromSuperview() }
+      addView(Box(wanted.width, wanted.height))
+    }
+    super.onMeasure(widthSpec, heightSpec)
+  }
+}
+
+/// Does something each time it is measured.
+private class Measured: HFrameLayout {
+  var action: (() -> Void)?
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    action?()
+    super.onMeasure(widthSpec, heightSpec)
+  }
+}
+
 /// Rows of a cell that sizes itself, with one view from edge to edge.
 @MainActor
 private class Rows: NSObject, UITableViewDataSource {
@@ -1507,6 +1533,85 @@ final class HViewTests: XCTestCase {
       window.layoutIfNeeded()
       assertFrame(row, 0, 0, CGFloat(box.wanted.width + 10), 10)
       if isInGroup { assertFrame(card, 0, 0, CGFloat(box.wanted.width + 10), 10) }
+    }
+  }
+
+  func testEndsTheLayoutOfOneThatHasAnotherViewInItEachTime() throws {
+    for isInGroup in [false, true] {
+      let message = "in a group: \(isInGroup)"
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+      window.isHidden = false
+      let column = Refilling(.vertical)
+      column.translatesAutoresizingMaskIntoConstraints = false
+      let card = UIView()
+      card.addSubview(column)
+      var constraints = [
+        column.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+        column.topAnchor.constraint(equalTo: card.topAnchor),
+      ]
+      if isInGroup {
+        constraints.append(column.trailingAnchor.constraint(equalTo: card.trailingAnchor))
+        constraints.append(column.bottomAnchor.constraint(equalTo: card.bottomAnchor))
+        let group = HFrameLayout(frame: window.bounds)
+        group.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+        window.addSubview(group)
+      } else {
+        card.frame = window.bounds
+        window.addSubview(card)
+      }
+      NSLayoutConstraint.activate(constraints)
+      window.layoutIfNeeded()
+      XCTAssertLessThan(column.count, 30, message)
+      assertFrame(column, 0, 0, 60, 30)
+      assertFrame(try XCTUnwrap(column.subviews.first), 0, 0, 60, 30)
+
+      // Nothing is left that asks for another one.
+      let settled = column.count
+      runMainQueue()
+      window.layoutIfNeeded()
+      XCTAssertEqual(column.count, settled, message)
+
+      // The view of a size that no layout came after gets its place, and is heard.
+      _ = column.sizeThatFits(.zero)
+      window.layoutIfNeeded()
+      let box = try XCTUnwrap(column.subviews.first)
+      assertFrame(box, 0, 0, 60, 30)
+      column.wanted = (90, 45)
+      box.requestLayout()
+      window.layoutIfNeeded()
+      assertFrame(column, 0, 0, 90, 45)
+      _ = column.sizeThatFits(.zero)
+      column.wanted = (40, 20)
+      try XCTUnwrap(column.subviews.first).requestLayout()
+      window.layoutIfNeeded()
+      assertFrame(column, 0, 0, 40, 20)
+      XCTAssertLessThan(column.count, 200, message)
+    }
+  }
+
+  /// No layout comes after that by itself, as one does after the measuring for it.
+  func testHearsOfARequestWhileOnlyItsSizeIsAskedFor() {
+    let sizes: [(String, (UIView) -> Void)] = [
+      ("sizeThatFits", { _ = $0.sizeThatFits(.zero) }),
+      ("intrinsicContentSize", { _ = $0.intrinsicContentSize }),
+    ]
+    for (name, askForSize) in sizes {
+      let group = Measured(frame: points(0, 0, 300, 300))
+      let box = Box(60, 30)
+      group.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      group.layoutIfNeeded()
+      assertFrame(box, 0, 0, 60, 30)
+
+      var wasLayingOut = false
+      group.action = {
+        wasLayingOut = HNode.isLayingOut(group)
+        group.setPadding(10, 20, 0, 0)
+      }
+      askForSize(group)
+      group.action = nil
+      XCTAssertTrue(wasLayingOut, name)
+      group.layoutIfNeeded()
+      assertFrame(box, 10, 20, 60, 30)
     }
   }
 

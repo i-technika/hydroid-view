@@ -188,12 +188,24 @@ open class HView: UIView {
   private enum Pass { case running, runningAndRequested }
   private var pass: Pass?
 
+  /// This view is measured for its layout, which comes right after that.
+  private var isMeasuringForLayout = false
+
+  private func measureForLayout(_ width: HMeasureSpec, _ height: HMeasureSpec) {
+    isMeasuringForLayout = true
+    node.whileLayingOut { node.measure(width, height) }
+    isMeasuringForLayout = false
+  }
+
   func onRootLayoutRequested() {
     guard isLayoutRoot else { return }
     if pass != nil {
       pass = .runningAndRequested
       return
     }
+    // It does nothing then, as in Android. UIKit would ask for the size again for each one, and so
+    // forever where a view has others in it each time.
+    if isMeasuringForLayout { return }
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
     requestLayoutOfEnclosingGroup()
@@ -279,7 +291,7 @@ open class HView: UIView {
 
     // The height was for another width, which matters to what wraps its lines.
     if let last = intrinsic, last.forWidth != width {
-      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      measureForLayout(widthSpec, .unspecified)
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
@@ -290,11 +302,9 @@ open class HView: UIView {
     hasWidth = true
     /// Whether another one was requested during it.
     func layOut() -> Bool {
-      node.whileLayingOut {
-        node.measure(widthSpec, HMeasureSpec(size: height, mode: .exactly))
-        pass = .running
-        node.layout(0, 0, width, height)
-      }
+      measureForLayout(widthSpec, HMeasureSpec(size: height, mode: .exactly))
+      pass = .running
+      node.whileLayingOut { node.layout(0, 0, width, height) }
       defer { pass = nil }
       return pass == .runningAndRequested
     }
