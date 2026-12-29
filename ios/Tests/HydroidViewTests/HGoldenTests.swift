@@ -20,6 +20,7 @@ private class Leaf: HView {
 }
 
 /// A view of a tree, made from the tokens that golden/README.md has.
+@MainActor
 private class Item {
   let depth: Int
   let view: HView
@@ -114,6 +115,7 @@ private class Item {
 }
 
 /// `tests/GoldenTest.cpp` for the views of UIKit: the same data, up to the frames UIKit has.
+@MainActor
 final class HGoldenTests: XCTestCase {
   /// Of the 400 in a file, as all of them take over a minute. The core is compared with all.
   private let treesOfFile = 80
