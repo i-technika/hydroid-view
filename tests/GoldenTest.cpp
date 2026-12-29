@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -408,6 +409,9 @@ class Case {
   bool hasMeasured_ = false;
 };
 
+constexpr const char* kFiles[] = {"frame",      "linear",  "relative", "table", "grid",
+                                  "constraint", "helpers", "flows",    "mixed"};
+
 // The measures of a file that golden/differences.txt has, by the tree and the number in it, and
 // whether they are bugs.
 std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& name) {
@@ -421,7 +425,8 @@ std::map<std::pair<size_t, size_t>, bool> readDifferences(const std::string& nam
     size_t measure = 0;
     std::string bug;
     if (line.empty() || line[0] == '#') continue;
-    if (!(in >> of >> tree >> measure) || (in >> bug && bug != "bug")) {
+    if (!(in >> of >> tree >> measure) || (in >> bug && bug != "bug") ||
+        std::find(std::begin(kFiles), std::end(kFiles), of) == std::end(kFiles)) {
       throw std::invalid_argument("What is " + line + '?');
     }
     if (of == name) differences[{tree, measure}] = !bug.empty();
@@ -492,7 +497,5 @@ TEST_P(Golden, PutsViewsWhereAndroidDoes) {
   EXPECT_GT(passes, cases.size() * 4);
 }
 
-INSTANTIATE_TEST_SUITE_P(Layouts, Golden,
-                         testing::Values("frame", "linear", "relative", "table", "grid",
-                                         "constraint", "helpers", "flows", "mixed"),
+INSTANTIATE_TEST_SUITE_P(Layouts, Golden, testing::ValuesIn(kFiles),
                          [](const auto& test) { return std::string(test.param); });
