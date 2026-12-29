@@ -1746,7 +1746,8 @@ final class HViewTests: XCTestCase {
             card.addSubview(label)
             NSLayoutConstraint.activate([
               label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
-              label.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -10),
+              card.trailingAnchor.constraint(
+                greaterThanOrEqualTo: label.trailingAnchor, constant: 10),
               label.topAnchor.constraint(equalTo: card.topAnchor),
               label.bottomAnchor.constraint(equalTo: card.bottomAnchor),
             ])
