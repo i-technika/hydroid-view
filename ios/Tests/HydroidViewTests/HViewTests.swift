@@ -147,6 +147,16 @@ private class Refilling: HLinearLayout {
   }
 }
 
+/// Does something each time it is measured.
+private class Measured: HFrameLayout {
+  var action: (() -> Void)?
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    action?()
+    super.onMeasure(widthSpec, heightSpec)
+  }
+}
+
 /// Rows of a cell that sizes itself, with one view from edge to edge.
 @MainActor
 private class Rows: NSObject, UITableViewDataSource {
@@ -1540,6 +1550,32 @@ final class HViewTests: XCTestCase {
       window.layoutIfNeeded()
       assertFrame(column, 0, 0, 40, 20)
       XCTAssertLessThan(column.count, 200, message)
+    }
+  }
+
+  /// No layout comes after that by itself, as one does after the measuring for it.
+  func testHearsOfARequestWhileOnlyItsSizeIsAskedFor() {
+    let sizes: [(String, (UIView) -> Void)] = [
+      ("sizeThatFits", { _ = $0.sizeThatFits(.zero) }),
+      ("intrinsicContentSize", { _ = $0.intrinsicContentSize }),
+    ]
+    for (name, askForSize) in sizes {
+      let group = Measured(frame: points(0, 0, 300, 300))
+      let box = Box(60, 30)
+      group.addView(box, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+      group.layoutIfNeeded()
+      assertFrame(box, 0, 0, 60, 30)
+
+      var wasLayingOut = false
+      group.action = {
+        wasLayingOut = HNode.isLayingOut(group)
+        group.setPadding(10, 20, 0, 0)
+      }
+      askForSize(group)
+      group.action = nil
+      XCTAssertTrue(wasLayingOut, name)
+      group.layoutIfNeeded()
+      assertFrame(box, 10, 20, 60, 30)
     }
   }
 
