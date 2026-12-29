@@ -1169,6 +1169,54 @@ TEST(LayoutPass, HearsOfAGroupThatIsAddedAgainInItsOwnLayout) {
   EXPECT_EQ(other.getHeight(), 77);
 }
 
+// What is in it changes after that, when it is in no layout that runs.
+TEST(LayoutPass, HearsOfAGroupThatGoesElsewhereInItsOwnLayout) {
+  for (const bool hasRoot : {false, true}) {
+    for (const bool hides : {false, true}) {
+      SCOPED_TRACE(std::string(hasRoot ? "to another root" : "to none") +
+                   (hides ? ", hides one" : ", one asks"));
+      ActingView changed(9);
+      ActingView other(2);
+      ActingView actor(3);
+      FrameLayout inner;
+      inner.addView(&changed, -1, wrap());
+      inner.addView(&other, -1, wrap());
+      Root<FrameLayout> group;
+      group.addView(&inner, -1, wrap());
+      group.addView(&actor, -1, wrap());
+      Root<FrameLayout> root;
+      root.addView(&group, -1, wrap());
+      Root<FrameLayout> second;
+      for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 200);
+      measureAndLayout(second, 200, 200);
+      actor.act(When::Layout, 1, [&] {
+        root.removeView(&group);
+        if (hasRoot) second.addView(&group, -1, wrap());
+        if (hides) {
+          changed.setVisibility(Visibility::Gone);
+        } else {
+          changed.wantedHeight = 60;
+          changed.requestLayout();
+        }
+      });
+      actor.requestLayout();
+      measureAndLayout(root, 200, 200);
+      ASSERT_TRUE(actor.hasActed());
+      Root<FrameLayout>& top = hasRoot ? second : group;
+      // The group is measured alone as it was in the root.
+      const MeasureSpec spec = hasRoot ? MeasureSpec::exactly(200) : MeasureSpec::atMost(200);
+      measureAndLayout(top, spec, spec);
+      EXPECT_EQ(inner.getHeight(), hides ? 10 : 60);
+      top.requests = 0;
+      other.wantedHeight = 77;
+      other.requestLayout();
+      EXPECT_EQ(top.requests, 1);
+      measureAndLayout(top, spec, spec);
+      EXPECT_EQ(other.getHeight(), 77);
+    }
+  }
+}
+
 std::shared_ptr<TableRow::LayoutParams> withSpan(int32_t span) {
   auto params = std::make_shared<TableRow::LayoutParams>();
   params->width = LayoutParams::kWrapContent;
@@ -1197,6 +1245,74 @@ TEST(LayoutPass, PlacesTheCellsAfterOneThatChangesItsSpan) {
     EXPECT_EQ(cells[1].getRight(), 30);
     EXPECT_EQ(cells[2].getLeft(), 30);
     EXPECT_EQ(cells[2].getRight(), 60);
+  }
+}
+
+// The one that is laid out first changes one after it.
+TEST(LayoutPass, PlacesACellThatAnotherGivesNewParams) {
+  for (const bool rtl : {false, true}) {
+    for (const int32_t span : {1, 2}) {
+      SCOPED_TRACE(std::string(rtl ? "rtl, span " : "ltr, span ") + std::to_string(span));
+      const auto params = [](int32_t columns) {
+        auto made = withSpan(columns);
+        made->gravity = gravity::kRight;
+        return made;
+      };
+      ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+      ActingView below[4] = {ActingView(4), ActingView(5), ActingView(6), ActingView(7)};
+      TableRow rows[2];
+      TableLayout table;
+      if (rtl) table.setLayoutDirection(LayoutDirection::Rtl);
+      rows[0].addView(&cells[0]);
+      rows[0].addView(&cells[1], -1, params(span));
+      rows[0].addView(&cells[2]);
+      for (ActingView& cell : below) rows[1].addView(&cell);
+      table.addView(&rows[0]);
+      table.addView(&rows[1]);
+      measureAndLayout(table, 400, 100);
+      const Frame before[3] = {frameOf(cells[0]), frameOf(cells[1]), frameOf(cells[2])};
+      ActingView& actor = cells[rtl ? 2 : 0];
+      actor.act(When::Layout, 1, [&] { cells[1].setLayoutParams(params(3 - span)); });
+      actor.requestLayout();
+      measureAndLayout(table, 400, 100);
+      ASSERT_TRUE(actor.hasActed());
+      for (size_t i = 0; i < 3; ++i) EXPECT_EQ(frameOf(cells[i]), before[i]) << i;
+    }
+  }
+}
+
+// It leaves some of its column free.
+TEST(LayoutPass, PlacesTheCellsAfterOneWithAGravityThatChanges) {
+  enum class Change { Params, Leaves, GoesElsewhere };
+  for (const Change change : {Change::Params, Change::Leaves, Change::GoesElsewhere}) {
+    SCOPED_TRACE(static_cast<int>(change));
+    const auto params = [] {
+      auto made = withSpan(1);
+      made->gravity = gravity::kLeft;
+      return made;
+    };
+    ActingView cells[2] = {ActingView(1), ActingView(2)};
+    ActingView below[2] = {ActingView(10), ActingView(3)};
+    TableRow rows[2];
+    TableLayout table;
+    rows[0].addView(&cells[0], -1, params());
+    rows[0].addView(&cells[1]);
+    for (ActingView& cell : below) rows[1].addView(&cell);
+    table.addView(&rows[0]);
+    table.addView(&rows[1]);
+    FrameLayout other;
+    cells[0].act(When::Layout, 1, [&] {
+      if (change == Change::Params) {
+        cells[0].setLayoutParams(params());
+        return;
+      }
+      rows[0].removeView(&cells[0]);
+      if (change == Change::GoesElsewhere) other.addView(&cells[0], -1, wrap());
+    });
+    measureAndLayout(table, 300, 100);
+    ASSERT_TRUE(cells[0].hasActed());
+    EXPECT_EQ(cells[1].getLeft(), 100);
+    EXPECT_EQ(below[1].getLeft(), 100);
   }
 }
 
