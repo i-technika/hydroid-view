@@ -357,6 +357,19 @@ private func fill(_ view: UIView, with content: UIView) {
   ])
 }
 
+/// Knows whether something in its `onMeasure` had it measured again.
+private class WatchedColumn: HLinearLayout {
+  private(set) var wasMeasuredInItsMeasure = false
+  private var isInMeasure = false
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    if isInMeasure { wasMeasuredInItsMeasure = true }
+    isInMeasure = true
+    super.onMeasure(widthSpec, heightSpec)
+    isInMeasure = false
+  }
+}
+
 /// Has a height of its own, which it gets from the one it would have.
 private class ColumnWithHeight: HLinearLayout {
   var ownHeight: (CGFloat) -> CGFloat = { $0 }
@@ -761,20 +774,44 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// A label of two lines and a button in a stack, or in one in another, in a column.
+  private enum StackKind: CaseIterable {
+    case stack, stackInStack, stackInCard, stacksInCard
+  }
+
+  /// A label of two lines and a button in stacks and a card, in a column that is placed by its frame
+  /// or by constraints.
   private func makeStack(
-    isNested: Bool, width: Int32
-  ) -> (column: UIView, stack: UIStackView, views: [UIView]) {
+    _ kind: StackKind, width: Int32, isByFrame: Bool = true
+  ) -> (host: UIView, column: WatchedColumn, native: UIView, views: [UIView]) {
     let button = UIButton(type: .custom)
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
     let views = [makeLabel("word word word word word"), button]
-    var stack = UIStackView(arrangedSubviews: views)
-    stack.axis = .vertical
-    if isNested { stack = UIStackView(arrangedSubviews: [stack]) }
-    let column = HLinearLayout(.vertical)
-    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
-    column.addView(stack, HLinearLayout.LayoutParams(width: width, height: wrap))
-    return (column, stack, views)
+    var native: UIView = UIStackView(arrangedSubviews: views)
+    (native as? UIStackView)?.axis = .vertical
+    if kind == .stackInStack || kind == .stacksInCard {
+      native = UIStackView(arrangedSubviews: [native])
+    }
+    if kind == .stackInCard || kind == .stacksInCard {
+      let card = UIView()
+      fill(card, with: native)
+      native = card
+    }
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+    let column = WatchedColumn(.vertical)
+    column.addView(native, HLinearLayout.LayoutParams(width: width, height: wrap))
+    if isByFrame {
+      column.frame = host.bounds
+      host.addSubview(column)
+    } else {
+      column.translatesAutoresizingMaskIntoConstraints = false
+      host.addSubview(column)
+      NSLayoutConstraint.activate([
+        column.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        column.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        column.topAnchor.constraint(equalTo: host.topAnchor),
+      ])
+    }
+    return (host, column, native, views)
   }
 
   func testMeasuresAStackWithViewsThatAreHiddenAndShown() {
@@ -787,39 +824,44 @@ final class HViewTests: XCTestCase {
       [[true, true], [true, false], [false, false]],
       [[false, true], [false, false]],
     ]
-    for isNested in [false, true] {
-      for width in [match, wrap] {
-        // Not animated, and for so long.
-        for duration in [nil, 0, 0.05] as [TimeInterval?] {
-          for steps in changes {
-            let (column, stack, views) = makeStack(isNested: isNested, width: width)
-            window.addSubview(column)
-            column.layoutIfNeeded()
-            for (index, step) in steps.enumerated() {
-              func change() {
-                // UIKit counts how often one was hidden in an animation, and shows it after as many.
-                for (view, isHidden) in zip(views, step) where view.isHidden != isHidden {
-                  view.isHidden = isHidden
-                }
-                stack.requestLayout()
-                column.layoutIfNeeded()
-              }
-              if let duration = duration {
-                UIView.animate(withDuration: duration, animations: change)
-              } else {
-                change()
-              }
-              let fresh = makeStack(isNested: isNested, width: width)
-              for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
-              window.addSubview(fresh.column)
-              fresh.column.layoutIfNeeded()
-              XCTAssertEqual(
-                stack.frame, fresh.stack.frame,
-                "\(isNested), \(width), \(String(describing: duration)), \(steps), \(index)")
-              fresh.column.removeFromSuperview()
+    /// Not animated, and for so long.
+    let durations: [TimeInterval?] = [nil, 0, 0.05]
+    func check(_ kind: StackKind, _ width: Int32, isByFrame: Bool, _ duration: TimeInterval?) {
+      for steps in changes {
+        let (host, column, native, views) = makeStack(kind, width: width, isByFrame: isByFrame)
+        window.addSubview(host)
+        host.layoutIfNeeded()
+        for (index, step) in steps.enumerated() {
+          func change() {
+            // UIKit counts how often one was hidden in an animation, and shows it after as many.
+            for (view, isHidden) in zip(views, step) where view.isHidden != isHidden {
+              view.isHidden = isHidden
             }
-            column.removeFromSuperview()
+            native.requestLayout()
+            host.layoutIfNeeded()
           }
+          if let duration = duration {
+            UIView.animate(withDuration: duration, animations: change)
+          } else {
+            change()
+          }
+          let fresh = makeStack(kind, width: width, isByFrame: isByFrame)
+          for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
+          window.addSubview(fresh.host)
+          fresh.host.layoutIfNeeded()
+          let message =
+            "\(kind), \(width), \(isByFrame), \(String(describing: duration)), \(steps), \(index)"
+          XCTAssertEqual(native.frame, fresh.native.frame, message)
+          XCTAssertFalse(column.wasMeasuredInItsMeasure, message)
+          fresh.host.removeFromSuperview()
+        }
+        host.removeFromSuperview()
+      }
+    }
+    for kind in StackKind.allCases {
+      for width in [match, wrap] {
+        for isByFrame in [true, false] {
+          for duration in durations { check(kind, width, isByFrame: isByFrame, duration) }
         }
       }
     }
@@ -829,25 +871,161 @@ final class HViewTests: XCTestCase {
   func testDoesNotStretchWhatIsLeftInAStackInAnAnimation() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    for isButtonInAnother in [false, true] {
-      let (column, stack, views) = makeStack(isNested: false, width: match)
-      if isButtonInAnother { stack.addArrangedSubview(UIStackView(arrangedSubviews: [views[1]])) }
-      window.addSubview(column)
-      column.layoutIfNeeded()
+    func check(_ kind: StackKind, isByFrame: Bool, isButtonInAnother: Bool) {
+      let (host, _, native, views) = makeStack(kind, width: match, isByFrame: isByFrame)
+      if isButtonInAnother, let stack = views[1].superview as? UIStackView {
+        stack.addArrangedSubview(UIStackView(arrangedSubviews: [views[1]]))
+      }
+      window.addSubview(host)
+      host.layoutIfNeeded()
       CATransaction.flush()
       UIView.animate(withDuration: 4) {
         views[0].isHidden = true
-        stack.requestLayout()
-        column.layoutIfNeeded()
+        native.requestLayout()
+        host.layoutIfNeeded()
       }
       CATransaction.flush()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-      XCTAssertEqual(stack.bounds.height, 30)
+      let message = "\(kind), \(isByFrame), \(isButtonInAnother)"
+      XCTAssertEqual(native.bounds.height, 30, message)
       let shown = views[1].layer.presentation()
-      XCTAssertNotNil(shown)
-      XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5, "\(isButtonInAnother)")
-      XCTAssertNotNil(stack.layer.animationKeys())
-      column.removeFromSuperview()
+      XCTAssertNotNil(shown, message)
+      XCTAssertEqual(shown?.bounds.height ?? 0, 30, accuracy: 0.5, message)
+      XCTAssertNotNil(native.layer.animationKeys(), message)
+      host.removeFromSuperview()
+    }
+    for kind in StackKind.allCases {
+      for isByFrame in [true, false] {
+        for isButtonInAnother in [false, true] {
+          check(kind, isByFrame: isByFrame, isButtonInAnother: isButtonInAnother)
+        }
+      }
+    }
+  }
+
+  func testMeasuresAStackHoweverItChangesInAnAnimation() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    typealias Made = (host: UIView, column: WatchedColumn, native: UIView, views: [UIView])
+    // Whether the button is hidden in the end, and they give the view that the stack is in then.
+    let ways: [(String, Bool, (Made, Made) -> UIView)] = [
+      (
+        "laid out without", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            made.native.requestLayout()
+            UIView.performWithoutAnimation { made.host.layoutIfNeeded() }
+          }
+          return made.host
+        }
+      ),
+      (
+        "shown and laid out after one that takes no time", false,
+        { made, _ in
+          made.views[1].isHidden = true
+          made.native.requestLayout()
+          made.host.layoutIfNeeded()
+          UIView.animate(withDuration: 0) {
+            made.views[1].isHidden = false
+            made.native.requestLayout()
+          }
+          return made.host
+        }
+      ),
+      (
+        "asked again after it", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            UIView.performWithoutAnimation {
+              made.native.requestLayout()
+              made.host.layoutIfNeeded()
+            }
+          }
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+          made.native.requestLayout()
+          return made.host
+        }
+      ),
+      (
+        "to another layout", true,
+        { made, other in
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            other.column.addView(made.native)
+            made.native.requestLayout()
+            other.host.layoutIfNeeded()
+          }
+          return other.host
+        }
+      ),
+      (
+        "only the group asked", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            made.column.setNeedsLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "asked before", true,
+        { made, _ in
+          UIView.animate(withDuration: 0.05) {
+            made.native.requestLayout()
+            made.views[1].isHidden = true
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "shown after it was hidden without asking", false,
+        { made, _ in
+          made.views[1].isHidden = true
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = false
+            made.native.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+      (
+        "hidden after it was shown without asking", true,
+        { made, _ in
+          made.views[1].isHidden = true
+          made.native.requestLayout()
+          made.host.layoutIfNeeded()
+          made.views[1].isHidden = false
+          UIView.animate(withDuration: 0.05) {
+            made.views[1].isHidden = true
+            made.native.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          return made.host
+        }
+      ),
+    ]
+    for kind in StackKind.allCases {
+      for isByFrame in [true, false] {
+        for (name, isHidden, change) in ways {
+          let made = [0, 1, 2].map { _ in makeStack(kind, width: match, isByFrame: isByFrame) }
+          let (first, other, fresh) = (made[0], made[1], made[2])
+          other.native.removeFromSuperview()
+          fresh.views[1].isHidden = isHidden
+          for each in made {
+            window.addSubview(each.host)
+            each.host.layoutIfNeeded()
+          }
+          change(first, other).layoutIfNeeded()
+          XCTAssertEqual(first.native.frame, fresh.native.frame, "\(kind), \(isByFrame), \(name)")
+          for each in made { each.host.removeFromSuperview() }
+        }
+      }
     }
   }
 
