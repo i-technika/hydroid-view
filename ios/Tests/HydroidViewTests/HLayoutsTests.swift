@@ -516,7 +516,7 @@ final class HLayoutsTests: XCTestCase {
         (flow.firstVerticalStyle, flow.firstVerticalBias) = (.packed, 0.25)
         (flow.lastVerticalStyle, flow.lastVerticalBias) = (.packed, 0.75)
       }
-      for (place, expected) in zip(places(), [15, 35, 30, 50, 45, 65]) {
+      for (place, expected) in zip(places(), [15, 35, 30, 50, 45, 65] as [CGFloat]) {
         XCTAssertEqual(place, expected, accuracy: 0.01, "horizontal: \(isHorizontal)")
       }
 
@@ -525,7 +525,7 @@ final class HLayoutsTests: XCTestCase {
       } else {
         (flow.firstVerticalStyle, flow.lastVerticalStyle) = (.spreadInside, .spread)
       }
-      for (place, expected) in zip(places(), [0, 80, 30, 50, 20, 60]) {
+      for (place, expected) in zip(places(), [0, 80, 30, 50, 20, 60] as [CGFloat]) {
         XCTAssertEqual(place, expected, accuracy: 0.01, "horizontal: \(isHorizontal)")
       }
     }
