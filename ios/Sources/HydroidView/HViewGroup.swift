@@ -88,13 +88,23 @@ open class HViewGroup: HView {
 
   // MARK: - Subviews
 
+  /// The one that is being added after all others.
+  private weak var lastSubview: UIView?
+
+  open override func addSubview(_ view: UIView) {
+    // One that is in this view already only comes to the front.
+    lastSubview = view.superview === self ? nil : view
+    super.addSubview(view)
+    lastSubview = nil
+  }
+
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    // To compare them all for each one takes far longer in a view with many.
-    let subviews = self.subviews
-    let count = node.children.count
-    if subviews.count == count + 1 && subviews[count] === subview {
-      insertNode(of: subview, at: count)
+    // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
+    // with many.
+    if subview === lastSubview {
+      lastSubview = nil
+      insertNode(of: subview, at: node.children.count)
     } else {
       matchSubviews()
     }

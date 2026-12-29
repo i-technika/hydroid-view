@@ -109,6 +109,22 @@ private class Stairs: HViewGroup {
   }
 }
 
+/// Tells of its way into another view, which may add others meanwhile.
+private class Moving: HView {
+  var onWillMove: (() -> Void)?
+  var onDidMove: (() -> Void)?
+
+  override func willMove(toSuperview superview: UIView?) {
+    super.willMove(toSuperview: superview)
+    if superview != nil { onWillMove?() }
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview != nil { onDidMove?() }
+  }
+}
+
 /// Rows of a cell that sizes itself, with one view from edge to edge.
 @MainActor
 private class Rows: NSObject, UITableViewDataSource {
@@ -1042,6 +1058,36 @@ final class HViewTests: XCTestCase {
     assertOrder([2, 0, 1])
     boxes[2].removeFromSuperview()
     assertOrder([0, 1])
+  }
+
+  func testKeepsTheOrderAsAViewAddsOthersOnItsWay() {
+    for place in [nil, 0, 1] {
+      for adds in 0..<3 {
+        let row = HLinearLayout(.horizontal)
+        row.addSubview(UIView())
+        row.addSubview(HView())
+        func add() {
+          switch adds {
+          case 0: row.addSubview(HView())
+          case 1: row.insertSubview(HView(), at: 0)
+          default: row.sendSubviewToBack(row.subviews[1])
+          }
+        }
+        for isBefore in [true, false] {
+          let moving = Moving()
+          if isBefore { moving.onWillMove = add } else { moving.onDidMove = add }
+          if let place = place {
+            row.insertSubview(moving, at: place)
+          } else {
+            row.addSubview(moving)
+          }
+          XCTAssertEqual(
+            row.node.children.map(\.view), row.subviews, "\(place as Any), \(adds), \(isBefore)")
+        }
+        row.addSubview(HView())
+        XCTAssertEqual(row.node.children.map(\.view), row.subviews)
+      }
+    }
   }
 
   func testLeavesOutThoseThatAreGone() {
