@@ -704,7 +704,7 @@ final class HViewTests: XCTestCase {
     var count = 0
     func makeViews() {
       count += 1
-      root.subviews.forEach { $0.removeFromSuperview() }
+      for view in root.subviews { view.removeFromSuperview() }
       let row = HLinearLayout(.horizontal)
       row.addView(makeLabel("text"))
       root.addView(row)
