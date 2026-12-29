@@ -331,6 +331,7 @@ open class HView: UIView {
 
   open override var intrinsicContentSize: CGSize {
     guard isLayoutRoot else { return super.intrinsicContentSize }
+    if let cell = enclosingCell { HCellWidthObserver.layOutIfLate(cell) }
     updateInheritedDirection()
     let scale = pixelScale
     let most = preferredMaxLayoutWidth.pixels(scale)

@@ -269,31 +269,42 @@ private class Rows: NSObject, UITableViewDataSource {
   }
 }
 
-/// Many rows of a cell that sizes itself, which is used again for another one. Each has a text of
-/// its own.
+/// Many rows of a cell that sizes itself, which is used again for another one.
 @MainActor
-private class ReusedRows: NSObject, UITableViewDataSource {
-  static func text(_ row: Int) -> String {
-    String(repeating: "many words ", count: 5 + row * 7 % 30)
-  }
+private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
+  let text: (Int) -> String
+  init(_ text: @escaping (Int) -> String) { self.text = text }
 
   func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 60 }
 
   func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
     let cell = table.dequeueReusableCell(withIdentifier: "cell", for: path)
+    setText(of: path.row, in: cell.contentView)
+    return cell
+  }
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    let cell = view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+    setText(of: path.item, in: cell.contentView)
+    return cell
+  }
+
+  private func setText(of row: Int, in content: UIView) {
     let label: UILabel
-    if let column = cell.contentView.subviews.first {
+    if let column = content.subviews.first {
       label = column.subviews[0] as! UILabel
     } else {
       label = UILabel()
       label.numberOfLines = 0
       let column = HLinearLayout(.vertical)
       column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
-      fill(cell.contentView, with: column)
+      fill(content, with: column)
     }
-    label.text = ReusedRows.text(path.row)
+    if label.text == text(row) { return }
+    label.text = text(row)
     label.requestLayout()
-    return cell
   }
 }
 
@@ -1400,30 +1411,60 @@ final class HViewTests: XCTestCase {
   }
 
   func testSizesACellThatIsUsedAgainForItsWidth() {
-    let rows = ReusedRows()
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
-    let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
-    table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
-    table.dataSource = rows
-    window.addSubview(table)
-    window.isHidden = false
     let steps: [(width: CGFloat, row: Int)] = [
       (300, 0), (300, 30), (500, 30), (500, 5), (300, 5), (300, 50), (200, 50), (500, 20),
     ]
-    for step in steps {
-      table.frame.size.width = step.width
-      table.layoutIfNeeded()
-      table.scrollToRow(at: IndexPath(row: step.row, section: 0), at: .top, animated: false)
-      table.layoutIfNeeded()
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-      table.layoutIfNeeded()
-      XCTAssertGreaterThan(table.visibleCells.count, 1)
-      for cell in table.visibleCells {
-        guard let path = table.indexPath(for: cell) else { continue }
-        let label = makeLabel(ReusedRows.text(path.row))
-        let expected = label.sizeThatFits(CGSize(width: step.width, height: 0)).height
-        XCTAssertEqual(cell.frame.height, expected, accuracy: 1, "\(step), \(path.row)")
+    func check(
+      _ name: String, _ rows: ReusedRows, _ view: UIScrollView,
+      scroll: (IndexPath) -> Void, cells: () -> [(row: Int, height: CGFloat)]
+    ) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
+      window.addSubview(view)
+      window.isHidden = false
+      for step in steps {
+        view.frame = CGRect(x: 0, y: 0, width: step.width, height: 600)
+        view.layoutIfNeeded()
+        scroll(IndexPath(row: step.row, section: 0))
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(cells().count, 1)
+        for (row, height) in cells() {
+          let expected = makeLabel(rows.text(row)).sizeThatFits(
+            CGSize(width: step.width, height: 0)
+          ).height
+          XCTAssertEqual(height, expected, accuracy: 1, "\(name), \(step), \(row)")
+        }
       }
+    }
+    let texts: [(name: String, text: (Int) -> String)] = [
+      ("own texts", { String(repeating: "many words ", count: 5 + $0 * 7 % 30) }),
+      ("same text", { _ in String(repeating: "many words ", count: 20) }),
+    ]
+    for (name, text) in texts {
+      let rows = ReusedRows(text)
+      let table = UITableView()
+      table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+      table.dataSource = rows
+      check(
+        "table, \(name)", rows, table,
+        scroll: { table.scrollToRow(at: $0, at: .top, animated: false) },
+        cells: {
+          table.visibleCells.compactMap { cell in
+            table.indexPath(for: cell).map { ($0.row, cell.frame.height) }
+          }
+        })
+      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = rows
+      check(
+        "collection, \(name)", rows, view,
+        scroll: { view.scrollToItem(at: $0, at: .top, animated: false) },
+        cells: {
+          view.visibleCells.compactMap { cell in
+            view.indexPath(for: cell).map { ($0.item, cell.frame.height) }
+          }
+        })
     }
   }
 
