@@ -274,6 +274,8 @@ void View::layout(Int left, Int top, Int right, Int bottom) {
 
 void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   onlyMeasured_ = false;
+  const uint64_t added = addedInLayout_;
+  const ViewGroup* const parent = parent_;
   if (measureNeededBeforeLayout_) {
     onMeasure(oldWidthSpec_, oldHeightSpec_);
     measureNeededBeforeLayout_ = false;
@@ -283,9 +285,13 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
     onLayout(changed, left, top, right, bottom);
     layoutRequired_ = false;
   }
-  if (!LayoutRequests::isKept()) {
+  // One that was added again in its own layout has yet to be measured, and so has one that went
+  // elsewhere, where what is in it may have asked for a layout since.
+  if (!LayoutRequests::isKept() && parent_ == parent &&
+      (!addedInLayout_ || addedInLayout_ == added)) {
     forceLayout_ = false;
     forceMeasure_ = false;
+    LayoutRequests::forgetRequestOfRows(*this);
   }
 }
 

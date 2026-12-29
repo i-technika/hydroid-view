@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
 #include "hydroid/view/Gravity.h"
 #include "hydroid/view/ViewGroup.h"
@@ -88,7 +89,18 @@ class LinearLayout : public ViewGroup {
   void forceUniformHeight(MeasureSpec widthSpec);
 
   bool hasDividerBeforeChildAt(int32_t index) const;
-  bool hasDividerAfterChildAt(int32_t index) const;
+  // By virtual index: for layout(), as a child that leaves in that changes the indexes.
+  std::vector<View*> getVirtualChildren() const;
+  // Before each child, or after each one, where they go from right to left.
+  std::vector<bool> findDividers(bool after) const;
+  // What getChildrenSkipCount() and the others say of each child before any is laid out. One may
+  // have other params, or be in another group, after its own layout or that of another.
+  struct Step {
+    int32_t skipped = 0;
+    Int offset = 0;
+    Int nextOffset = 0;
+  };
+  std::vector<Step> findSteps();
   void resetBaselines();
   void addBaseline(View& child, const LayoutParams& params, Int childHeight);
   Int heightOfBaselines() const;

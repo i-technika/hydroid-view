@@ -105,7 +105,8 @@ class View {
 
   // Measures and lays out again, this view and those above it, the next time. As in Android, that
   // is lost during a measure(), and during a layout() if this view still gets its place in that.
-  // For any other view layout() asks the platform again at its end.
+  // For any other view layout() asks the platform again at its end, unless the view is gone or in
+  // one that is, as the request goes on once that is shown.
   virtual void requestLayout();
   void forceLayout();
   // Forgets the sizes measured before, as something in this view has changed.
@@ -183,8 +184,8 @@ class View {
   // The same for measure(), but nothing has requested it, so a request in the view still goes on to
   // its parent.
   bool forceMeasure_ = false;
-  // measure() is done or has failed, and layout() has not begun, nor has a layout been requested
-  // since.
+  // The platform has to hear of the next request even if this view has one already: measure() is
+  // done or has failed and layout() has not begun, or the view has left its parent with it.
   bool onlyMeasured_ = false;
   // The layout() that was running when this view was added, if it was not measured since, or 0.
   uint64_t addedInLayout_ = 0;

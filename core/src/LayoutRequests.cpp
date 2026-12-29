@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 
-#include "hydroid/view/ViewGroup.h"
+#include "hydroid/view/TableLayout.h"
 
 namespace hydroid::view {
 
@@ -50,6 +50,10 @@ void LayoutRequests::forget(const View& view) {
   }
 }
 
+bool LayoutRequests::hasRequestOf(const View& view) const {
+  return std::find(views_.begin(), views_.end(), &view) != views_.end();
+}
+
 // Where the views begin that still have the request of `view` and are to have it again. Null if it
 // was laid out since, or is not in this tree any more. In a view that is gone it stays as it is,
 // and goes on as that is shown.
@@ -67,6 +71,22 @@ View* LayoutRequests::startOfRequest(View& view) const {
     }
   }
   return nullptr;
+}
+
+void LayoutRequests::forgetRequestOfRows(View& view) {
+  const auto* table = dynamic_cast<const TableLayout*>(&view);
+  if (!table || isKept()) return;
+  const LayoutRequests* running = of(view);
+  for (int32_t i = 0; i < table->getChildCount(); ++i) {
+    View& row = *table->getChildAt(i);
+    // Those that had no place in this layout need the next one.
+    if (row.getVisibility() == Visibility::Gone || row.layoutRequired_ || row.addedInLayout_) {
+      continue;
+    }
+    if (running && running->hasRequestOf(row)) continue;
+    row.forceLayout_ = false;
+    forgetRequestOfRows(row);
+  }
 }
 
 void LayoutRequests::finish() {
@@ -103,6 +123,7 @@ void LayoutRequests::requestAgain() {
   for (View* start : starts) {
     for (View* view = start; view && view->forceLayout_; view = view->parent_) {
       view->forceLayout_ = false;
+      forgetRequestOfRows(*view);
       if (view == &root_) break;
     }
   }
@@ -116,8 +137,7 @@ LayoutRequests::Request::Request(View& view) : requests_(LayoutRequests::of(view
   if (requests_ && requests_->requesting_) requests_ = nullptr;
   if (!requests_) return;
   requests_->requesting_ = true;
-  std::vector<View*>& views = requests_->views_;
-  if (std::find(views.begin(), views.end(), &view) == views.end()) views.push_back(&view);
+  if (!requests_->hasRequestOf(view)) requests_->views_.push_back(&view);
 }
 
 LayoutRequests::Request::~Request() {
