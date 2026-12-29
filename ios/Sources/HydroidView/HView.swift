@@ -250,6 +250,10 @@ open class HView: UIView {
   /// This view is asked for its size without what is around it, where the sizer is.
   private var isFittingAlone = false
 
+  /// Whether this view got its sizer after it was laid out elsewhere, and was not laid out since. The
+  /// cell may have its size already, with the height this view had for the width there.
+  private var hasNewSizer = false
+
   private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
 
   /// Whether constraints place this view in a cell. That asks the views right in it for their size
@@ -265,6 +269,7 @@ open class HView: UIView {
     if needsSizer == hasSizer && needsSizer == (sizer != nil) { return }
     sizer?.removeFromSuperview()
     sizer = needsSizer ? HCellSizer(for: self) : nil
+    hasNewSizer = needsSizer && hasWidth && bounds.width > 0
     super.invalidateIntrinsicContentSize()
   }
 
@@ -336,11 +341,15 @@ open class HView: UIView {
         width: intrinsicSide(node.measuredWidth) / scale,
         height: intrinsicSide(node.measuredHeight) / scale)
       let height = intrinsicContentSize.height
-      if height >= 0 { size.height = height }
       sizeForSizer = nil
+      leavesHeightToConstraints = height < 0
+      size.height = max(height, 0)
     }
     return size
   }
+
+  /// Whether a class of the app had no height in the last `sizeInCell(for:)`.
+  private(set) var leavesHeightToConstraints = false
 
   /// What `intrinsicContentSize` is while the sizer asks for it.
   private var sizeForSizer: CGSize?
@@ -389,7 +398,16 @@ open class HView: UIView {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
+    let hadSizer = hasSizer
     updateSizer()
+    // One that has the right height is not told, as UIKit only listens the first two times in a list,
+    // and the app may need those. The separator of a table takes a pixel of the height.
+    if (hasSizer && !hadSizer) || hasNewSizer,
+      abs(sizeInCell(for: bounds.width).height - bounds.height) * pixelScale > 1.5
+    {
+      invalidateSizeOfEnclosingCell()
+    }
+    hasNewSizer = false
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
