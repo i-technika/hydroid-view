@@ -11,6 +11,7 @@
 
 #include "LayoutPass.h"
 #include "LayoutRequests.h"
+#include "PlacedChildren.h"
 
 namespace hydroid::view {
 
@@ -87,6 +88,9 @@ void ViewGroup::detach(size_t index) {
   View* child = children_[index];
   children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
   child->parent_ = nullptr;
+  PlacedChildren::forget(*this, *child);
+  // The platform of its own did not hear of a request that it has already.
+  if (child->forceLayout_) child->onlyMeasured_ = true;
   LayoutPass::keep(child->params_);
   if (child->isLayoutDirectionInherited()) keepDirection(*child);
   onViewRemoved(*child);

@@ -822,6 +822,81 @@ TEST(LayoutPass, KeepsTheRequestsOfALayoutThatThrew) {
   EXPECT_EQ(asking.getWidth(), 90);
 }
 
+TEST(LayoutPass, HearsOfTheRowsOfATableAfterOneHidesACellAndThrows) {
+  for (const bool hides : {false, true}) {
+    SCOPED_TRACE(hides ? "hides one" : "throws only");
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    TableLayout table;
+    for (int i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i], -1,
+                      std::make_shared<TableRow::LayoutParams>(LayoutParams::kWrapContent,
+                                                               LayoutParams::kWrapContent));
+      table.addView(&rows[i]);
+    }
+    Row root({&table});
+    root.layOutFirst();
+    measureAndLayout(root, 200, 200);
+    cells[1].act(When::Layout, 1, [&] {
+      if (hides) cells[0].setVisibility(Visibility::Gone);
+      throw std::runtime_error("test");
+    });
+    cells[1].requestLayout();
+    EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+    root.requests = 0;
+    cells[2].wantedHeight = 77;
+    cells[2].requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(cells[2].getHeight(), 77);
+  }
+}
+
+// Those around it are done by then, and the one that throws comes after them.
+TEST(LayoutPass, HearsOfAViewNextToOneThatWasHiddenBeforeAnotherThrew) {
+  for (const bool hides : {false, true}) {
+    for (const bool laysOutBetween : {false, true}) {
+      SCOPED_TRACE(std::string(hides ? "hides one" : "asks for a hidden one") +
+                   (laysOutBetween ? ", with a layout between" : ""));
+      const auto size =
+          std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+      ActingView gone(1);
+      ActingView other(2);
+      ActingView asking(3);
+      ActingView failing(4);
+      FrameLayout inner;
+      inner.addView(&gone, -1, size);
+      inner.addView(&other, -1, size);
+      FrameLayout around;
+      around.addView(&inner, -1, size);
+      around.addView(&asking, -1, size);
+      if (!hides) gone.setVisibility(Visibility::Gone);
+      Row root({&around, &failing});
+      root.layOutFirst();
+      measureAndLayout(root, 200, 200);
+      asking.act(When::Layout, 1, [&] {
+        if (hides) {
+          gone.setVisibility(Visibility::Gone);
+        } else {
+          gone.requestLayout();
+        }
+      });
+      failing.act(When::Layout, 1, [] { throw std::runtime_error("test"); });
+      asking.requestLayout();
+      failing.requestLayout();
+      EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+      ASSERT_TRUE(asking.hasActed());
+      if (laysOutBetween) measureAndLayout(root, 200, 200);
+      root.requests = 0;
+      other.wantedHeight = 77;
+      other.requestLayout();
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 200, 200);
+      EXPECT_EQ(other.getHeight(), 77);
+    }
+  }
+}
+
 TEST(LayoutPass, KeepsTheRequestsOfATreeThatGetsAParent) {
   ActingView asking(1);
   ActingView actor(2);
@@ -996,6 +1071,433 @@ TEST(LayoutPass, LaysOutARootThatIsAddedToTheTreeAround) {
   EXPECT_GE(outer.requests, 1);
   for (int i = 0; i < 3; ++i) measureAndLayout(outer, 200, 100);
   EXPECT_EQ(inner.getWidth(), 30);
+}
+
+// A child takes itself or one before it out, and those after it still get their places.
+TYPED_TEST(LayoutPassTest, LaysOutTheOthersAfterAChildThatLeaves) {
+  for (const bool rtl : {false, true}) {
+    for (const bool destroys : {false, true}) {
+      for (size_t actor = 0; actor < 3; ++actor) {
+        for (size_t other = 0; other < 3; ++other) {
+          if (destroys && other == actor) continue;
+          SCOPED_TRACE((rtl ? "rtl, child " : "child ") + std::to_string(actor) + " to " +
+                       std::to_string(other) + (destroys ? ", destroyed" : ""));
+          const auto setUp = [&](Tree<TypeParam>& tree) {
+            if (rtl) tree.root.setLayoutDirection(LayoutDirection::Rtl);
+            if constexpr (std::is_base_of_v<LinearLayout, TypeParam>) {
+              tree.root.setDividerSize(3, 3);
+              tree.root.setShowDividers(LinearLayout::kShowDividerBeginning |
+                                        LinearLayout::kShowDividerMiddle);
+            }
+          };
+          Tree<TypeParam> before({1, 2, 3});
+          setUp(before);
+          before.run();
+
+          Tree<TypeParam> tree({1, 2, 3});
+          setUp(tree);
+          ActingView* target = tree.views[other].get();
+          tree.views[actor]->act(When::Layout, 1, [&] {
+            if (destroys) {
+              tree.destroy(target);
+            } else {
+              tree.root.removeView(target);
+            }
+          });
+          tree.run();
+
+          int left = 0;
+          for (const auto& view : tree.views) {
+            if (!view->getParent()) continue;
+            ++left;
+            const size_t index = static_cast<size_t>(view->getId() - 1);
+            EXPECT_TRUE(view->hasActed());
+            EXPECT_FALSE(view->isLayoutRequested());
+            EXPECT_GT(view->getWidth(), 0);
+            // One that has its place already leaves the others where they were measured for. The
+            // cells of a grid are found again.
+            const bool isRow =
+                std::is_same_v<TypeParam, LinearLayout> || std::is_same_v<TypeParam, TableRow>;
+            const bool isPlaced = rtl && isRow ? other >= actor : other <= actor;
+            if (isPlaced && !std::is_same_v<TypeParam, GridLayout>) {
+              EXPECT_EQ(frameOf(*view), frameOf(*before.views[index]));
+            }
+          }
+          EXPECT_EQ(left, 2);
+        }
+      }
+    }
+  }
+}
+
+template <class Layout>
+class Root : public Layout {
+ public:
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override { ++requests; }
+};
+
+// A cell or a row is hidden, or the table asked, by one that is laid out before the table or after.
+TEST(LayoutPass, HearsOfTheOtherRowsAfterOneAsksForTheTable) {
+  for (const bool isBefore : {false, true}) {
+    for (int what = 0; what < 3; ++what) {
+      SCOPED_TRACE((isBefore ? "before, " : "after, ") + std::to_string(what));
+      ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+      TableRow rows[3];
+      TableLayout table;
+      for (size_t i = 0; i < 3; ++i) {
+        rows[i].addView(&cells[i]);
+        table.addView(&rows[i]);
+      }
+      ActingView actor(4);
+      Root<FrameLayout> root;
+      root.addView(&table, -1, wrap());
+      root.addView(&actor, isBefore ? 0 : -1, wrap());
+      for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 200);
+      ASSERT_FALSE(table.isLayoutRequested());
+
+      actor.act(When::Layout, 1, [&] {
+        switch (what) {
+          case 0: cells[0].setVisibility(Visibility::Gone); break;
+          case 1: rows[0].setVisibility(Visibility::Gone); break;
+          default: table.requestLayout();
+        }
+      });
+      actor.requestLayout();
+      root.requests = 0;
+      measureAndLayout(root, 200, 200);
+      ASSERT_TRUE(actor.hasActed());
+      // The table asks again where it had its place already.
+      if (root.requests > 0) measureAndLayout(root, 200, 200);
+      EXPECT_FALSE(rows[1].isLayoutRequested());
+      root.requests = 0;
+      cells[1].wantedWidth = 100;
+      cells[1].requestLayout();
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 200, 200);
+      EXPECT_EQ(cells[1].getWidth(), 100);
+      EXPECT_EQ(cells[2].getWidth(), 100);
+    }
+  }
+}
+
+TEST(LayoutPass, HearsOfTheRowsOfATableThatIsARow) {
+  ActingView cells[2] = {ActingView(1), ActingView(2)};
+  TableRow rows[2];
+  TableLayout inner;
+  for (size_t i = 0; i < 2; ++i) {
+    rows[i].addView(&cells[i]);
+    inner.addView(&rows[i]);
+  }
+  ActingView actor(3);
+  TableRow last;
+  last.addView(&actor);
+  Root<TableLayout> outer;
+  outer.addView(&inner);
+  outer.addView(&last);
+  for (int i = 0; i < 3; ++i) measureAndLayout(outer, 200, 200);
+  actor.act(When::Layout, 1, [&] { cells[0].setVisibility(Visibility::Gone); });
+  actor.requestLayout();
+  measureAndLayout(outer, 200, 200);
+  ASSERT_TRUE(actor.hasActed());
+  EXPECT_FALSE(rows[1].isLayoutRequested());
+  outer.requests = 0;
+  cells[1].wantedHeight = 77;
+  cells[1].requestLayout();
+  EXPECT_EQ(outer.requests, 1);
+  measureAndLayout(outer, 200, 200);
+  EXPECT_EQ(cells[1].getHeight(), 77);
+}
+
+// Another view of the group was hidden before that.
+TEST(LayoutPass, HearsOfAGroupThatIsAddedAgainInItsOwnLayout) {
+  ActingView hidden(1);
+  ActingView other(2);
+  FrameLayout inner;
+  inner.addView(&hidden, -1, wrap());
+  inner.addView(&other, -1, wrap());
+  ActingView actor(3);
+  FrameLayout group;
+  group.addView(&inner, -1, wrap());
+  group.addView(&actor, -1, wrap());
+  Root<FrameLayout> root;
+  root.addView(&group, -1, wrap());
+  for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 200);
+  actor.act(When::Layout, 1, [&] {
+    hidden.setVisibility(Visibility::Gone);
+    root.removeView(&group);
+    root.addView(&group, -1, wrap());
+  });
+  actor.requestLayout();
+  root.requests = 0;
+  measureAndLayout(root, 200, 200);
+  ASSERT_TRUE(actor.hasActed());
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  root.requests = 0;
+  other.wantedHeight = 77;
+  other.requestLayout();
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 200, 200);
+  EXPECT_EQ(other.getHeight(), 77);
+}
+
+// What is in it changes after that, when it is in no layout that runs.
+TEST(LayoutPass, HearsOfAGroupThatGoesElsewhereInItsOwnLayout) {
+  for (const bool hasRoot : {false, true}) {
+    for (const bool hides : {false, true}) {
+      SCOPED_TRACE(std::string(hasRoot ? "to another root" : "to none") +
+                   (hides ? ", hides one" : ", one asks"));
+      ActingView changed(9);
+      ActingView other(2);
+      ActingView actor(3);
+      FrameLayout inner;
+      inner.addView(&changed, -1, wrap());
+      inner.addView(&other, -1, wrap());
+      Root<FrameLayout> group;
+      group.addView(&inner, -1, wrap());
+      group.addView(&actor, -1, wrap());
+      Root<FrameLayout> root;
+      root.addView(&group, -1, wrap());
+      Root<FrameLayout> second;
+      for (int i = 0; i < 3; ++i) measureAndLayout(root, 200, 200);
+      measureAndLayout(second, 200, 200);
+      actor.act(When::Layout, 1, [&] {
+        root.removeView(&group);
+        if (hasRoot) second.addView(&group, -1, wrap());
+        if (hides) {
+          changed.setVisibility(Visibility::Gone);
+        } else {
+          changed.wantedHeight = 60;
+          changed.requestLayout();
+        }
+      });
+      actor.requestLayout();
+      measureAndLayout(root, 200, 200);
+      ASSERT_TRUE(actor.hasActed());
+      Root<FrameLayout>& top = hasRoot ? second : group;
+      // The group is measured alone as it was in the root.
+      const MeasureSpec spec = hasRoot ? MeasureSpec::exactly(200) : MeasureSpec::atMost(200);
+      measureAndLayout(top, spec, spec);
+      EXPECT_EQ(inner.getHeight(), hides ? 10 : 60);
+      top.requests = 0;
+      other.wantedHeight = 77;
+      other.requestLayout();
+      EXPECT_EQ(top.requests, 1);
+      measureAndLayout(top, spec, spec);
+      EXPECT_EQ(other.getHeight(), 77);
+    }
+  }
+}
+
+std::shared_ptr<TableRow::LayoutParams> withSpan(int32_t span) {
+  auto params = std::make_shared<TableRow::LayoutParams>();
+  params->width = LayoutParams::kWrapContent;
+  params->span = span;
+  return params;
+}
+
+// Its new span is for the next layout.
+TEST(LayoutPass, PlacesTheCellsAfterOneThatChangesItsSpan) {
+  for (const bool grows : {false, true}) {
+    SCOPED_TRACE(grows);
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow row;
+    row.addView(&cells[0], -1, withSpan(grows ? 1 : 2));
+    row.addView(&cells[1], -1, withSpan(1));
+    row.addView(&cells[2], -1, withSpan(1));
+    int layouts = 0;
+    cells[0].act(When::Layout, 1, [&] {
+      cells[0].setLayoutParams(withSpan(grows ? 2 : 1));
+      cells[0].act(When::Layout, 1, [&] { ++layouts; });
+    });
+    measureAndLayout(row, 200, 100);
+    EXPECT_EQ(layouts, 0);
+    EXPECT_EQ(cells[0].getLeft(), 0);
+    EXPECT_EQ(cells[1].getLeft(), 10);
+    EXPECT_EQ(cells[1].getRight(), 30);
+    EXPECT_EQ(cells[2].getLeft(), 30);
+    EXPECT_EQ(cells[2].getRight(), 60);
+  }
+}
+
+// The one that is laid out first changes one after it.
+TEST(LayoutPass, PlacesACellThatAnotherGivesNewParams) {
+  for (const bool rtl : {false, true}) {
+    for (const int32_t span : {1, 2}) {
+      SCOPED_TRACE(std::string(rtl ? "rtl, span " : "ltr, span ") + std::to_string(span));
+      const auto params = [](int32_t columns) {
+        auto made = withSpan(columns);
+        made->gravity = gravity::kRight;
+        return made;
+      };
+      ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+      ActingView below[4] = {ActingView(4), ActingView(5), ActingView(6), ActingView(7)};
+      TableRow rows[2];
+      TableLayout table;
+      if (rtl) table.setLayoutDirection(LayoutDirection::Rtl);
+      rows[0].addView(&cells[0]);
+      rows[0].addView(&cells[1], -1, params(span));
+      rows[0].addView(&cells[2]);
+      for (ActingView& cell : below) rows[1].addView(&cell);
+      table.addView(&rows[0]);
+      table.addView(&rows[1]);
+      measureAndLayout(table, 400, 100);
+      const Frame before[3] = {frameOf(cells[0]), frameOf(cells[1]), frameOf(cells[2])};
+      ActingView& actor = cells[rtl ? 2 : 0];
+      actor.act(When::Layout, 1, [&] { cells[1].setLayoutParams(params(3 - span)); });
+      actor.requestLayout();
+      measureAndLayout(table, 400, 100);
+      ASSERT_TRUE(actor.hasActed());
+      for (size_t i = 0; i < 3; ++i) EXPECT_EQ(frameOf(cells[i]), before[i]) << i;
+    }
+  }
+}
+
+// It leaves some of its column free.
+TEST(LayoutPass, PlacesTheCellsAfterOneWithAGravityThatChanges) {
+  enum class Change { Params, Leaves, GoesElsewhere };
+  for (const Change change : {Change::Params, Change::Leaves, Change::GoesElsewhere}) {
+    SCOPED_TRACE(static_cast<int>(change));
+    const auto params = [] {
+      auto made = withSpan(1);
+      made->gravity = gravity::kLeft;
+      return made;
+    };
+    ActingView cells[2] = {ActingView(1), ActingView(2)};
+    ActingView below[2] = {ActingView(10), ActingView(3)};
+    TableRow rows[2];
+    TableLayout table;
+    rows[0].addView(&cells[0], -1, params());
+    rows[0].addView(&cells[1]);
+    for (ActingView& cell : below) rows[1].addView(&cell);
+    table.addView(&rows[0]);
+    table.addView(&rows[1]);
+    FrameLayout other;
+    cells[0].act(When::Layout, 1, [&] {
+      if (change == Change::Params) {
+        cells[0].setLayoutParams(params());
+        return;
+      }
+      rows[0].removeView(&cells[0]);
+      if (change == Change::GoesElsewhere) other.addView(&cells[0], -1, wrap());
+    });
+    measureAndLayout(table, 300, 100);
+    ASSERT_TRUE(cells[0].hasActed());
+    EXPECT_EQ(cells[1].getLeft(), 100);
+    EXPECT_EQ(below[1].getLeft(), 100);
+  }
+}
+
+TEST(LayoutPass, PlacesTheCellsAfterOneWithASpanThatLeaves) {
+  for (const bool goesElsewhere : {false, true}) {
+    SCOPED_TRACE(goesElsewhere);
+    ActingView cells[2] = {ActingView(1), ActingView(2)};
+    ActingView below[3] = {ActingView(3), ActingView(4), ActingView(5)};
+    TableRow rows[2];
+    TableLayout table;
+    rows[0].addView(&cells[0], -1, withSpan(2));
+    rows[0].addView(&cells[1]);
+    for (ActingView& cell : below) rows[1].addView(&cell);
+    table.addView(&rows[0]);
+    table.addView(&rows[1]);
+    FrameLayout other;
+    cells[0].act(When::Layout, 1, [&] {
+      rows[0].removeView(&cells[0]);
+      if (goesElsewhere) other.addView(&cells[0], -1, wrap());
+    });
+    measureAndLayout(table, 300, 100);
+    ASSERT_TRUE(cells[0].hasActed());
+    EXPECT_EQ(cells[1].getLeft(), below[2].getLeft());
+  }
+}
+
+// The table gets another size, so its rows are measured for new columns, and a cell asks before its
+// row has its place.
+TEST(LayoutPass, KeepsTheRequestsOfTheRowsOfATableThatStretchesApart) {
+  for (const bool shrinks : {false, true}) {
+    SCOPED_TRACE(shrinks ? "shrinks" : "stretches");
+    ActingView cells[2] = {ActingView(1), ActingView(2)};
+    TableRow rows[2];
+    Root<TableLayout> table;
+    for (size_t i = 0; i < 2; ++i) {
+      cells[i].wantedWidth = shrinks ? 400 : 10;
+      rows[i].addView(&cells[i], -1, withSpan(1));
+      table.addView(&rows[i]);
+    }
+    if (shrinks) {
+      table.setColumnShrinkable(0, true);
+    } else {
+      table.setColumnStretchable(0, true);
+    }
+    for (int i = 0; i < 3; ++i) measureAndLayout(table, 200, 200);
+    cells[1].act(When::Layout, 1, [&] { cells[1].requestLayout(); });
+    measureAndLayout(table, 250, 200);
+    ASSERT_TRUE(cells[1].hasActed());
+    table.requests = 0;
+    cells[0].wantedHeight = 77;
+    cells[0].requestLayout();
+    EXPECT_EQ(table.requests, 1);
+    measureAndLayout(table, 250, 200);
+    EXPECT_EQ(cells[0].getHeight(), 77);
+  }
+}
+
+// A row takes itself out as the table is laid out, or gets another padding in the layout of one
+// after it.
+TEST(LayoutPass, KeepsTheRequestsOfTheRowsApart) {
+  for (const bool leaves : {false, true}) {
+    SCOPED_TRACE(leaves);
+    ActingView cells[3] = {ActingView(1), ActingView(2), ActingView(3)};
+    TableRow rows[3];
+    Root<TableLayout> table;
+    for (size_t i = 0; i < 3; ++i) {
+      rows[i].addView(&cells[i]);
+      table.addView(&rows[i]);
+    }
+    for (int i = 0; i < 3; ++i) measureAndLayout(table, 200, 200);
+    cells[2].act(When::Layout, 1, [&] {
+      if (leaves) {
+        table.removeView(&rows[2]);
+      } else {
+        rows[0].setPadding(7, 0, 0, 0);
+      }
+    });
+    cells[2].requestLayout();
+    table.requests = 0;
+    measureAndLayout(table, 200, 200);
+    ASSERT_TRUE(cells[2].hasActed());
+    if (!leaves) {
+      EXPECT_EQ(table.requests, 1);
+      measureAndLayout(table, 200, 200);
+      EXPECT_EQ(cells[0].getLeft(), 7);
+    }
+    EXPECT_FALSE(rows[0].isLayoutRequested());
+    EXPECT_FALSE(rows[1].isLayoutRequested());
+    table.requests = 0;
+    cells[1].requestLayout();
+    EXPECT_EQ(table.requests, 1);
+  }
+}
+
+// Its own platform view has not heard of the request that the group left with.
+TEST(LayoutPass, HearsOfAGroupThatLeftWithARequest) {
+  ActingView child(1);
+  Root<FrameLayout> group;
+  group.addView(&child, -1, wrap());
+  FrameLayout outer;
+  outer.addView(&group, -1, wrap());
+  measureAndLayout(outer, 100, 100);
+  child.requestLayout();
+  ASSERT_TRUE(group.isLayoutRequested());
+  outer.removeView(&group);
+  group.requests = 0;
+  child.requestLayout();
+  EXPECT_EQ(group.requests, 1);
+  child.requestLayout();
+  EXPECT_EQ(group.requests, 1);
 }
 
 }  // namespace
