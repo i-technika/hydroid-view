@@ -2201,8 +2201,15 @@ final class HViewTests: XCTestCase {
   /// height it has already.
   func testLeavesTheTimesACellIsHeardToTheApp() {
     let text = String(repeating: "many words ", count: 20)
-    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
-    func check(_ name: String, _ view: UIScrollView, cell: (Int) -> UIView?, show: (Int) -> Void) {
+    /// The one that is shown, and not a sizer.
+    func findLabel(in view: UIView) -> UILabel? {
+      if let label = view as? UILabel, !label.isHidden { return label }
+      return view.subviews.lazy.compactMap { findLabel(in: $0) }.first
+    }
+    func check(
+      _ name: String, _ below: CGFloat, _ view: UIScrollView, cell: (Int) -> UIView?,
+      show: (Int) -> Void
+    ) {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
       window.isHidden = false
       view.frame = window.bounds
@@ -2217,45 +2224,107 @@ final class HViewTests: XCTestCase {
         let content =
           (cell(row) as? UITableViewCell)?.contentView
           ?? (cell(row) as? UICollectionViewCell)?.contentView
-        guard let label = content?.subviews.first?.subviews.first as? UILabel else {
+        guard let content = content, let label = findLabel(in: content) else {
           return XCTFail("\(name), \(row)")
         }
         label.text = text
         label.requestLayout()
         cell(row)?.invalidateIntrinsicContentSize()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+        XCTAssertGreaterThan(height, 100, "\(name), \(row)")
         XCTAssertEqual(
-          cell(row)?.frame.height ?? 0, expected, accuracy: 1, "\(name), \(row)")
+          cell(row)?.frame.height ?? 0, height + below, accuracy: 1, "\(name), \(row)")
       }
     }
-    // It has had a width before it is in a cell.
-    let kind = CellKind(
-      name: "with a frame",
-      make: {
-        let column = self.makeColumn("row")
-        column.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
-        return column
-      }, show: { _, _ in }, height: { _, _ in 0 })
-    for makesNewViews in [false, true] {
-      let rows = ReusedRows(kind, makesNewViews: makesNewViews)
-      let table = UITableView()
-      table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
-      table.dataSource = rows
-      check(
-        "table, \(makesNewViews)", table,
-        cell: { table.cellForRow(at: IndexPath(row: $0, section: 0)) },
-        show: {
-          table.scrollToRow(at: IndexPath(row: $0, section: 0), at: .top, animated: false)
-        })
-      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
-      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
-      view.dataSource = rows
-      check(
-        "collection, \(makesNewViews)", view,
-        cell: { view.cellForItem(at: IndexPath(item: $0, section: 0)) },
-        show: {
-          view.scrollToItem(at: IndexPath(item: $0, section: 0), at: .top, animated: false)
-        })
+    /// It has had a width before it is in a cell.
+    func framed(_ view: HView) -> HView {
+      view.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+      return view
+    }
+    func box(_ views: [UIView], _ constraints: [NSLayoutConstraint]) -> UIView {
+      let box = UIView()
+      for view in views {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(view)
+      }
+      let first = views[0]
+      let last = views[1]
+      NSLayoutConstraint.activate(
+        constraints + [
+          first.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+          first.topAnchor.constraint(equalTo: box.topAnchor),
+          last.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+          last.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+          box.bottomAnchor.constraint(greaterThanOrEqualTo: first.bottomAnchor),
+        ])
+      return box
+    }
+    /// Below a label, with a height that has nothing to do with what is in it.
+    func below(_ view: HView) -> UIView {
+      let label = makeLabel("row")
+      return box(
+        [label, framed(view)],
+        [
+          view.heightAnchor.constraint(equalToConstant: 70),
+          view.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+          view.topAnchor.constraint(equalTo: label.bottomAnchor),
+          view.trailingAnchor.constraint(equalTo: label.trailingAnchor),
+        ])
+    }
+    // With the height of what is below the label. Something else than the layout says that of the cell
+    // in all but the first.
+    let kinds: [(String, CGFloat, () -> UIView)] = [
+      ("a column", 0, { framed(self.makeColumn("row")) }),
+      (
+        "a column of 60 or more", 0,
+        {
+          let column = framed(self.makeColumn("row"))
+          column.heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+          return column
+        }
+      ),
+      (
+        "a column next to an icon of 80", 0,
+        {
+          let icon = UIView()
+          let column = framed(self.makeColumn("row"))
+          return box(
+            [icon, column],
+            [
+              icon.widthAnchor.constraint(equalToConstant: 40),
+              icon.heightAnchor.constraint(equalToConstant: 80),
+              column.leadingAnchor.constraint(equalTo: icon.trailingAnchor),
+              column.topAnchor.constraint(equalTo: icon.topAnchor),
+            ])
+        }
+      ),
+      ("a layout of 70 below a label", 70, { below(HFrameLayout()) }),
+      ("a view of 70 below a label", 70, { below(HView()) }),
+    ]
+    for (name, below, make) in kinds {
+      let kind = CellKind(name: name, make: make, show: { _, _ in }, height: { _, _ in 0 })
+      for makesNewViews in [false, true] {
+        let rows = ReusedRows(kind, makesNewViews: makesNewViews)
+        let table = UITableView()
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        table.dataSource = rows
+        check(
+          "\(name), table, \(makesNewViews)", below, table,
+          cell: { table.cellForRow(at: IndexPath(row: $0, section: 0)) },
+          show: {
+            table.scrollToRow(at: IndexPath(row: $0, section: 0), at: .top, animated: false)
+          })
+        let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
+        view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+        view.dataSource = rows
+        check(
+          "\(name), collection, \(makesNewViews)", below, view,
+          cell: { view.cellForItem(at: IndexPath(item: $0, section: 0)) },
+          show: {
+            view.scrollToItem(at: IndexPath(item: $0, section: 0), at: .top, animated: false)
+          })
+      }
     }
   }
 

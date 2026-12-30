@@ -244,6 +244,24 @@ open class HView: UIView {
     UIView.performWithoutAnimation { cell.invalidateIntrinsicContentSize() }
   }
 
+  /// Whether the cell has another height than the one it would have now. One with the right height is
+  /// not to be told, as UIKit only listens the first two times in a list, and the app may need those.
+  private var isEnclosingCellWrong: Bool {
+    /// The separator of a table takes a pixel.
+    func differs(_ height: CGFloat, _ other: CGFloat) -> Bool {
+      abs(height - other) * pixelScale > 1.5
+    }
+    // Where this view has the height it wants there is no need to ask the cell, which takes longer.
+    guard let cell = enclosingCell,
+      differs(sizeInCell(for: bounds.width).height, bounds.height)
+    else { return false }
+    // It may be something else in the cell that says the height, or a constraint on this view.
+    let fitting = cell.systemLayoutSizeFitting(
+      CGSize(width: cell.bounds.width, height: 0), withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    return differs(fitting.height, cell.bounds.height)
+  }
+
   /// What says the height of this view in a cell, where there is one.
   private var sizer: HCellSizer?
 
@@ -400,14 +418,9 @@ open class HView: UIView {
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
-    // One that has the right height is not told, as UIKit only listens the first two times in a list,
-    // and the app may need those. The separator of a table takes a pixel of the height.
-    if (hasSizer && !hadSizer) || hasNewSizer,
-      abs(sizeInCell(for: bounds.width).height - bounds.height) * pixelScale > 1.5
-    {
-      invalidateSizeOfEnclosingCell()
-    }
+    let isNewInCell = (hasSizer && !hadSizer) || hasNewSizer
     hasNewSizer = false
+    if isNewInCell && isEnclosingCellWrong { invalidateSizeOfEnclosingCell() }
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
