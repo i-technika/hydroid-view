@@ -59,6 +59,22 @@ class LayoutRequests {
   };
   static bool isKept();
 
+  // Around the onMeasure() of a view whose size came from its cache, right before it gets its
+  // place. Its parent has its own size already, from before a view was added in the running layout.
+  // So that one is still new after it was measured here, and asks again.
+  class MeasuringLate {
+   public:
+    explicit MeasuringLate(const View& view);
+    ~MeasuringLate();
+    MeasuringLate(const MeasuringLate&) = delete;
+    MeasuringLate& operator=(const MeasuringLate&) = delete;
+
+   private:
+    LayoutRequests* const requests_;
+    const bool wasLate_;
+  };
+  static bool isStillNew(const View& view);
+
   // A table that is asked has all its rows ask too. Once the request of a table is done with, those
   // that have had their places would keep theirs, and nothing would hear of the next one in them.
   // They are still measured again the next time, as they have forgotten their sizes.
@@ -77,6 +93,7 @@ class LayoutRequests {
   // also those of views that get their places after that.
   bool isSecond_;
   bool keeping_ = false;
+  bool measuringLate_ = false;
   bool requesting_ = false;
   bool finished_ = false;
   // Null for one that was destroyed.

@@ -257,7 +257,8 @@ typedef struct hydroid_view_callbacks {
    * hydroid_view_layout have to be called on it. It also comes at the end of hydroid_view_layout,
    * for a view that asked during that and was not laid out since. Call both once more then, and
    * wait for the next frame if it comes again, as a view may ask every time. In the layout that
-   * follows from it no request is lost, so it also comes for a view that was laid out since. */
+   * follows from it, it also comes for a view that was laid out since, unless that view, or one
+   * that it is in, is hidden or leaves later in the same layout. */
   void (*HYDROID_VIEW_NULLABLE on_root_layout_requested)(void* HYDROID_VIEW_NULLABLE context);
 } hydroid_view_callbacks;
 
