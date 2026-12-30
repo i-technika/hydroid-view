@@ -21,8 +21,24 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
+  /// The views that are being measured, those whose stacks are asked for their size, which may
+  /// measure what is in them, and those that get or lose a child. No stack around one is to be asked
+  /// for its size, as that would measure it again, and in between have it take its subviews once more.
+  private static var busy: [UIView?] = []
+
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
+
+  private static func whileBusy(_ view: UIView?, _ body: () -> Void) {
+    busy.append(view)
+    body()
+    busy.removeLast()
+  }
+
+  /// Whether the view or one in it is being measured, or gets or loses a child.
+  static func isBusy(in view: UIView) -> Bool {
+    busy.contains { $0?.isDescendant(of: view) == true }
+  }
 
   /// For a root to measure or lay out itself in.
   func whileLayingOut(_ body: () -> Void) {
@@ -78,8 +94,10 @@ final class HNode {
 
   private static let callbacks = hydroid_view_callbacks(
     on_measure: { context, width, height in
-      HNode.from(context)?.onMeasure(
-        HMeasureSpec(rawValue: width), HMeasureSpec(rawValue: height))
+      guard let node = HNode.from(context) else { return }
+      HNode.whileBusy(node.view) {
+        node.onMeasure(HMeasureSpec(rawValue: width), HMeasureSpec(rawValue: height))
+      }
     },
     on_layout: { context, changed, left, top, right, bottom in
       HNode.from(context)?.onLayout(changed, left, top, right, bottom)
@@ -131,7 +149,8 @@ final class HNode {
     let place = min(index, children.count)
     child.parent = self
     children.insert(child, at: place)
-    hydroid_view_group_add(handle, child.handle, Int32(place))
+    // The core has this layout requested before it has the child.
+    HNode.whileBusy(view) { hydroid_view_group_add(handle, child.handle, Int32(place)) }
   }
 
   /// UIKit does not tell a group that a view leaves which was added to it on its way to another
@@ -158,7 +177,8 @@ final class HNode {
     guard let index = children.firstIndex(where: { $0 === child }) else { return }
     children.remove(at: index)
     child.parent = nil
-    hydroid_view_group_remove(handle, child.handle)
+    // The view may still be among the subviews.
+    HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
   }
 
   // MARK: - Layout
@@ -372,8 +392,10 @@ final class HNode {
       stacks.flatMap { $0.arrangedSubviews }.filter { $0.isHidden }.map { ObjectIdentifier($0) })
     if hidden == hiddenInStacks && !evenIfSame { return }
     hiddenInStacks = hidden
-    for stack in stacks {
-      _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+    HNode.whileBusy(view) {
+      for stack in stacks {
+        _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+      }
     }
   }
 

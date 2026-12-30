@@ -41,6 +41,28 @@ TEST(GridLayout, FillsItsCellsInOrder) {
   EXPECT_EQ(grid.getRowCount(), 2);
 }
 
+TEST(GridLayout, IsMeasuredByTheWeightOfOneThatIsShownAsThatAsks) {
+  // Belongs to a platform that does not wait with that.
+  class Immediate : public GridLayout {
+   public:
+    bool isReady = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      if (isReady) measure(MeasureSpec::exactly(100), MeasureSpec::exactly(50));
+    }
+  } grid;
+  TestView a(10, 10), b(10, 10);
+  // Would get the room that is left if there were no weights.
+  grid.addView(&a, -1, at(Spec(0), Spec(1, 1, Alignment::Fill)));
+  grid.addView(&b, -1, at(Spec(0), Spec(0, 1, Alignment::Undefined, 1)));
+  b.setVisibility(Visibility::Gone);
+  measureAndLayout(grid, 100, 50);
+  grid.isReady = true;
+  b.setVisibility(Visibility::Visible);
+  EXPECT_EQ(b.getMeasuredWidth(), 90);
+}
+
 TEST(GridLayout, FillsItsCellsFromTopToBottom) {
   GridLayout grid;
   grid.setOrientation(GridLayout::Orientation::Vertical);

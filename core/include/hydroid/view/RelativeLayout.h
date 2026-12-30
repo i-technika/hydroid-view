@@ -95,6 +95,7 @@ class RelativeLayout : public ViewGroup {
       const std::shared_ptr<view::LayoutParams>& source) override;
   bool checkLayoutParams(const view::LayoutParams& params) const override;
 
+  void onViewAdded(View& child) override;
   void onViewRemoved(View& child) override;
 
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override;

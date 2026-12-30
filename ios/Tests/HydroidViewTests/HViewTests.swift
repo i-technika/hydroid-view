@@ -430,6 +430,29 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+/// Asks for something each time it is measured, but not without an end.
+private class AskingColumn: HLinearLayout {
+  var ask: (() -> Void)?
+  private(set) var count = 0
+  private(set) var mostInEachOther = 0
+  private var inEachOther = 0
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    inEachOther += 1
+    if let ask = ask {
+      count += 1
+      mostInEachOther = max(mostInEachOther, inEachOther)
+      if inEachOther < 20 && count < 500 { ask() }
+    }
+    super.onMeasure(widthSpec, heightSpec)
+    inEachOther -= 1
+  }
+}
+
+private class StillCard: UIView {
+  override func action(for layer: CALayer, forKey event: String) -> CAAction? { NSNull() }
+}
+
 /// Tries a view at one width, and gives it another one if it is too high for that.
 private class FramingView: UIView {
   let view: UIView
@@ -868,7 +891,7 @@ final class HViewTests: XCTestCase {
   /// A label of two lines and a button in stacks and a card, in a column that is placed by its frame
   /// or by constraints.
   private func makeStack(
-    _ kind: StackKind, width: Int32, isByFrame: Bool = true
+    _ kind: StackKind, width: Int32, isByFrame: Bool = true, card: UIView = UIView()
   ) -> (host: UIView, column: WatchedColumn, native: UIView, views: [UIView]) {
     let button = UIButton(type: .custom)
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -879,7 +902,6 @@ final class HViewTests: XCTestCase {
       native = UIStackView(arrangedSubviews: [native])
     }
     if kind == .stackInCard || kind == .stacksInCard {
-      let card = UIView()
       fill(card, with: native)
       native = card
     }
@@ -1110,6 +1132,294 @@ final class HViewTests: XCTestCase {
           }
           change(first, other).layoutIfNeeded()
           XCTAssertEqual(first.native.frame, fresh.native.frame, "\(kind), \(isByFrame), \(name)")
+          for each in made { each.host.removeFromSuperview() }
+        }
+      }
+    }
+  }
+
+  /// UIKit waits for each action it was asked for, if that is not run.
+  func testLetsTheAnimationsItIsCalledInEnd() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    typealias Block = () -> Void
+    /// With the host, what to change and what to call in the end.
+    typealias Animate = (UIView, @escaping Block, @escaping Block) -> UIViewPropertyAnimator?
+    func plain(_ duration: TimeInterval) -> Animate {
+      return { _, change, end in
+        UIView.animate(withDuration: duration, animations: change, completion: { _ in end() })
+        return nil
+      }
+    }
+    let ways: [(String, Animate)] = [
+      ("animate", plain(0.05)),
+      ("no time", plain(0)),
+      (
+        "transition",
+        { host, change, end in
+          UIView.transition(
+            with: host, duration: 0.05, options: .transitionCrossDissolve, animations: change,
+            completion: { _ in end() })
+          return nil
+        }
+      ),
+      (
+        "animator",
+        { _, change, end in
+          let animator = UIViewPropertyAnimator(duration: 0.05, curve: .linear, animations: change)
+          animator.addCompletion { _ in end() }
+          animator.startAnimation()
+          return animator
+        }
+      ),
+    ]
+    for kind in StackKind.allCases {
+      for (name, animate) in ways {
+        for isHiding in [true, false] {
+          let message = "\(kind), \(name), \(isHiding)"
+          let (host, _, native, views) = makeStack(kind, width: match)
+          window.addSubview(host)
+          host.layoutIfNeeded()
+          let ended = expectation(description: message)
+          let animator = animate(
+            host,
+            {
+              views[1].isHidden = isHiding
+              native.requestLayout()
+              host.layoutIfNeeded()
+            }, { ended.fulfill() })
+          wait(for: [ended], timeout: 3)
+          if let animator = animator { XCTAssertEqual(animator.state, .inactive, message) }
+          host.removeFromSuperview()
+        }
+      }
+    }
+  }
+
+  func testDoesNotAskAStackAgainForAViewThatAsksInItsMeasure() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    typealias Made = (host: UIView, card: UIView, inner: AskingColumn, other: UIView)
+    func make(isNested: Bool) -> Made {
+      func label() -> UIView { makeLabel("word word word word word") }
+      let inner = AskingColumn(.vertical)
+      inner.addView(label(), HLinearLayout.LayoutParams(width: match, height: wrap))
+      let other = UIView()
+      other.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      var card = UIView()
+      for _ in 0..<(isNested ? 3 : 1) {
+        let content: UIView
+        if card.subviews.isEmpty {
+          content = inner
+        } else {
+          let column = HLinearLayout(.vertical)
+          column.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+          content = column
+          card = UIView()
+        }
+        let stack = UIStackView(arrangedSubviews: content === inner ? [inner, other] : [content])
+        stack.axis = .vertical
+        fill(card, with: stack)
+      }
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+      let column = HLinearLayout(.vertical)
+      column.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      column.translatesAutoresizingMaskIntoConstraints = false
+      host.addSubview(column)
+      NSLayoutConstraint.activate([
+        column.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        column.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        column.topAnchor.constraint(equalTo: host.topAnchor),
+      ])
+      return (host, card, inner, other)
+    }
+    let asks: [(String, (Made) -> Void)] = [
+      ("itself", { $0.inner.requestLayout() }),
+      ("the card", { $0.card.requestLayout() }),
+      (
+        "with another view",
+        { made in
+          for view in made.inner.subviews { view.removeFromSuperview() }
+          made.inner.addView(
+            self.makeLabel("word word word word word"),
+            HLinearLayout.LayoutParams(width: match, height: wrap))
+        }
+      ),
+    ]
+    for isNested in [false, true] {
+      for (name, ask) in asks {
+        for duration in [0, 0.05] {
+          let message = "\(name), \(isNested), \(duration)"
+          let made = make(isNested: isNested)
+          let fresh = make(isNested: isNested)
+          fresh.other.isHidden = true
+          for each in [made, fresh] {
+            window.addSubview(each.host)
+            each.host.layoutIfNeeded()
+          }
+          made.inner.ask = { ask(made) }
+          UIView.animate(withDuration: duration) {
+            made.other.isHidden = true
+            made.inner.requestLayout()
+            made.card.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          made.inner.ask = nil
+          XCTAssertEqual(made.inner.mostInEachOther, 1, message)
+          XCTAssertLessThan(made.inner.count, 60, message)
+          XCTAssertEqual(made.card.bounds.height, fresh.card.bounds.height, message)
+          for each in [made, fresh] { each.host.removeFromSuperview() }
+        }
+      }
+    }
+  }
+
+  /// In a layout it is not in, which has no part in that measure.
+  func testMeasuresAStackThatAViewElsewhereChangesInItsMeasure() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let otherWindow = UIWindow(frame: window.bounds)
+    for each in [window, otherWindow] { each.isHidden = false }
+    for isInSameWindow in [true, false] {
+      for isByFrame in [true, false] {
+        for isHiding in [true, false] {
+          for isTurnedBack in [false, true] {
+            for isLaidOutAfter in [false, true] {
+              let made = [0, 1].map { _ in
+                makeStack(.stackInCard, width: match, isByFrame: isByFrame)
+              }
+              let (first, fresh) = (made[0], made[1])
+              let button = first.views[1]
+              button.isHidden = isTurnedBack ? isHiding : !isHiding
+              fresh.views[1].isHidden = isHiding
+              let asking = AskingColumn(.vertical)
+              asking.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+              window.addSubview(asking)
+              for each in made {
+                (isInSameWindow ? window : otherWindow).addSubview(each.host)
+                each.host.layoutIfNeeded()
+              }
+              asking.layoutIfNeeded()
+              if isTurnedBack {
+                // With no request, so nothing tells that the stack has another size since.
+                button.isHidden = !isHiding
+                first.host.layoutIfNeeded()
+              }
+              asking.ask = {
+                if button.isHidden != isHiding { button.isHidden = isHiding }
+                first.native.requestLayout()
+              }
+              UIView.animate(withDuration: 0.05) {
+                asking.requestLayout()
+                asking.layoutIfNeeded()
+                if !isLaidOutAfter { first.host.layoutIfNeeded() }
+              }
+              asking.ask = nil
+              RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+              XCTAssertEqual(
+                first.native.frame, fresh.native.frame,
+                "\(isInSameWindow), \(isByFrame), \(isHiding), \(isTurnedBack), \(isLaidOutAfter)")
+              for each in made { each.host.removeFromSuperview() }
+              asking.removeFromSuperview()
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The stacks around it are asked for their size then, but not while it has only half of a change.
+  func testMeasuresALayoutInAStackThatGetsAndLosesViews() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    // Not an HView, which leaves its group by itself.
+    func box() -> UIView {
+      let view = UIView()
+      view.heightAnchor.constraint(equalToConstant: 10).isActive = true
+      return view
+    }
+    func make() -> (host: HLinearLayout, card: UIView, inner: HLinearLayout, other: UIView) {
+      let inner = HLinearLayout(.vertical)
+      inner.addView(box())
+      let other = UIView()
+      other.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      let stack = UIStackView(arrangedSubviews: [inner, other])
+      stack.axis = .vertical
+      let card = UIView()
+      fill(card, with: stack)
+      let host = HLinearLayout(.vertical)
+      host.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+      host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      window.addSubview(host)
+      host.layoutIfNeeded()
+      return (host, card, inner, other)
+    }
+    for duration in [0, 0.05] {
+      for isRequested in [true, false] {
+        let made = make()
+        for times in 1...3 {
+          UIView.animate(withDuration: duration) {
+            made.inner.subviews.last?.removeFromSuperview()
+            made.inner.addView(box())
+            if isRequested { made.card.requestLayout() }
+            made.host.layoutIfNeeded()
+          }
+          let message = "\(duration), \(isRequested), \(times)"
+          XCTAssertEqual(made.inner.node.children.count, 1, message)
+          XCTAssertEqual(made.inner.frame.height, 10, message)
+          XCTAssertEqual(made.card.frame.height, 40, message)
+          runMainQueue()
+        }
+        made.host.removeFromSuperview()
+      }
+    }
+    for isLeaving in [true, false] {
+      let made = make()
+      made.other.isHidden = true
+      if isLeaving {
+        made.inner.subviews.last?.removeFromSuperview()
+      } else {
+        made.inner.addView(box())
+      }
+      made.host.layoutIfNeeded()
+      let height: CGFloat = isLeaving ? 0 : 20
+      XCTAssertEqual(made.inner.node.children.count, isLeaving ? 0 : 2)
+      XCTAssertEqual(made.inner.frame.height, height)
+      XCTAssertEqual(made.card.frame.height, height)
+      made.host.removeFromSuperview()
+    }
+  }
+
+  /// One that has no animations of its own, which UIKit takes for one that is not in any.
+  func testMeasuresAStackInACardThatIsNotAnimated() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for isByFrame in [true, false] {
+      for isHiding in [true, false] {
+        for isAgain in [false, true] {
+          let made = [0, 1].map { _ in
+            makeStack(.stackInCard, width: match, isByFrame: isByFrame, card: StillCard())
+          }
+          let (first, fresh) = (made[0], made[1])
+          let button = first.views[1]
+          button.isHidden = !isHiding
+          fresh.views[1].isHidden = isHiding
+          for each in made {
+            window.addSubview(each.host)
+            each.host.layoutIfNeeded()
+          }
+          if isAgain {
+            button.isHidden = isHiding
+            first.native.requestLayout()
+            first.host.layoutIfNeeded()
+            button.isHidden = !isHiding
+          }
+          UIView.animate(withDuration: 0.05) {
+            button.isHidden = isHiding
+            first.native.requestLayout()
+          }
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+          XCTAssertEqual(
+            first.native.frame, fresh.native.frame, "\(isByFrame), \(isHiding), \(isAgain)")
           for each in made { each.host.removeFromSuperview() }
         }
       }
