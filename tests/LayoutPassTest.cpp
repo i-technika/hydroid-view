@@ -17,6 +17,7 @@
 #include "hydroid/view/ConstraintLayout.h"
 #include "hydroid/view/Flow.h"
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/Gravity.h"
 #include "hydroid/view/GridLayout.h"
 #include "hydroid/view/LinearLayout.h"
 #include "hydroid/view/Placeholder.h"
@@ -1770,35 +1771,239 @@ TEST(LayoutPass, HearsOfTheViewsNextToOneThatIsHiddenAndLaidOut) {
   }
 }
 
-// The one around both has no request any more, and would keep the next layout from them.
+// The one around both has no request any more, and would keep the next layout from them. The same
+// if the view is hidden then, and another one next to it asks later.
 TEST(LayoutPass, HearsOfAViewThatIsLaidOutAgainItselfBeforeAnotherThrows) {
-  ActingView first(1), last(2);
-  FrameLayout group, outer, around;
-  group.addView(&first, -1, wrap());
-  outer.addView(&group, -1, wrap());
-  around.addView(&outer, -1, wrap());
-  Root<FrameLayout> root;
-  root.addView(&around, -1, wrap());
-  root.addView(&last, -1, wrap());
-  measureAndLayout(root, 200, 200);
-  last.act(When::Layout, 1, [&] {
+  for (const bool isHidden : {false, true}) {
+    SCOPED_TRACE(isHidden);
+    // Of one size, so that those around them keep theirs.
+    ActingView first(1), other(1), last(2);
+    FrameLayout group, outer, around;
+    group.addView(&first, -1, wrap());
+    group.addView(&other, -1, wrap());
+    outer.addView(&group, -1, wrap());
+    around.addView(&outer, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&around, -1, wrap());
+    root.addView(&last, -1, wrap());
+    measureAndLayout(root, 200, 200);
+    last.act(When::Layout, 1, [&] {
+      if (isHidden) {
+        first.setVisibility(Visibility::Gone);
+      } else {
+        first.requestLayout();
+      }
+      first.layout(0, 0, 10, 5);
+      around.layout(0, 0, 10, 5);
+      ASSERT_FALSE(around.isLayoutRequested());
+      ASSERT_TRUE(outer.isLayoutRequested());
+      throw std::runtime_error("no layout");
+    });
+    last.requestLayout();
+    EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
+    ASSERT_TRUE(last.hasActed());
+    measureAndLayout(root, 200, 200);
+    ActingView& asking = isHidden ? other : first;
+    asking.wantedWidth = 50;
+    root.requests = 0;
+    asking.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 200);
+    EXPECT_EQ(asking.getWidth(), 50);
+  }
+}
+
+// Its parent took the size of the group from before, and measures it only as it gets its place. The
+// rest of the parent was shared out without the view.
+TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToAGroupWithASizeFromItsCache) {
+  for (const bool isHiddenBefore : {false, true}) {
+    SCOPED_TRACE(isHiddenBefore);
+    ActingView starter(1), hidden(2), last(3), added(4);
+    hidden.wantedHeight = 0;
+    added.wantedHeight = 40;
+    LinearLayout column;
+    column.setOrientation(LinearLayout::Orientation::Vertical);
+    FrameLayout above, below;
+    below.addView(&hidden, -1, wrap());
+    for (FrameLayout* each : {&above, &below}) {
+      column.addView(each, -1,
+                     std::make_shared<LinearLayout::LayoutParams>(LayoutParams::kMatchParent,
+                                                                  LayoutParams::kWrapContent, 1.f));
+    }
+    Root<FrameLayout> root;
+    root.addView(&starter, -1, wrap());
+    root.addView(&column, -1, std::make_shared<LayoutParams>(100, 100));
+    root.addView(&last, -1, wrap());
+    const auto settle = [&] {
+      for (int i = 0; root.requests > 0 && i < 5; ++i) {
+        root.requests = 0;
+        measureAndLayout(root, 200, 200);
+      }
+    };
+    settle();
+    if (isHiddenBefore) {
+      last.act(When::Layout, 1, [&] { hidden.setVisibility(Visibility::Gone); });
+      last.requestLayout();
+      settle();
+      ASSERT_TRUE(last.hasActed());
+      root.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    } else {
+      column.requestLayout();
+      settle();
+      column.requestLayout();
+    }
+    starter.act(When::Layout, 1, [&] { above.addView(&added, -1, wrap()); });
+    starter.requestLayout();
+    settle();
+    ASSERT_TRUE(starter.hasActed());
+    EXPECT_EQ(added.getHeight(), 40);
+    EXPECT_EQ(above.getHeight(), 70);
+    EXPECT_EQ(below.getHeight(), 30);
+    EXPECT_EQ(root.requests, 0);
+  }
+}
+
+// A grid measures a view that fills its cells once more as that gets its place.
+TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToTheCellsOfAGrid) {
+  for (const bool isMeasured : {false, true}) {
+    for (const int32_t gravity : {0, gravity::kFillHorizontal, gravity::kFillVertical}) {
+      SCOPED_TRACE(testing::Message() << isMeasured << ", " << gravity);
+      ActingView starter(1), added(4);
+      added.wantedHeight = 40;
+      LinearLayout column;
+      column.setOrientation(LinearLayout::Orientation::Vertical);
+      GridLayout above;
+      above.setColumnCount(1);
+      FrameLayout below;
+      for (ViewGroup* each : {static_cast<ViewGroup*>(&above), static_cast<ViewGroup*>(&below)}) {
+        column.addView(each, -1,
+                       std::make_shared<LinearLayout::LayoutParams>(
+                           LayoutParams::kMatchParent, LayoutParams::kWrapContent, 1.f));
+      }
+      Root<FrameLayout> root;
+      root.addView(&starter, -1, wrap());
+      root.addView(&column, -1, std::make_shared<LayoutParams>(100, 100));
+      const auto settle = [&] {
+        for (int i = 0; root.requests > 0 && i < 5; ++i) {
+          root.requests = 0;
+          measureAndLayout(root, 200, 200);
+        }
+      };
+      settle();
+      column.requestLayout();
+      settle();
+      // It has its size from its cache if it does not ask itself.
+      column.requestLayout();
+      if (isMeasured) above.requestLayout();
+      starter.act(When::Layout, 1, [&] {
+        const auto params = std::make_shared<GridLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                                       LayoutParams::kWrapContent);
+        if (gravity) params->setGravity(gravity);
+        above.addView(&added, -1, params);
+      });
+      starter.requestLayout();
+      settle();
+      ASSERT_TRUE(starter.hasActed());
+      EXPECT_EQ(above.getHeight(), 70);
+      EXPECT_EQ(below.getHeight(), 30);
+      EXPECT_EQ(added.getWidth(), gravity == gravity::kFillHorizontal ? 100 : 40);
+      EXPECT_EQ(added.getHeight(), gravity == gravity::kFillVertical ? 70 : 40);
+      EXPECT_EQ(root.requests, 0);
+    }
+  }
+}
+
+// Takes the views in it out and adds them again each time it is measured.
+class Rebuilder : public FrameLayout {
+ public:
+ protected:
+  void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
+    std::vector<View*> children;
+    for (int32_t i = 0; i < getChildCount(); ++i) children.push_back(getChildAt(i));
+    for (View* child : children) {
+      removeView(child);
+      addView(child, -1, wrap());
+    }
+    FrameLayout::onMeasure(widthSpec, heightSpec);
+  }
+};
+
+// In each layout one of the columns has its size from its cache, and so its group is measured as it
+// gets its place. What it adds then would ask for the next one, where the other column has.
+TEST(LayoutPass, IsDoneWithGroupsThatAddAViewEachTimeTheyAreMeasured) {
+  for (const bool isInGrid : {false, true}) {
+    SCOPED_TRACE(isInGrid);
+    TestView firstChild(10, 10), secondChild(10, 10);
+    Rebuilder first, second;
+    first.addView(&firstChild, -1, wrap());
+    second.addView(&secondChild, -1, wrap());
+    LinearLayout columns[2], row;
+    GridLayout grids[2];
+    Root<FrameLayout> root;
+    for (const int i : {0, 1}) {
+      columns[i].setOrientation(LinearLayout::Orientation::Vertical);
+      Rebuilder& group = i == 0 ? first : second;
+      const auto params = std::make_shared<LinearLayout::LayoutParams>(
+          LayoutParams::kMatchParent, LayoutParams::kWrapContent, 1.f);
+      if (isInGrid) {
+        const auto fill = std::make_shared<GridLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                                     LayoutParams::kWrapContent);
+        fill->setGravity(gravity::kFill);
+        grids[i].addView(&group, -1, fill);
+        columns[i].addView(&grids[i], -1, params);
+      } else {
+        columns[i].addView(&group, -1, params);
+      }
+      row.addView(&columns[i], -1,
+                  std::make_shared<LinearLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                               LayoutParams::kMatchParent, 1.f));
+    }
+    root.addView(
+        &row, -1,
+        std::make_shared<LayoutParams>(LayoutParams::kMatchParent, LayoutParams::kMatchParent));
+    const auto countLayouts = [&] {
+      int count = 0;
+      for (; root.requests > 0 && count < 10; ++count) {
+        root.requests = 0;
+        measureAndLayout(root, 200, 200);
+      }
+      return count;
+    };
+    EXPECT_EQ(countLayouts(), 1);
     first.requestLayout();
-    first.layout(0, 0, 10, 5);
-    around.layout(0, 0, 10, 5);
-    ASSERT_FALSE(around.isLayoutRequested());
-    ASSERT_TRUE(outer.isLayoutRequested());
-    throw std::runtime_error("no layout");
-  });
-  last.requestLayout();
-  EXPECT_THROW(measureAndLayout(root, 200, 200), std::runtime_error);
-  ASSERT_TRUE(last.hasActed());
-  measureAndLayout(root, 200, 200);
-  first.wantedWidth = 50;
-  root.requests = 0;
-  first.requestLayout();
-  EXPECT_EQ(root.requests, 1);
-  measureAndLayout(root, 200, 200);
-  EXPECT_EQ(first.getWidth(), 50);
+    EXPECT_EQ(countLayouts(), 1);
+    second.requestLayout();
+    EXPECT_EQ(countLayouts(), 1);
+  }
+}
+
+// It was new before its group was measured late.
+TEST(LayoutPass, MeasuresAViewThatIsAddedAgainByAGroupWithASizeFromItsCache) {
+  for (const bool isEmpty : {true, false}) {
+    SCOPED_TRACE(isEmpty);
+    ActingView starter(1), former(2), added(3);
+    Rebuilder group;
+    if (!isEmpty) group.addView(&former, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&starter, -1, wrap());
+    root.addView(
+        &group, -1,
+        std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kMatchParent));
+    measureAndLayout(root, 160, 160);
+    root.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    starter.act(When::Layout, 1, [&] { group.addView(&added, -1, wrap()); });
+    root.requests = 0;
+    starter.requestLayout();
+    int count = 0;
+    for (; root.requests > 0 && count < 10; ++count) {
+      root.requests = 0;
+      measureAndLayout(root, 160, 160);
+    }
+    ASSERT_TRUE(starter.hasActed());
+    EXPECT_EQ(count, 2);
+    EXPECT_EQ(group.getWidth(), 30);
+    EXPECT_EQ(added.getWidth(), 30);
+  }
 }
 
 // It waits since before the layout, in one that was gone, and does not ask again itself.

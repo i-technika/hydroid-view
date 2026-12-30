@@ -175,4 +175,23 @@ LayoutRequests::Placing::~Placing() {
   if (requests_) requests_->keeping_ = false;
 }
 
+LayoutRequests::MeasuringLate::MeasuringLate(const View& view)
+    : requests_(of(view)), wasLate_(requests_ && requests_->measuringLate_) {
+  if (requests_) requests_->measuringLate_ = true;
+}
+
+LayoutRequests::MeasuringLate::~MeasuringLate() {
+  if (requests_) requests_->measuringLate_ = wasLate_;
+}
+
+bool LayoutRequests::isMeasuringLate(const View& view) {
+  const LayoutRequests* running = of(view);
+  return running && running->measuringLate_;
+}
+
+bool LayoutRequests::isStillNew(const View& view) {
+  if (!view.addedInLayout_ || view.addedInLateMeasure_) return false;
+  return isMeasuringLate(view) && idOf(view) == view.addedInLayout_;
+}
+
 }  // namespace hydroid::view

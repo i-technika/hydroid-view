@@ -184,7 +184,7 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const LayoutPass pass;
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
   onlyMeasured_ = false;
-  addedInLayout_ = 0;
+  if (!LayoutRequests::isStillNew(*this)) addedInLayout_ = 0;
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;
@@ -279,6 +279,7 @@ void View::layoutInTree(Int left, Int top, Int right, Int bottom) {
   const uint64_t added = addedInLayout_;
   const ViewGroup* const parent = parent_;
   if (measureNeededBeforeLayout_) {
+    const LayoutRequests::MeasuringLate late(*this);
     onMeasure(oldWidthSpec_, oldHeightSpec_);
     measureNeededBeforeLayout_ = false;
   }
