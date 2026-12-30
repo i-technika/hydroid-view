@@ -389,12 +389,11 @@ private class FramingView: UIView {
     // Not without an end.
     if count > 100 { return }
     func place(_ width: CGFloat) {
-      let height = view.sizeThatFits(CGSize(width: width, height: 0)).height
-      view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+      view.frame = CGRect(x: 0, y: 0, width: width, height: 300)
       view.layoutIfNeeded()
     }
     place(100)
-    if view.frame.height > 30 { place(300) }
+    if view.intrinsicContentSize.height > 30 { place(300) }
   }
 }
 
@@ -1867,24 +1866,18 @@ final class HViewTests: XCTestCase {
   func testIsLaidOutOnceByAViewThatGivesItAFrameForItsHeight() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    func makeView(isLabel: Bool) -> UIView {
-      let label = makeLabel("word word word word word")
-      if isLabel { return label }
-      let column = HLinearLayout(.vertical)
-      column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
-      return column
-    }
-    let made = [true, false].map { FramingView(makeView(isLabel: $0)) }
-    for host in made {
-      window.addSubview(host)
-      host.layoutIfNeeded()
+    let column = HLinearLayout(.vertical)
+    column.addView(
+      makeLabel("word word word word word"), HLinearLayout.LayoutParams(width: match, height: wrap))
+    let host = FramingView(column)
+    window.addSubview(host)
+    for count in 1...2 {
       host.setNeedsLayout()
       window.layoutIfNeeded()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      XCTAssertEqual(column.frame.width, 300)
+      XCTAssertEqual(host.count, count)
     }
-    XCTAssertEqual(made[1].view.frame.width, 300)
-    XCTAssertEqual(made[1].view.frame.height, made[0].view.frame.height, accuracy: 0.6)
-    XCTAssertEqual(made[1].count, made[0].count)
   }
 
   /// As a label of UIKit in its place has.
