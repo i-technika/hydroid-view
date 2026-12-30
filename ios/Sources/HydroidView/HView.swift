@@ -206,7 +206,11 @@ open class HView: UIView {
     // It does nothing then, as in Android. UIKit would ask for the size again for each one, and so
     // forever where a view has others in it each time.
     if isMeasuringForLayout { return }
-    widthsBack = 0
+    // One in a measure is no news, as it may come with each of them.
+    if !HNode.isLayingOut(self) {
+      widthChanges = 0
+      keptWidth = nil
+    }
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
     requestLayoutOfEnclosingGroup()
@@ -459,8 +463,7 @@ open class HView: UIView {
     // width from the start.
     if let last = intrinsic, last.forWidth != width, !hasSizer {
       measureForLayout(widthSpec, .unspecified)
-      var height = node.measuredHeight
-      if isBetweenTwoWidths(width, after: last.forWidth) { height = max(height, last.height) }
+      let height = heightToTell(node.measuredHeight, for: width)
       intrinsic = (width, height)
       if height != last.height {
         invalidateIntrinsicContentSize()
@@ -498,19 +501,43 @@ open class HView: UIView {
     }
   }
 
-  /// The width before the last one, and how often it came back to that since the last request.
-  private var widthBefore: Int32?
-  private var widthsBack = 0
+  /// How often this view had to have a height for another width since the last request.
+  private var widthChanges = 0
 
-  /// Whether it goes back and forth between two widths. Where constraints have the width go by the
-  /// height, each of them may lead to the height for the other one, and UIKit would lay it out
-  /// forever. As a label of UIKit it is to keep the greater height then.
-  private func isBetweenTwoWidths(_ width: Int32, after last: Int32) -> Bool {
-    widthsBack = width == widthBefore ? widthsBack + 1 : 0
-    widthBefore = last
-    // The app may have it go back and forth as well, but not that often before the next event.
-    if widthsBack == 1 { DispatchQueue.main.async { [weak self] in self?.widthsBack = 0 } }
-    return widthsBack > 10
+  /// The same since the last event, whatever was requested.
+  private var widthChangesInEvent = 0
+
+  /// The width for which UIKit has a greater height than this view needs.
+  private var keptWidth: Int32?
+
+  /// Whether that is so for the second event in a row.
+  private var keepsAgain = false
+
+  /// Where constraints have the width go by the height, each height may lead to a width that needs
+  /// another one, and UIKit would lay it out forever. As a label of UIKit it is to keep the greater
+  /// height then, whatever the width. An app may set many widths in one event as well, so this is
+  /// not for the first ones, and is over with the event unless it comes to the same again.
+  private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
+    guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
+    else { return height }
+    if width != last.forWidth {
+      widthChanges += 1
+      widthChangesInEvent += 1
+      if widthChangesInEvent == 1 {
+        DispatchQueue.main.async { [weak self] in self?.endWidthChanges() }
+      }
+      keptWidth = nil
+    }
+    if widthChanges > 50 || widthChangesInEvent > 500 { keptWidth = width }
+    return keptWidth == nil ? height : max(height, last.height)
+  }
+
+  private func endWidthChanges() {
+    widthChanges = 0
+    widthChangesInEvent = 0
+    let isFirst = !keepsAgain
+    keepsAgain = keptWidth != nil
+    if keepsAgain && isFirst { requestLayout() }
   }
 
   open override var intrinsicContentSize: CGSize {
@@ -533,7 +560,7 @@ open class HView: UIView {
     // known, and still have the height for less.
     let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
-    let height = node.measuredHeight
+    let height = heightToTell(node.measuredHeight, for: forWidth)
     intrinsic = (forWidth, height)
     return CGSize(
       width: intrinsicSide(width) / scale,
