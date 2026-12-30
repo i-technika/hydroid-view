@@ -327,6 +327,66 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
   }
 }
 
+/// Some rows have a height that does not come from their cells.
+@MainActor
+private class FixedEvenRows: NSObject, UITableViewDelegate {
+  func tableView(_ table: UITableView, heightForRowAt path: IndexPath) -> CGFloat {
+    path.row % 2 == 0 ? 60 : UITableView.automaticDimension
+  }
+}
+
+/// Says its height where only a collection view asks for it.
+@MainActor
+private class HighCell: UICollectionViewCell {
+  override func preferredLayoutAttributesFitting(
+    _ attributes: UICollectionViewLayoutAttributes
+  ) -> UICollectionViewLayoutAttributes {
+    let fitting = super.preferredLayoutAttributesFitting(attributes)
+    fitting.size.height = max(fitting.size.height, 60)
+    return fitting
+  }
+}
+
+/// Has the places of its items from `prepare()` until it is invalid, as many do.
+@MainActor
+private class RowsLayout: UICollectionViewLayout {
+  private var rows: [UICollectionViewLayoutAttributes] = []
+  private(set) var wasAskedUnprepared = false
+
+  override func prepare() {
+    super.prepare()
+    guard let view = collectionView, rows.isEmpty else { return }
+    rows = (0..<view.numberOfItems(inSection: 0)).map { item in
+      let row = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: item, section: 0))
+      row.frame = CGRect(x: 0, y: 100 * CGFloat(item), width: view.bounds.width, height: 100)
+      return row
+    }
+  }
+
+  override var collectionViewContentSize: CGSize {
+    CGSize(width: collectionView?.bounds.width ?? 0, height: 100 * CGFloat(rows.count))
+  }
+
+  override func layoutAttributesForElements(
+    in rect: CGRect
+  ) -> [UICollectionViewLayoutAttributes]? {
+    rows.filter { $0.frame.intersects(rect) }
+  }
+
+  override func layoutAttributesForItem(
+    at path: IndexPath
+  ) -> UICollectionViewLayoutAttributes? {
+    if path.item < rows.count { return rows[path.item] }
+    wasAskedUnprepared = true
+    return nil
+  }
+
+  override func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
+    super.invalidateLayout(with: context)
+    rows = []
+  }
+}
+
 /// The rows of `Rows` in a collection view, each as wide as that.
 @MainActor
 private class Items: NSObject, UICollectionViewDataSource {
@@ -2201,8 +2261,16 @@ final class HViewTests: XCTestCase {
   /// height it has already.
   func testLeavesTheTimesACellIsHeardToTheApp() {
     let text = String(repeating: "many words ", count: 20)
-    let expected = makeLabel(text).sizeThatFits(CGSize(width: 300, height: 0)).height
-    func check(_ name: String, _ view: UIScrollView, cell: (Int) -> UIView?, show: (Int) -> Void) {
+    /// The one that is shown, and not a sizer.
+    func findLabel(in view: UIView) -> UILabel? {
+      if let label = view as? UILabel, !label.isHidden { return label }
+      return view.subviews.lazy.compactMap { findLabel(in: $0) }.first
+    }
+    /// With a longer text in two rows, which have the height for it then, or the width.
+    func check(
+      _ name: String, _ below: CGFloat, _ view: UIScrollView, isWide: Bool = false,
+      rows: [Int] = [1, 2], cell: (Int) -> UIView?, show: (Int) -> Void
+    ) {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
       window.isHidden = false
       view.frame = window.bounds
@@ -2213,50 +2281,165 @@ final class HViewTests: XCTestCase {
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
       }
-      for row in [1, 2] {
+      for row in rows {
         let content =
           (cell(row) as? UITableViewCell)?.contentView
           ?? (cell(row) as? UICollectionViewCell)?.contentView
-        guard let label = content?.subviews.first?.subviews.first as? UILabel else {
+        guard let content = content, let label = findLabel(in: content) else {
           return XCTFail("\(name), \(row)")
         }
-        label.text = text
+        label.text = isWide ? "many words of text" : text
         label.requestLayout()
         cell(row)?.invalidateIntrinsicContentSize()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        if isWide {
+          let width = label.sizeThatFits(CGSize(width: 1000, height: 0)).width
+          XCTAssertGreaterThan(width, 100, "\(name), \(row)")
+          XCTAssertEqual(cell(row)?.frame.width ?? 0, width, accuracy: 1, "\(name), \(row)")
+          continue
+        }
+        let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+        XCTAssertGreaterThan(height, 100, "\(name), \(row)")
         XCTAssertEqual(
-          cell(row)?.frame.height ?? 0, expected, accuracy: 1, "\(name), \(row)")
+          cell(row)?.frame.height ?? 0, height + below, accuracy: 1, "\(name), \(row)")
       }
     }
-    // It has had a width before it is in a cell.
-    let kind = CellKind(
-      name: "with a frame",
-      make: {
-        let column = self.makeColumn("row")
-        column.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
-        return column
-      }, show: { _, _ in }, height: { _, _ in 0 })
-    for makesNewViews in [false, true] {
-      let rows = ReusedRows(kind, makesNewViews: makesNewViews)
+    /// It has had a width before it is in a cell.
+    func framed(_ view: HView) -> HView {
+      view.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+      return view
+    }
+    func box(_ views: [UIView], _ constraints: [NSLayoutConstraint]) -> UIView {
+      let box = UIView()
+      for view in views {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(view)
+      }
+      let first = views[0]
+      let last = views[1]
+      NSLayoutConstraint.activate(
+        constraints + [
+          first.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+          first.topAnchor.constraint(equalTo: box.topAnchor),
+          last.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+          last.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+          box.bottomAnchor.constraint(greaterThanOrEqualTo: first.bottomAnchor),
+        ])
+      return box
+    }
+    /// Below a label, with a height that has nothing to do with what is in it.
+    func below(_ view: HView) -> UIView {
+      let label = makeLabel("row")
+      return box(
+        [label, framed(view)],
+        [
+          view.heightAnchor.constraint(equalToConstant: 70),
+          view.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+          view.topAnchor.constraint(equalTo: label.bottomAnchor),
+          view.trailingAnchor.constraint(equalTo: label.trailingAnchor),
+        ])
+    }
+    // With the height of what is below the label. Something else than the layout says that of the cell
+    // in all but the first.
+    let kinds: [(String, CGFloat, () -> UIView)] = [
+      ("a column", 0, { framed(self.makeColumn("row")) }),
+      (
+        "a column of 60 or more", 0,
+        {
+          let column = framed(self.makeColumn("row"))
+          column.heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+          return column
+        }
+      ),
+      (
+        "a column next to an icon of 80", 0,
+        {
+          let icon = UIView()
+          let column = framed(self.makeColumn("row"))
+          return box(
+            [icon, column],
+            [
+              icon.widthAnchor.constraint(equalToConstant: 40),
+              icon.heightAnchor.constraint(equalToConstant: 80),
+              column.leadingAnchor.constraint(equalTo: icon.trailingAnchor),
+              column.topAnchor.constraint(equalTo: icon.topAnchor),
+            ])
+        }
+      ),
+      ("a layout of 70 below a label", 70, { below(HFrameLayout()) }),
+      ("a view of 70 below a label", 70, { below(HView()) }),
+    ]
+    func checkTable(
+      _ name: String, _ below: CGFloat, _ source: ReusedRows, delegate: UITableViewDelegate? = nil
+    ) {
       let table = UITableView()
       table.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
-      table.dataSource = rows
+      table.dataSource = source
+      table.delegate = delegate
       check(
-        "table, \(makesNewViews)", table,
+        "\(name), table, \(source.makesNewViews)", below, table,
+        rows: delegate == nil ? [1, 2] : [1, 3],
         cell: { table.cellForRow(at: IndexPath(row: $0, section: 0)) },
         show: {
           table.scrollToRow(at: IndexPath(row: $0, section: 0), at: .top, animated: false)
         })
-      let view = UICollectionView(frame: .zero, collectionViewLayout: makeListLayout())
-      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
-      view.dataSource = rows
+    }
+    func checkCollection(
+      _ name: String, _ below: CGFloat, _ source: ReusedRows,
+      cellClass: UICollectionViewCell.Type = UICollectionViewCell.self,
+      layout: UICollectionViewLayout? = nil
+    ) {
+      let view = UICollectionView(frame: .zero, collectionViewLayout: layout ?? makeListLayout())
+      view.register(cellClass, forCellWithReuseIdentifier: "cell")
+      view.dataSource = source
       check(
-        "collection, \(makesNewViews)", view,
+        "\(name), collection, \(source.makesNewViews)", below, view, isWide: layout != nil,
         cell: { view.cellForItem(at: IndexPath(item: $0, section: 0)) },
         show: {
-          view.scrollToItem(at: IndexPath(item: $0, section: 0), at: .top, animated: false)
+          view.scrollToItem(
+            at: IndexPath(item: $0, section: 0), at: layout == nil ? .top : .left, animated: false)
         })
     }
+    for makesNewViews in [false, true] {
+      for (name, below, make) in kinds {
+        let kind = CellKind(name: name, make: make, show: { _, _ in }, height: { _, _ in 0 })
+        let source = ReusedRows(kind, makesNewViews: makesNewViews)
+        checkTable(name, below, source)
+        checkCollection(name, below, source)
+      }
+      // The list has another height than the cell wants.
+      let kind = CellKind(
+        name: "", make: { framed(self.makeColumn("row")) }, show: { _, _ in },
+        height: { _, _ in 0 })
+      let source = ReusedRows(kind, makesNewViews: makesNewViews)
+      checkTable("fixed rows between", 0, source, delegate: FixedEvenRows())
+      checkCollection("a cell of 60 or more", 0, source, cellClass: HighCell.self)
+      checkCollection("as wide as they want", 0, source, layout: makeWideLayout())
+    }
+  }
+
+  func testDoesNotAskTheLayoutOfACollectionViewBeforeThatIsPrepared() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+    window.isHidden = false
+    let layout = RowsLayout()
+    let view = UICollectionView(frame: window.bounds, collectionViewLayout: layout)
+    view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+    let items = Items { UIView() }
+    view.dataSource = items
+    window.addSubview(view)
+    window.layoutIfNeeded()
+    guard let cell = view.cellForItem(at: IndexPath(item: 1, section: 0)) else {
+      return XCTFail("no cell")
+    }
+    // It had a place before, so it knows its width as it comes to the cell.
+    let column = makeColumn("row")
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    column.layoutIfNeeded()
+    fill(cell.contentView, with: column)
+    layout.invalidateLayout()
+    cell.layoutIfNeeded()
+    XCTAssertEqual(column.bounds.height, 100)
+    XCTAssertFalse(layout.wasAskedUnprepared)
   }
 
   /// With the view it is in, which stays the same one.
@@ -2296,6 +2479,18 @@ final class HViewTests: XCTestCase {
     let group = NSCollectionLayoutGroup.vertical(
       layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
     return UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group))
+  }
+
+  /// From left to right, all as high.
+  private func makeWideLayout() -> UICollectionViewLayout {
+    let size = NSCollectionLayoutSize(
+      widthDimension: .estimated(60), heightDimension: .absolute(100))
+    let group = NSCollectionLayoutGroup.horizontal(
+      layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
+    let configuration = UICollectionViewCompositionalLayoutConfiguration()
+    configuration.scrollDirection = .horizontal
+    return UICollectionViewCompositionalLayout(
+      section: NSCollectionLayoutSection(group: group), configuration: configuration)
   }
 
   func testSizesACellOfACollectionViewWithNoAnimation() {
