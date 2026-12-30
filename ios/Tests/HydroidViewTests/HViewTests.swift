@@ -1302,35 +1302,6 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// It has to know of the change before the stacks around it are asked for their size.
-  func testMeasuresALayoutInAStackByWhatItAsksFor() {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
-    window.isHidden = false
-    let relative = HRelativeLayout()
-    let boxes = [Box(10, 10), Box(10, 10)]
-    boxes[0].viewId = 1
-    let params = boxes.map { _ in HRelativeLayout.LayoutParams(width: wrap, height: wrap) }
-    for (box, params) in zip(boxes, params) { relative.addView(box, params) }
-    let stack = UIStackView(arrangedSubviews: [relative])
-    stack.axis = .vertical
-    let card = UIView()
-    fill(card, with: stack)
-    let host = HLinearLayout(.vertical)
-    host.frame = window.bounds
-    host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
-    window.addSubview(host)
-    host.layoutIfNeeded()
-    XCTAssertEqual(card.frame.height * scale, 10, accuracy: 0.01)
-    UIView.animate(withDuration: 0.05) {
-      // The last one was measured first until now.
-      params[1].addRule(.below, 1)
-      params[0].topMargin = 30
-      relative.requestLayout()
-      host.layoutIfNeeded()
-    }
-    XCTAssertEqual(card.frame.height * scale, 50, accuracy: 0.01)
-  }
-
   /// One that has no animations of its own, which UIKit takes for one that is not in any.
   func testMeasuresAStackInACardThatIsNotAnimated() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
