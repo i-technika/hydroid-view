@@ -71,8 +71,7 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   child->addedInLayout_ = running;
   // Its next layout() as a root is not the one that was asked for.
   child->askedByLayout_ = false;
-  // Now that it has a parent, as it is no root that asks the platform for a layout.
-  child->requestLayout();
+  onViewAdded(*child);
   if (child->isLayoutDirectionInherited()) {
     child->resetRtlProperties();
     // Before the child is measured, as its parent reads its params before that, and a view that is
@@ -80,7 +79,9 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
     // the child is resolved with it.
     if (directionResolved_) child->resolveRtlPropertiesIfNeeded();
   }
-  onViewAdded(*child);
+  // Now that it has a parent, as it is no root that asks the platform for a layout. Not before this
+  // group knows of it, as the platform may measure that at once.
+  child->requestLayout();
 }
 
 void ViewGroup::removeView(View* child) {

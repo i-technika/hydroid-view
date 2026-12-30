@@ -5,13 +5,39 @@
 #include <utility>
 
 #include "TestView.h"
+#include "hydroid/view/ConstraintLayout.h"
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/GridLayout.h"
 #include "hydroid/view/LinearLayout.h"
+#include "hydroid/view/RelativeLayout.h"
+#include "hydroid/view/TableRow.h"
 #include "hydroid/view/View.h"
 
 using namespace hydroid::view;
 
 namespace {
+
+// Belongs to a platform that measures as it is asked for a layout, or to one that waits with that.
+template <typename Layout>
+class Immediate : public Layout {
+ public:
+  explicit Immediate(bool isImmediate) : isImmediate_(isImmediate) {}
+
+ protected:
+  void onRootLayoutRequested() override {
+    if (isImmediate_) this->measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+  }
+
+ private:
+  bool isImmediate_;
+};
+
+template <typename Layout>
+class ViewGroupThatIsMeasuredAtOnce : public testing::Test {};
+using Layouts = testing::Types<FrameLayout, LinearLayout, RelativeLayout, GridLayout, TableRow,
+                               ConstraintLayout>;
+// Clang warns of a macro with no names for the types.
+TYPED_TEST_SUITE(ViewGroupThatIsMeasuredAtOnce, Layouts, );
 
 class Root : public FrameLayout {
  public:
@@ -511,6 +537,27 @@ TEST(ViewGroup, FailsForAViewItIsIn) {
   EXPECT_THROW(inner.addView(&outer), std::logic_error);
   EXPECT_EQ(inner.getChildCount(), 0);
   EXPECT_EQ(outer.getParent(), nullptr);
+}
+
+TYPED_TEST(ViewGroupThatIsMeasuredAtOnce, HasTheChildrenItGets) {
+  constexpr auto any = MeasureSpec::unspecified();
+  Immediate<TypeParam> atOnce(true);
+  Immediate<TypeParam> later(false);
+  TestView first(30, 20), second(50, 40);
+  TestView firstLater(30, 20), secondLater(50, 40);
+  atOnce.addView(&first);
+  later.addView(&firstLater);
+  measureAndLayout(atOnce, any, any);
+  measureAndLayout(later, any, any);
+  atOnce.addView(&second);
+  later.addView(&secondLater);
+  later.measure(any, any);
+  EXPECT_EQ(atOnce.getMeasuredWidth(), later.getMeasuredWidth());
+  EXPECT_EQ(atOnce.getMeasuredHeight(), 40);
+  measureAndLayout(atOnce, any, any);
+  measureAndLayout(later, any, any);
+  EXPECT_EQ(frameOf(second), frameOf(secondLater));
+  EXPECT_EQ(second.getWidth(), 50);
 }
 
 TEST(ViewGroup, FailsForNoParams) {

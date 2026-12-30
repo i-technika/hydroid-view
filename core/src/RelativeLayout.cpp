@@ -126,6 +126,9 @@ void RelativeLayout::requestLayout() {
   ViewGroup::requestLayout();
 }
 
+// The platform may have measured this layout since addView() had it requested.
+void RelativeLayout::onViewAdded(View&) { dirtyHierarchy_ = true; }
+
 void RelativeLayout::onViewRemoved(View& child) {
   for (std::vector<View*>* sorted : {&sortedHorizontalChildren_, &sortedVerticalChildren_}) {
     std::replace(sorted->begin(), sorted->end(), &child, static_cast<View*>(nullptr));
