@@ -206,6 +206,11 @@ open class HView: UIView {
     // It does nothing then, as in Android. UIKit would ask for the size again for each one, and so
     // forever where a view has others in it each time.
     if isMeasuringForLayout { return }
+    // One in a measure is no news, as it may come with each of them.
+    if !HNode.isLayingOut(self) {
+      widthChanges = 0
+      keptWidth = nil
+    }
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
     requestLayoutOfEnclosingGroup()
@@ -458,8 +463,9 @@ open class HView: UIView {
     // width from the start.
     if let last = intrinsic, last.forWidth != width, !hasSizer {
       measureForLayout(widthSpec, .unspecified)
-      intrinsic = (width, node.measuredHeight)
-      if node.measuredHeight != last.height {
+      let height = heightToTell(node.measuredHeight, for: width)
+      intrinsic = (width, height)
+      if height != last.height {
         invalidateIntrinsicContentSize()
         // For the layout that this one is in, which may be the only one in an animation. Without it
         // UIKit may end that with the height from before. Not where the view around this one gives
@@ -495,6 +501,70 @@ open class HView: UIView {
     }
   }
 
+  /// How often this view had to have a height for another width since the last request.
+  private var widthChanges = 0
+
+  /// The same since the last event, whatever was requested.
+  private var widthChangesInEvent = 0
+
+  /// The width for which UIKit has a greater height than this view needs.
+  private var keptWidth: Int32?
+
+  /// Those that had a height for another width while one tries again, or nil when none does.
+  private static var changedInTry: [HView]?
+
+  /// Where constraints have the width go by the height, each height may lead to a width that needs
+  /// another one, and UIKit would lay it out forever. As a label of UIKit it is to keep the greater
+  /// height then, whatever the width. An app may set many widths in one event as well, so this is
+  /// not for the first ones, and it tries again after the event. Those are 50 widths, or 500 with
+  /// requests in between, so one that measures more than that in an event may have too great a
+  /// height. After 1000 it has no other height at all, which may then be too small as well. No width
+  /// may be right for one that gets higher as it gets wider, and it would grow up to the limit of
+  /// UIKit.
+  private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
+    guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
+    else { return height }
+    if width != last.forWidth {
+      widthChanges += 1
+      widthChangesInEvent += 1
+      if widthChangesInEvent == 1 {
+        if HView.changedInTry != nil {
+          HView.changedInTry?.append(self)
+        } else {
+          DispatchQueue.main.async { [weak self] in self?.endWidthChanges() }
+        }
+      }
+      keptWidth = nil
+    }
+    if widthChanges > 50 || widthChangesInEvent > 500 { keptWidth = width }
+    if widthChangesInEvent > 1000 { return last.height }
+    return keptWidth == nil ? height : max(height, last.height)
+  }
+
+  /// Has the height it needs, unless the layout does not end with that. It is laid out here, as an
+  /// app may give it another width before UIKit does so, and it could not tell the two apart then.
+  /// What keeps a greater height after this does so for good, and does not try again.
+  private func endWidthChanges() {
+    widthChanges = 0
+    widthChangesInEvent = 0
+    guard keptWidth != nil, HView.changedInTry == nil else { return }
+    HView.changedInTry = []
+    keptWidth = nil
+    requestLayout()
+    var outermost: UIView = self
+    while let outer = outermost.superview { outermost = outer }
+    var changes: Int
+    repeat {
+      changes = widthChangesInEvent
+      outermost.layoutIfNeeded()
+    } while widthChangesInEvent != changes
+    for view in HView.changedInTry ?? [] {
+      view.widthChanges = 0
+      view.widthChangesInEvent = 0
+    }
+    HView.changedInTry = nil
+  }
+
   open override var intrinsicContentSize: CGSize {
     guard isLayoutRoot else { return super.intrinsicContentSize }
     if let size = sizeForSizer { return size }
@@ -515,7 +585,7 @@ open class HView: UIView {
     // known, and still have the height for less.
     let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
-    let height = node.measuredHeight
+    let height = heightToTell(node.measuredHeight, for: forWidth)
     intrinsic = (forWidth, height)
     return CGSize(
       width: intrinsicSide(width) / scale,
