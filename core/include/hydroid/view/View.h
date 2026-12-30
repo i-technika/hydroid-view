@@ -196,6 +196,9 @@ class View {
   bool askedByLayout_ = false;
   // The layout() that was running when this view was added, if it was not measured since, or 0.
   uint64_t addedInLayout_ = 0;
+  // This view was added as a group had its late onMeasure() in that layout(), which measures it
+  // too.
+  bool addedInLateMeasure_ = false;
 };
 
 }  // namespace hydroid::view

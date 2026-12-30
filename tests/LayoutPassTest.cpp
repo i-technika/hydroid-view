@@ -17,6 +17,7 @@
 #include "hydroid/view/ConstraintLayout.h"
 #include "hydroid/view/Flow.h"
 #include "hydroid/view/FrameLayout.h"
+#include "hydroid/view/Gravity.h"
 #include "hydroid/view/GridLayout.h"
 #include "hydroid/view/LinearLayout.h"
 #include "hydroid/view/Placeholder.h"
@@ -1859,6 +1860,118 @@ TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToAGroupWithASizeFromItsCache)
     EXPECT_EQ(above.getHeight(), 70);
     EXPECT_EQ(below.getHeight(), 30);
     EXPECT_EQ(root.requests, 0);
+  }
+}
+
+// A grid measures a view that fills its cells once more as that gets its place.
+TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToTheCellsOfAGrid) {
+  for (const bool isMeasured : {false, true}) {
+    for (const int32_t gravity : {0, gravity::kFillHorizontal, gravity::kFillVertical}) {
+      SCOPED_TRACE(testing::Message() << isMeasured << ", " << gravity);
+      ActingView starter(1), added(4);
+      added.wantedHeight = 40;
+      LinearLayout column;
+      column.setOrientation(LinearLayout::Orientation::Vertical);
+      GridLayout above;
+      above.setColumnCount(1);
+      FrameLayout below;
+      for (ViewGroup* each : {static_cast<ViewGroup*>(&above), static_cast<ViewGroup*>(&below)}) {
+        column.addView(each, -1,
+                       std::make_shared<LinearLayout::LayoutParams>(
+                           LayoutParams::kMatchParent, LayoutParams::kWrapContent, 1.f));
+      }
+      Root<FrameLayout> root;
+      root.addView(&starter, -1, wrap());
+      root.addView(&column, -1, std::make_shared<LayoutParams>(100, 100));
+      const auto settle = [&] {
+        for (int i = 0; root.requests > 0 && i < 5; ++i) {
+          root.requests = 0;
+          measureAndLayout(root, 200, 200);
+        }
+      };
+      settle();
+      column.requestLayout();
+      settle();
+      // It has its size from its cache if it does not ask itself.
+      column.requestLayout();
+      if (isMeasured) above.requestLayout();
+      starter.act(When::Layout, 1, [&] {
+        const auto params = std::make_shared<GridLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                                       LayoutParams::kWrapContent);
+        if (gravity) params->setGravity(gravity);
+        above.addView(&added, -1, params);
+      });
+      starter.requestLayout();
+      settle();
+      ASSERT_TRUE(starter.hasActed());
+      EXPECT_EQ(above.getHeight(), 70);
+      EXPECT_EQ(below.getHeight(), 30);
+      EXPECT_EQ(added.getWidth(), gravity == gravity::kFillHorizontal ? 100 : 40);
+      EXPECT_EQ(added.getHeight(), gravity == gravity::kFillVertical ? 70 : 40);
+      EXPECT_EQ(root.requests, 0);
+    }
+  }
+}
+
+// Takes the view in it out and adds it again each time it is measured.
+class Rebuilder : public FrameLayout {
+ public:
+  Rebuilder() { addView(&child_, -1, wrap()); }
+
+ protected:
+  void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
+    removeView(&child_);
+    addView(&child_, -1, wrap());
+    FrameLayout::onMeasure(widthSpec, heightSpec);
+  }
+
+ private:
+  TestView child_{10, 10};
+};
+
+// In each layout one of the columns has its size from its cache, and so its group is measured as it
+// gets its place. What it adds then would ask for the next one, where the other column has.
+TEST(LayoutPass, IsDoneWithGroupsThatAddAViewEachTimeTheyAreMeasured) {
+  for (const bool isInGrid : {false, true}) {
+    SCOPED_TRACE(isInGrid);
+    Rebuilder first, second;
+    LinearLayout columns[2], row;
+    GridLayout grids[2];
+    Root<FrameLayout> root;
+    for (const int i : {0, 1}) {
+      columns[i].setOrientation(LinearLayout::Orientation::Vertical);
+      Rebuilder& group = i == 0 ? first : second;
+      const auto params = std::make_shared<LinearLayout::LayoutParams>(
+          LayoutParams::kMatchParent, LayoutParams::kWrapContent, 1.f);
+      if (isInGrid) {
+        const auto fill = std::make_shared<GridLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                                     LayoutParams::kWrapContent);
+        fill->setGravity(gravity::kFill);
+        grids[i].addView(&group, -1, fill);
+        columns[i].addView(&grids[i], -1, params);
+      } else {
+        columns[i].addView(&group, -1, params);
+      }
+      row.addView(&columns[i], -1,
+                  std::make_shared<LinearLayout::LayoutParams>(LayoutParams::kWrapContent,
+                                                               LayoutParams::kMatchParent, 1.f));
+    }
+    root.addView(
+        &row, -1,
+        std::make_shared<LayoutParams>(LayoutParams::kMatchParent, LayoutParams::kMatchParent));
+    const auto countLayouts = [&] {
+      int count = 0;
+      for (; root.requests > 0 && count < 10; ++count) {
+        root.requests = 0;
+        measureAndLayout(root, 200, 200);
+      }
+      return count;
+    };
+    EXPECT_EQ(countLayouts(), 1);
+    first.requestLayout();
+    EXPECT_EQ(countLayouts(), 1);
+    second.requestLayout();
+    EXPECT_EQ(countLayouts(), 1);
   }
 }
 

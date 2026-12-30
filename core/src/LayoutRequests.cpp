@@ -184,10 +184,14 @@ LayoutRequests::MeasuringLate::~MeasuringLate() {
   if (requests_) requests_->measuringLate_ = wasLate_;
 }
 
-bool LayoutRequests::isStillNew(const View& view) {
-  if (!view.addedInLayout_) return false;
+bool LayoutRequests::isMeasuringLate(const View& view) {
   const LayoutRequests* running = of(view);
-  return running && running->measuringLate_ && running->id_ == view.addedInLayout_;
+  return running && running->measuringLate_;
+}
+
+bool LayoutRequests::isStillNew(const View& view) {
+  if (!view.addedInLayout_ || view.addedInLateMeasure_) return false;
+  return isMeasuringLate(view) && idOf(view) == view.addedInLayout_;
 }
 
 }  // namespace hydroid::view
