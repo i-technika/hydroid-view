@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <stdexcept>
 
+#include "LayoutRequests.h"
 #include "PlacedChildren.h"
 #include "hydroid/view/Gravity.h"
 #include "hydroid/view/Space.h"
@@ -834,6 +835,7 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
                                         : getPaddingLeft() + leftMargin + dx;
     const Int childTop = getPaddingTop() + dy + topMargin;
     if (width != childWidth || height != childHeight) {
+      const LayoutRequests::MeasuringLate late(child);
       child.measure(MeasureSpec::exactly(width), MeasureSpec::exactly(height));
     }
     child.layout(childLeft, childTop, childLeft + width, childTop + height);

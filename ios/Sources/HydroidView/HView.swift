@@ -244,6 +244,51 @@ open class HView: UIView {
     UIView.performWithoutAnimation { cell.invalidateIntrinsicContentSize() }
   }
 
+  /// Whether the cell has another height than the one it would have now. One with the right height is
+  /// not to be told, as UIKit only listens the first two times in a list, and the app may need those.
+  private var isEnclosingCellWrong: Bool {
+    /// The separator of a table takes a pixel.
+    func differs(_ height: CGFloat, _ other: CGFloat) -> Bool {
+      abs(height - other) * pixelScale > 1.5
+    }
+    // Where this view has the height it wants there is no need to ask the cell, which takes longer.
+    guard let cell = enclosingCell,
+      differs(sizeInCell(for: bounds.width).height, bounds.height),
+      let height = heightInList(of: cell)
+    else { return false }
+    return differs(height, cell.bounds.height)
+  }
+
+  /// The height the list would give the cell now, or nil if it does not go by the cell. It may be
+  /// something else in the cell that says it, or a constraint on this view, or the app.
+  private func heightInList(of cell: UIView) -> CGFloat? {
+    var list = cell.superview
+    while let view = list, !(view is UITableView), !(view is UICollectionView) {
+      list = view.superview
+    }
+    if let table = list as? UITableView, let cell = cell as? UITableViewCell {
+      let own = table.indexPath(for: cell).flatMap {
+        table.delegate?.tableView?(table, heightForRowAt: $0)
+      }
+      if (own ?? table.rowHeight) != UITableView.automaticDimension { return nil }
+    }
+    // Its layout may have a height for it, or the class of the cell. Asked by the view, which has the
+    // layout prepare first where that is invalid. A copy, as the layout may still use its own, which
+    // may be of a class of the app.
+    if let view = list as? UICollectionView, let cell = cell as? UICollectionViewCell,
+      let path = view.indexPath(for: cell),
+      let attributes = view.layoutAttributesForItem(at: path)?.copy()
+        as? UICollectionViewLayoutAttributes
+    {
+      attributes.size = cell.bounds.size
+      return cell.preferredLayoutAttributesFitting(attributes).size.height
+    }
+    return cell.systemLayoutSizeFitting(
+      CGSize(width: cell.bounds.width, height: 0), withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel
+    ).height
+  }
+
   /// What says the height of this view in a cell, where there is one.
   private var sizer: HCellSizer?
 
@@ -400,14 +445,9 @@ open class HView: UIView {
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
-    // One that has the right height is not told, as UIKit only listens the first two times in a list,
-    // and the app may need those. The separator of a table takes a pixel of the height.
-    if (hasSizer && !hadSizer) || hasNewSizer,
-      abs(sizeInCell(for: bounds.width).height - bounds.height) * pixelScale > 1.5
-    {
-      invalidateSizeOfEnclosingCell()
-    }
+    let isNewInCell = (hasSizer && !hadSizer) || hasNewSizer
     hasNewSizer = false
+    if isNewInCell && isEnclosingCellWrong { invalidateSizeOfEnclosingCell() }
     updateInheritedDirection()
     let scale = pixelScale
     let width = bounds.width.nearestPixels(scale)
