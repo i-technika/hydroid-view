@@ -1916,8 +1916,6 @@ TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToTheCellsOfAGrid) {
 // Takes the views in it out and adds them again each time it is measured.
 class Rebuilder : public FrameLayout {
  public:
-  Rebuilder() { addView(&child_, -1, wrap()); }
-
  protected:
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
     std::vector<View*> children;
@@ -1928,9 +1926,6 @@ class Rebuilder : public FrameLayout {
     }
     FrameLayout::onMeasure(widthSpec, heightSpec);
   }
-
- private:
-  TestView child_{10, 10};
 };
 
 // In each layout one of the columns has its size from its cache, and so its group is measured as it
@@ -1938,7 +1933,10 @@ class Rebuilder : public FrameLayout {
 TEST(LayoutPass, IsDoneWithGroupsThatAddAViewEachTimeTheyAreMeasured) {
   for (const bool isInGrid : {false, true}) {
     SCOPED_TRACE(isInGrid);
+    TestView firstChild(10, 10), secondChild(10, 10);
     Rebuilder first, second;
+    first.addView(&firstChild, -1, wrap());
+    second.addView(&secondChild, -1, wrap());
     LinearLayout columns[2], row;
     GridLayout grids[2];
     Root<FrameLayout> root;
@@ -1981,26 +1979,31 @@ TEST(LayoutPass, IsDoneWithGroupsThatAddAViewEachTimeTheyAreMeasured) {
 
 // It was new before its group was measured late.
 TEST(LayoutPass, MeasuresAViewThatIsAddedAgainByAGroupWithASizeFromItsCache) {
-  ActingView starter(1), added(3);
-  Rebuilder group;
-  Root<FrameLayout> root;
-  root.addView(&starter, -1, wrap());
-  root.addView(
-      &group, -1,
-      std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kMatchParent));
-  measureAndLayout(root, 160, 160);
-  root.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
-  starter.act(When::Layout, 1, [&] { group.addView(&added, -1, wrap()); });
-  starter.requestLayout();
-  int count = 0;
-  for (root.requests = 1; root.requests > 0 && count < 10; ++count) {
-    root.requests = 0;
+  for (const bool isEmpty : {true, false}) {
+    SCOPED_TRACE(isEmpty);
+    ActingView starter(1), former(2), added(3);
+    Rebuilder group;
+    if (!isEmpty) group.addView(&former, -1, wrap());
+    Root<FrameLayout> root;
+    root.addView(&starter, -1, wrap());
+    root.addView(
+        &group, -1,
+        std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kMatchParent));
     measureAndLayout(root, 160, 160);
+    root.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    starter.act(When::Layout, 1, [&] { group.addView(&added, -1, wrap()); });
+    root.requests = 0;
+    starter.requestLayout();
+    int count = 0;
+    for (; root.requests > 0 && count < 10; ++count) {
+      root.requests = 0;
+      measureAndLayout(root, 160, 160);
+    }
+    ASSERT_TRUE(starter.hasActed());
+    EXPECT_EQ(count, 2);
+    EXPECT_EQ(group.getWidth(), 30);
+    EXPECT_EQ(added.getWidth(), 30);
   }
-  ASSERT_TRUE(starter.hasActed());
-  EXPECT_EQ(count, 2);
-  EXPECT_EQ(group.getWidth(), 30);
-  EXPECT_EQ(added.getWidth(), 30);
 }
 
 // It waits since before the layout, in one that was gone, and does not ask again itself.
