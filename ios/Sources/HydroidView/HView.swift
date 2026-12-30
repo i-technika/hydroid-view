@@ -510,13 +510,13 @@ open class HView: UIView {
   /// The width for which UIKit has a greater height than this view needs.
   private var keptWidth: Int32?
 
-  /// Whether that is so for the second event in a row.
-  private var keepsAgain = false
+  /// Those that had a height for another width while one tries again, or nil when none does.
+  private static var changedInTry: [HView]?
 
   /// Where constraints have the width go by the height, each height may lead to a width that needs
   /// another one, and UIKit would lay it out forever. As a label of UIKit it is to keep the greater
   /// height then, whatever the width. An app may set many widths in one event as well, so this is
-  /// not for the first ones, and is over with the event unless it comes to the same again.
+  /// not for the first ones, and it tries again after the event.
   private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
     guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
     else { return height }
@@ -524,7 +524,11 @@ open class HView: UIView {
       widthChanges += 1
       widthChangesInEvent += 1
       if widthChangesInEvent == 1 {
-        DispatchQueue.main.async { [weak self] in self?.endWidthChanges() }
+        if HView.changedInTry != nil {
+          HView.changedInTry?.append(self)
+        } else {
+          DispatchQueue.main.async { [weak self] in self?.endWidthChanges() }
+        }
       }
       keptWidth = nil
     }
@@ -532,12 +536,28 @@ open class HView: UIView {
     return keptWidth == nil ? height : max(height, last.height)
   }
 
+  /// Has the height it needs, unless the layout does not end with that. It is laid out here, as an
+  /// app may give it another width before UIKit does so, and it could not tell the two apart then.
+  /// What keeps a greater height after this does so for good, and does not try again.
   private func endWidthChanges() {
     widthChanges = 0
     widthChangesInEvent = 0
-    let isFirst = !keepsAgain
-    keepsAgain = keptWidth != nil
-    if keepsAgain && isFirst { requestLayout() }
+    guard keptWidth != nil, HView.changedInTry == nil else { return }
+    HView.changedInTry = []
+    keptWidth = nil
+    requestLayout()
+    var outermost: UIView = self
+    while let outer = outermost.superview { outermost = outer }
+    var changes: Int
+    repeat {
+      changes = widthChangesInEvent
+      outermost.layoutIfNeeded()
+    } while widthChangesInEvent != changes
+    for view in HView.changedInTry ?? [] {
+      view.widthChanges = 0
+      view.widthChangesInEvent = 0
+    }
+    HView.changedInTry = nil
   }
 
   open override var intrinsicContentSize: CGSize {

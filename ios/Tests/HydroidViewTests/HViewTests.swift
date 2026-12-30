@@ -2326,6 +2326,35 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// It keeps the greater height only for as long as its width goes by that.
+  func testHasTheHeightForAWidthItGetsAsItsLayoutEnds() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let label = makeLabel("word word word word word")
+    let height = label.sizeThatFits(CGSize(width: 350, height: 0)).height
+    for events in 0..<4 {
+      let column = makeColumn("word word word word word")
+      let host = UIView()
+      let width = placeByItsHeight(column, lines: 1.5, in: host)
+      window.addSubview(host)
+      window.layoutIfNeeded()
+      for _ in 0..<events {
+        runMainQueue()
+        window.layoutIfNeeded()
+      }
+      XCTAssertGreaterThan(column.frame.height, height + 1, "\(events)")
+      width.isActive = false
+      column.widthAnchor.constraint(equalToConstant: 350).isActive = true
+      window.layoutIfNeeded()
+      for _ in 0..<2 {
+        runMainQueue()
+        window.layoutIfNeeded()
+      }
+      XCTAssertEqual(column.frame.height, height, accuracy: 0.6, "\(events)")
+      host.removeFromSuperview()
+    }
+  }
+
   /// Two that each have a part in the height go through more than two widths. They end with three
   /// lines as labels do, or with four where both keep two at once. Both are right for the width.
   func testEndsTheLayoutOfAStackWhoseWidthGoesByItsHeight() {
