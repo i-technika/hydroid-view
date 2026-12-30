@@ -253,13 +253,39 @@ open class HView: UIView {
     }
     // Where this view has the height it wants there is no need to ask the cell, which takes longer.
     guard let cell = enclosingCell,
-      differs(sizeInCell(for: bounds.width).height, bounds.height)
+      differs(sizeInCell(for: bounds.width).height, bounds.height),
+      let height = heightInList(of: cell)
     else { return false }
-    // It may be something else in the cell that says the height, or a constraint on this view.
-    let fitting = cell.systemLayoutSizeFitting(
+    return differs(height, cell.bounds.height)
+  }
+
+  /// The height the list would give the cell now, or nil if it does not go by the cell. It may be
+  /// something else in the cell that says it, or a constraint on this view, or the app.
+  private func heightInList(of cell: UIView) -> CGFloat? {
+    var list = cell.superview
+    while let view = list, !(view is UITableView), !(view is UICollectionView) {
+      list = view.superview
+    }
+    if let table = list as? UITableView, let cell = cell as? UITableViewCell {
+      let own = table.indexPath(for: cell).flatMap {
+        table.delegate?.tableView?(table, heightForRowAt: $0)
+      }
+      if (own ?? table.rowHeight) != UITableView.automaticDimension { return nil }
+    }
+    // Its layout may have a height for it, or the class of the cell. A copy, as the layout may still
+    // use its own, which may be of a class of the app.
+    if let view = list as? UICollectionView, let cell = cell as? UICollectionViewCell,
+      let path = view.indexPath(for: cell),
+      let attributes = view.collectionViewLayout.layoutAttributesForItem(at: path)?.copy()
+        as? UICollectionViewLayoutAttributes
+    {
+      attributes.size = cell.bounds.size
+      return cell.preferredLayoutAttributesFitting(attributes).size.height
+    }
+    return cell.systemLayoutSizeFitting(
       CGSize(width: cell.bounds.width, height: 0), withHorizontalFittingPriority: .required,
-      verticalFittingPriority: .fittingSizeLevel)
-    return differs(fitting.height, cell.bounds.height)
+      verticalFittingPriority: .fittingSizeLevel
+    ).height
   }
 
   /// What says the height of this view in a cell, where there is one.
