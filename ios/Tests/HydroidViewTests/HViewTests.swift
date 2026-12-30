@@ -370,6 +370,34 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+/// Tries a view at one width, and gives it another one if it is too high for that.
+private class FramingView: UIView {
+  let view: UIView
+  private(set) var count = 0
+
+  init(_ view: UIView) {
+    self.view = view
+    super.init(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    addSubview(view)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    count += 1
+    // Not without an end.
+    if count > 100 { return }
+    func place(_ width: CGFloat) {
+      let height = view.sizeThatFits(CGSize(width: width, height: 0)).height
+      view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+      view.layoutIfNeeded()
+    }
+    place(100)
+    if view.frame.height > 30 { place(300) }
+  }
+}
+
 /// Has a height of its own, which it gets from the one it would have.
 private class ColumnWithHeight: HLinearLayout {
   var ownHeight: (CGFloat) -> CGFloat = { $0 }
@@ -1834,6 +1862,29 @@ final class HViewTests: XCTestCase {
     let column = HLinearLayout(.vertical)
     column.addView(makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
     return column
+  }
+
+  func testIsLaidOutOnceByAViewThatGivesItAFrameForItsHeight() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    func makeView(isLabel: Bool) -> UIView {
+      let label = makeLabel("word word word word word")
+      if isLabel { return label }
+      let column = HLinearLayout(.vertical)
+      column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+      return column
+    }
+    let made = [true, false].map { FramingView(makeView(isLabel: $0)) }
+    for host in made {
+      window.addSubview(host)
+      host.layoutIfNeeded()
+      host.setNeedsLayout()
+      window.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    }
+    XCTAssertEqual(made[1].view.frame.width, 300)
+    XCTAssertEqual(made[1].view.frame.height, made[0].view.frame.height, accuracy: 0.6)
+    XCTAssertEqual(made[1].count, made[0].count)
   }
 
   /// As a label of UIKit in its place has.
