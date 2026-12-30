@@ -421,6 +421,9 @@ open class HView: UIView {
       intrinsic = (width, node.measuredHeight)
       if node.measuredHeight != last.height {
         invalidateIntrinsicContentSize()
+        // For the layout that this one is in, which may be the only one in an animation. Without it
+        // UIKit may end that with the height from before.
+        superview?.setNeedsLayout()
         requestLayoutOfEnclosingGroup()
         invalidateSizeOfEnclosingCell()
       }

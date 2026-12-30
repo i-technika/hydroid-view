@@ -830,7 +830,7 @@ final class HViewTests: XCTestCase {
       for steps in changes {
         let (host, column, native, views) = makeStack(kind, width: width, isByFrame: isByFrame)
         window.addSubview(host)
-        window.layoutIfNeeded()
+        host.layoutIfNeeded()
         for (index, step) in steps.enumerated() {
           func change() {
             // UIKit counts how often one was hidden in an animation, and shows it after as many.
@@ -845,17 +845,13 @@ final class HViewTests: XCTestCase {
           } else {
             change()
           }
-          // Before the window lays it out again.
-          let frame = native.frame
           let fresh = makeStack(kind, width: width, isByFrame: isByFrame)
           for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
           window.addSubview(fresh.host)
-          // One by the host leaves the new height of a column that is placed by constraints for the
-          // next one.
-          window.layoutIfNeeded()
+          fresh.host.layoutIfNeeded()
           let message =
             "\(kind), \(width), \(isByFrame), \(String(describing: duration)), \(steps), \(index)"
-          XCTAssertEqual(frame, fresh.native.frame, message)
+          XCTAssertEqual(native.frame, fresh.native.frame, message)
           XCTAssertFalse(column.wasMeasuredInItsMeasure, message)
           fresh.host.removeFromSuperview()
         }
@@ -1023,8 +1019,8 @@ final class HViewTests: XCTestCase {
           fresh.views[1].isHidden = isHidden
           for each in made {
             window.addSubview(each.host)
+            each.host.layoutIfNeeded()
           }
-          window.layoutIfNeeded()
           change(first, other).layoutIfNeeded()
           XCTAssertEqual(first.native.frame, fresh.native.frame, "\(kind), \(isByFrame), \(name)")
           for each in made { each.host.removeFromSuperview() }
@@ -1838,6 +1834,80 @@ final class HViewTests: XCTestCase {
     let column = HLinearLayout(.vertical)
     column.addView(makeLabel(text), HLinearLayout.LayoutParams(width: match, height: wrap))
     return column
+  }
+
+  /// As a label of UIKit in its place has.
+  func testHasTheHeightForANewWidthInTheSameLayout() {
+    enum Place: CaseIterable { case alone, inView, inViews, inStack, inViewInGroup }
+    func put(_ view: UIView, _ place: Place) -> UIView {
+      switch place {
+      case .alone: return view
+      case .inView, .inViews:
+        let outer = UIView()
+        fill(outer, with: place == .inView ? view : put(view, .inView))
+        return outer
+      case .inStack:
+        let stack = UIStackView(arrangedSubviews: [view])
+        stack.axis = .vertical
+        return stack
+      case .inViewInGroup:
+        let group = HLinearLayout(.vertical)
+        group.addView(put(view, .inView), HLinearLayout.LayoutParams(width: match, height: wrap))
+        return group
+      }
+    }
+    /// With another view right below.
+    func make(
+      _ place: Place, isLabel: Bool
+    ) -> (host: UIView, width: NSLayoutConstraint, below: UIView) {
+      let label = makeLabel("word word word word word")
+      let column = HLinearLayout(.vertical)
+      if !isLabel {
+        column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+      }
+      let view = put(isLabel ? label : column, place)
+      let below = UIView()
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+      for each in [view, below] {
+        each.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(each)
+      }
+      let width = view.widthAnchor.constraint(equalToConstant: 300)
+      NSLayoutConstraint.activate([
+        width,
+        view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        view.topAnchor.constraint(equalTo: host.topAnchor),
+        below.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        below.topAnchor.constraint(equalTo: view.bottomAnchor),
+        below.widthAnchor.constraint(equalToConstant: 10),
+        below.heightAnchor.constraint(equalToConstant: 10),
+      ])
+      return (host, width, below)
+    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for place in Place.allCases {
+      for isAnimated in [false, true] {
+        let views = [make(place, isLabel: true), make(place, isLabel: false)]
+        for view in views { window.addSubview(view.host) }
+        for (index, width) in [100, 300, 190, 300].enumerated() {
+          let message = "\(place), \(isAnimated), \(index)"
+          for view in views {
+            view.width.constant = CGFloat(width)
+            view.below.layer.removeAllAnimations()
+            if isAnimated && index > 0 {
+              UIView.animate(withDuration: 1) { view.host.layoutIfNeeded() }
+              XCTAssertNotNil(view.below.layer.animation(forKey: "position"), message)
+            } else {
+              view.host.layoutIfNeeded()
+            }
+          }
+          XCTAssertEqual(
+            views[1].below.frame.minY, views[0].below.frame.minY, accuracy: 0.6, message)
+        }
+        for view in views { view.host.removeFromSuperview() }
+      }
+    }
   }
 
   func testSizesACellThatSizesItself() {
