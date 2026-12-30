@@ -347,6 +347,46 @@ private class HighCell: UICollectionViewCell {
   }
 }
 
+/// Has the places of its items from `prepare()` until it is invalid, as many do.
+@MainActor
+private class RowsLayout: UICollectionViewLayout {
+  private var rows: [UICollectionViewLayoutAttributes] = []
+  private(set) var wasAskedUnprepared = false
+
+  override func prepare() {
+    super.prepare()
+    guard let view = collectionView, rows.isEmpty else { return }
+    rows = (0..<view.numberOfItems(inSection: 0)).map { item in
+      let row = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: item, section: 0))
+      row.frame = CGRect(x: 0, y: 100 * CGFloat(item), width: view.bounds.width, height: 100)
+      return row
+    }
+  }
+
+  override var collectionViewContentSize: CGSize {
+    CGSize(width: collectionView?.bounds.width ?? 0, height: 100 * CGFloat(rows.count))
+  }
+
+  override func layoutAttributesForElements(
+    in rect: CGRect
+  ) -> [UICollectionViewLayoutAttributes]? {
+    rows.filter { $0.frame.intersects(rect) }
+  }
+
+  override func layoutAttributesForItem(
+    at path: IndexPath
+  ) -> UICollectionViewLayoutAttributes? {
+    if path.item < rows.count { return rows[path.item] }
+    wasAskedUnprepared = true
+    return nil
+  }
+
+  override func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
+    super.invalidateLayout(with: context)
+    rows = []
+  }
+}
+
 /// The rows of `Rows` in a collection view, each as wide as that.
 @MainActor
 private class Items: NSObject, UICollectionViewDataSource {
@@ -2379,6 +2419,30 @@ final class HViewTests: XCTestCase {
   }
 
   /// With the view it is in, which stays the same one.
+  func testDoesNotAskTheLayoutOfACollectionViewBeforeThatIsPrepared() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
+    window.isHidden = false
+    let layout = RowsLayout()
+    let view = UICollectionView(frame: window.bounds, collectionViewLayout: layout)
+    view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+    let items = Items { UIView() }
+    view.dataSource = items
+    window.addSubview(view)
+    window.layoutIfNeeded()
+    guard let cell = view.cellForItem(at: IndexPath(item: 1, section: 0)) else {
+      return XCTFail("no cell")
+    }
+    // It had a place before, so it knows its width as it comes to the cell.
+    let column = makeColumn("row")
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    column.layoutIfNeeded()
+    fill(cell.contentView, with: column)
+    layout.invalidateLayout()
+    cell.layoutIfNeeded()
+    XCTAssertEqual(column.bounds.height, 100)
+    XCTAssertFalse(layout.wasAskedUnprepared)
+  }
+
   func testHasItsHeightAgainOnceItLeavesACell() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
     window.isHidden = false

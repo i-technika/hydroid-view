@@ -65,8 +65,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   the width the layout had before. Do not count on `invalidateIntrinsicContentSize()` of the cell,
   as UIKit may only listen to that the first two times.
 - Where a collection view layout gives cells the height of the highest one next to them, with
-  `.uniformAcrossSiblings(estimate:)`, UIKit may not listen to a cell that is not the highest when
-  its content changes. Call `performBatchUpdates(_:)` of the collection view after the change.
+  `.uniformAcrossSiblings(estimate:)`, UIKit may not listen to a cell when its content changes, the
+  highest one included. Call `performBatchUpdates(_:)` of the collection view after the change.
 - Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.

@@ -272,11 +272,12 @@ open class HView: UIView {
       }
       if (own ?? table.rowHeight) != UITableView.automaticDimension { return nil }
     }
-    // Its layout may have a height for it, or the class of the cell. A copy, as the layout may still
-    // use its own, which may be of a class of the app.
+    // Its layout may have a height for it, or the class of the cell. Asked by the view, which has the
+    // layout prepare first where that is invalid. A copy, as the layout may still use its own, which
+    // may be of a class of the app.
     if let view = list as? UICollectionView, let cell = cell as? UICollectionViewCell,
       let path = view.indexPath(for: cell),
-      let attributes = view.collectionViewLayout.layoutAttributesForItem(at: path)?.copy()
+      let attributes = view.layoutAttributesForItem(at: path)?.copy()
         as? UICollectionViewLayoutAttributes
     {
       attributes.size = cell.bounds.size
