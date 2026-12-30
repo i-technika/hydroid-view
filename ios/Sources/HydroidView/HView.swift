@@ -516,7 +516,10 @@ open class HView: UIView {
   /// Where constraints have the width go by the height, each height may lead to a width that needs
   /// another one, and UIKit would lay it out forever. As a label of UIKit it is to keep the greater
   /// height then, whatever the width. An app may set many widths in one event as well, so this is
-  /// not for the first ones, and it tries again after the event.
+  /// not for the first ones, and it tries again after the event. Those are 50 widths, or 500 with
+  /// requests in between, so one that measures more than that in an event may have too great a
+  /// height. After 1000 it has no other height at all, as no width may be right for one that gets
+  /// higher as it gets wider, and it would grow up to the limit of UIKit.
   private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
     guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
     else { return height }
@@ -533,6 +536,7 @@ open class HView: UIView {
       keptWidth = nil
     }
     if widthChanges > 50 || widthChangesInEvent > 500 { keptWidth = width }
+    if widthChangesInEvent > 1000 { return last.height }
     return keptWidth == nil ? height : max(height, last.height)
   }
 

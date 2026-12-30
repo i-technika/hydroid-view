@@ -2407,6 +2407,31 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// One that is as high as it is wide, with a text below that, is always higher than it is wide.
+  func testEndsTheLayoutOfAPictureThatHasNoRightWidthSoon() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let line = makeLabel("word word word word word").sizeThatFits(CGSize(width: 1000, height: 0))
+    for lines in [line.width / line.height, line.width / line.height + 0.5] {
+      let column = makeColumn("word word word word word")
+      let picture = Picture(1)
+      var sizes = 0
+      picture.action = { sizes += 1 }
+      column.insertView(picture, at: 0, HLinearLayout.LayoutParams(width: match, height: wrap))
+      let host = UIView()
+      _ = placeByItsHeight(column, lines: lines, in: host)
+      window.addSubview(host)
+      host.layoutIfNeeded()
+      for _ in 0..<2 {
+        runMainQueue()
+        window.layoutIfNeeded()
+      }
+      XCTAssertGreaterThan(sizes, 50, "\(lines)")
+      XCTAssertLessThan(sizes, 5000, "\(lines)")
+      host.removeFromSuperview()
+    }
+  }
+
   /// What asks for a layout as it gets one does so each time.
   func testEndsTheLayoutByTheHeightOfOneThatIsAskedForAnother() {
     enum Way: CaseIterable { case onSizeChanged, onMeasure, newView, host }
