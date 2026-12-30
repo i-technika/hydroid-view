@@ -1775,7 +1775,8 @@ TEST(LayoutPass, HearsOfTheViewsNextToOneThatIsHiddenAndLaidOut) {
 TEST(LayoutPass, HearsOfAViewThatIsLaidOutAgainItselfBeforeAnotherThrows) {
   for (const bool isHidden : {false, true}) {
     SCOPED_TRACE(isHidden);
-    ActingView first(1), other(2), last(3);
+    // Of one size, so that those around them keep theirs.
+    ActingView first(1), other(1), last(2);
     FrameLayout group, outer, around;
     group.addView(&first, -1, wrap());
     group.addView(&other, -1, wrap());
