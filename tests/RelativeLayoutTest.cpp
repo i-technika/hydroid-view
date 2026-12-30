@@ -39,15 +39,16 @@ TEST(RelativeLayout, IsMeasuredByItsNewRulesAsItAsks) {
   } layout;
   TestView a(10, 10);
   TestView b(10, 10);
-  b.setId(2);
-  const auto below = params(kWrap, kWrap);
+  a.setId(1);
+  // Without a rule the last one is measured first.
   const auto lower = params(kWrap, kWrap);
-  layout.addView(&a, -1, below);
-  layout.addView(&b, -1, lower);
+  const auto below = params(kWrap, kWrap);
+  layout.addView(&a, -1, lower);
+  layout.addView(&b, -1, below);
   measureAndLayout(layout, MeasureSpec::unspecified(), MeasureSpec::unspecified());
   EXPECT_EQ(layout.getMeasuredHeight(), 10);
   layout.isReady = true;
-  below->addRule(RelativeLayout::kBelow, 2);
+  below->addRule(RelativeLayout::kBelow, 1);
   lower->topMargin = 30;
   layout.requestLayout();
   EXPECT_EQ(layout.getMeasuredHeight(), 50);

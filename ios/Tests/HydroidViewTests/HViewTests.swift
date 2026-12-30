@@ -1244,7 +1244,12 @@ final class HViewTests: XCTestCase {
   func testMeasuresALayoutInAStackThatGetsAndLosesViews() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    func box() -> Box { Box(10, 10) }
+    // Not an HView, which leaves its group by itself.
+    func box() -> UIView {
+      let view = UIView()
+      view.heightAnchor.constraint(equalToConstant: 10).isActive = true
+      return view
+    }
     func make() -> (host: HLinearLayout, card: UIView, inner: HLinearLayout, other: UIView) {
       let inner = HLinearLayout(.vertical)
       inner.addView(box())
@@ -1273,8 +1278,8 @@ final class HViewTests: XCTestCase {
           }
           let message = "\(duration), \(isRequested), \(times)"
           XCTAssertEqual(made.inner.node.children.count, 1, message)
-          XCTAssertEqual(made.inner.frame.height * scale, 10, accuracy: 0.01, message)
-          XCTAssertEqual(made.card.frame.height * scale, 10 + 30 * scale, accuracy: 0.01, message)
+          XCTAssertEqual(made.inner.frame.height, 10, message)
+          XCTAssertEqual(made.card.frame.height, 40, message)
           runMainQueue()
         }
         made.host.removeFromSuperview()
@@ -1291,8 +1296,8 @@ final class HViewTests: XCTestCase {
       made.host.layoutIfNeeded()
       let height: CGFloat = isLeaving ? 0 : 20
       XCTAssertEqual(made.inner.node.children.count, isLeaving ? 0 : 2)
-      XCTAssertEqual(made.inner.frame.height * scale, height, accuracy: 0.01)
-      XCTAssertEqual(made.card.frame.height * scale, height, accuracy: 0.01)
+      XCTAssertEqual(made.inner.frame.height, height)
+      XCTAssertEqual(made.card.frame.height, height)
       made.host.removeFromSuperview()
     }
   }
@@ -1301,44 +1306,29 @@ final class HViewTests: XCTestCase {
   func testMeasuresALayoutInAStackByWhatItAsksFor() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    func height(of layout: HViewGroup, after change: @escaping () -> Void) -> CGFloat {
-      let stack = UIStackView(arrangedSubviews: [layout])
-      stack.axis = .vertical
-      let card = UIView()
-      fill(card, with: stack)
-      let host = HLinearLayout(.vertical)
-      host.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
-      host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
-      window.addSubview(host)
-      host.layoutIfNeeded()
-      UIView.animate(withDuration: 0.05) {
-        change()
-        host.layoutIfNeeded()
-      }
-      defer { host.removeFromSuperview() }
-      return card.frame.height * scale
-    }
-    let grid = HGridLayout()
-    grid.columnCount = 1
-    let boxes = [Box(10, 10), Box(20, 5)]
-    for box in boxes { grid.addView(box) }
-    let withoutSecond = height(of: grid) { boxes[1].visibility = .gone }
-    XCTAssertEqual(withoutSecond, 10, accuracy: 0.01)
-
     let relative = HRelativeLayout()
-    let (below, lower) = (Box(10, 10), Box(10, 10))
-    lower.viewId = 2
-    let params = [below, lower].map { box -> HRelativeLayout.LayoutParams in
-      let params = HRelativeLayout.LayoutParams(width: wrap, height: wrap)
-      relative.addView(box, params)
-      return params
-    }
-    let changed = height(of: relative) {
-      params[0].addRule(.below, 2)
-      params[1].topMargin = 30
+    let boxes = [Box(10, 10), Box(10, 10)]
+    boxes[0].viewId = 1
+    let params = boxes.map { _ in HRelativeLayout.LayoutParams(width: wrap, height: wrap) }
+    for (box, params) in zip(boxes, params) { relative.addView(box, params) }
+    let stack = UIStackView(arrangedSubviews: [relative])
+    stack.axis = .vertical
+    let card = UIView()
+    fill(card, with: stack)
+    let host = HLinearLayout(.vertical)
+    host.frame = window.bounds
+    host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+    window.addSubview(host)
+    host.layoutIfNeeded()
+    XCTAssertEqual(card.frame.height * scale, 10, accuracy: 0.01)
+    UIView.animate(withDuration: 0.05) {
+      // The last one was measured first until now.
+      params[1].addRule(.below, 1)
+      params[0].topMargin = 30
       relative.requestLayout()
+      host.layoutIfNeeded()
     }
-    XCTAssertEqual(changed, 50, accuracy: 0.01)
+    XCTAssertEqual(card.frame.height * scale, 50, accuracy: 0.01)
   }
 
   /// One that has no animations of its own, which UIKit takes for one that is not in any.

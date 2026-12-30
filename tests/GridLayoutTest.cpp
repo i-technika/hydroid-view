@@ -41,7 +41,7 @@ TEST(GridLayout, FillsItsCellsInOrder) {
   EXPECT_EQ(grid.getRowCount(), 2);
 }
 
-TEST(GridLayout, IsMeasuredWithoutOneThatIsGoneAsThatAsks) {
+TEST(GridLayout, IsMeasuredByTheWeightOfOneThatIsShownAsThatAsks) {
   // Belongs to a platform that does not wait with that.
   class Immediate : public GridLayout {
    public:
@@ -49,21 +49,17 @@ TEST(GridLayout, IsMeasuredWithoutOneThatIsGoneAsThatAsks) {
 
    protected:
     void onRootLayoutRequested() override {
-      if (isReady) measure(kAny, kAny);
+      if (isReady) measure(MeasureSpec::exactly(50), MeasureSpec::exactly(100));
     }
   } grid;
-  grid.setColumnCount(1);
-  TestView a(10, 10), b(20, 5);
-  for (View* view : {&a, &b}) grid.addView(view);
-  measureAndLayout(grid, kAny, kAny);
-  EXPECT_EQ(grid.getMeasuredHeight(), 15);
-  grid.isReady = true;
+  TestView a(10, 10), b(10, 10);
+  grid.addView(&a, -1, at(Spec(0), Spec(0)));
+  grid.addView(&b, -1, at(Spec(1, 1, Alignment::Undefined, 1), Spec(0)));
   b.setVisibility(Visibility::Gone);
-  EXPECT_EQ(grid.getMeasuredWidth(), 10);
-  EXPECT_EQ(grid.getMeasuredHeight(), 10);
+  measureAndLayout(grid, 50, 100);
+  grid.isReady = true;
   b.setVisibility(Visibility::Visible);
-  EXPECT_EQ(grid.getMeasuredWidth(), 20);
-  EXPECT_EQ(grid.getMeasuredHeight(), 15);
+  EXPECT_EQ(b.getMeasuredHeight(), 90);
 }
 
 TEST(GridLayout, FillsItsCellsFromTopToBottom) {
