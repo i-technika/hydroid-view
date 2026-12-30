@@ -49,17 +49,17 @@ TEST(GridLayout, IsMeasuredByTheWeightOfOneThatIsShownAsThatAsks) {
 
    protected:
     void onRootLayoutRequested() override {
-      if (isReady) measure(MeasureSpec::exactly(50), MeasureSpec::exactly(100));
+      if (isReady) measure(MeasureSpec::exactly(100), MeasureSpec::exactly(50));
     }
   } grid;
   TestView a(10, 10), b(10, 10);
-  grid.addView(&a, -1, at(Spec(0), Spec(0)));
-  grid.addView(&b, -1, at(Spec(1, 1, Alignment::Undefined, 1), Spec(0)));
+  grid.addView(&a, -1, at(Spec(0), Spec(1)));
+  grid.addView(&b, -1, at(Spec(0), Spec(0, 1, Alignment::Undefined, 1)));
   b.setVisibility(Visibility::Gone);
-  measureAndLayout(grid, 50, 100);
+  measureAndLayout(grid, 100, 50);
   grid.isReady = true;
   b.setVisibility(Visibility::Visible);
-  EXPECT_EQ(b.getMeasuredHeight(), 90);
+  EXPECT_EQ(b.getMeasuredWidth(), 90);
 }
 
 TEST(GridLayout, FillsItsCellsFromTopToBottom) {
