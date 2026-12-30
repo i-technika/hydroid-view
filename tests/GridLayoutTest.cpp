@@ -41,6 +41,31 @@ TEST(GridLayout, FillsItsCellsInOrder) {
   EXPECT_EQ(grid.getRowCount(), 2);
 }
 
+TEST(GridLayout, IsMeasuredWithoutOneThatIsGoneAsThatAsks) {
+  // Belongs to a platform that does not wait with that.
+  class Immediate : public GridLayout {
+   public:
+    bool isReady = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      if (isReady) measure(kAny, kAny);
+    }
+  } grid;
+  grid.setColumnCount(1);
+  TestView a(10, 10), b(20, 5);
+  for (View* view : {&a, &b}) grid.addView(view);
+  measureAndLayout(grid, kAny, kAny);
+  EXPECT_EQ(grid.getMeasuredHeight(), 15);
+  grid.isReady = true;
+  b.setVisibility(Visibility::Gone);
+  EXPECT_EQ(grid.getMeasuredWidth(), 10);
+  EXPECT_EQ(grid.getMeasuredHeight(), 10);
+  b.setVisibility(Visibility::Visible);
+  EXPECT_EQ(grid.getMeasuredWidth(), 20);
+  EXPECT_EQ(grid.getMeasuredHeight(), 15);
+}
+
 TEST(GridLayout, FillsItsCellsFromTopToBottom) {
   GridLayout grid;
   grid.setOrientation(GridLayout::Orientation::Vertical);

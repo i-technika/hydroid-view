@@ -1240,6 +1240,107 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// The stacks around it are asked for their size then, but not while it has only half of a change.
+  func testMeasuresALayoutInAStackThatGetsAndLosesViews() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    func box() -> Box { Box(10, 10) }
+    func make() -> (host: HLinearLayout, card: UIView, inner: HLinearLayout, other: UIView) {
+      let inner = HLinearLayout(.vertical)
+      inner.addView(box())
+      let other = UIView()
+      other.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      let stack = UIStackView(arrangedSubviews: [inner, other])
+      stack.axis = .vertical
+      let card = UIView()
+      fill(card, with: stack)
+      let host = HLinearLayout(.vertical)
+      host.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+      host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      window.addSubview(host)
+      host.layoutIfNeeded()
+      return (host, card, inner, other)
+    }
+    for duration in [0, 0.05] {
+      for isRequested in [true, false] {
+        let made = make()
+        for times in 1...3 {
+          UIView.animate(withDuration: duration) {
+            made.inner.subviews.last?.removeFromSuperview()
+            made.inner.addView(box())
+            if isRequested { made.card.requestLayout() }
+            made.host.layoutIfNeeded()
+          }
+          let message = "\(duration), \(isRequested), \(times)"
+          XCTAssertEqual(made.inner.node.children.count, 1, message)
+          XCTAssertEqual(made.inner.frame.height * scale, 10, accuracy: 0.01, message)
+          XCTAssertEqual(made.card.frame.height * scale, 10 + 30 * scale, accuracy: 0.01, message)
+          runMainQueue()
+        }
+        made.host.removeFromSuperview()
+      }
+    }
+    for isLeaving in [true, false] {
+      let made = make()
+      made.other.isHidden = true
+      if isLeaving {
+        made.inner.subviews.last?.removeFromSuperview()
+      } else {
+        made.inner.addView(box())
+      }
+      made.host.layoutIfNeeded()
+      let height: CGFloat = isLeaving ? 0 : 20
+      XCTAssertEqual(made.inner.node.children.count, isLeaving ? 0 : 2)
+      XCTAssertEqual(made.inner.frame.height * scale, height, accuracy: 0.01)
+      XCTAssertEqual(made.card.frame.height * scale, height, accuracy: 0.01)
+      made.host.removeFromSuperview()
+    }
+  }
+
+  /// It has to know of the change before the stacks around it are asked for their size.
+  func testMeasuresALayoutInAStackByWhatItAsksFor() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    func height(of layout: HViewGroup, after change: @escaping () -> Void) -> CGFloat {
+      let stack = UIStackView(arrangedSubviews: [layout])
+      stack.axis = .vertical
+      let card = UIView()
+      fill(card, with: stack)
+      let host = HLinearLayout(.vertical)
+      host.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+      host.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      window.addSubview(host)
+      host.layoutIfNeeded()
+      UIView.animate(withDuration: 0.05) {
+        change()
+        host.layoutIfNeeded()
+      }
+      defer { host.removeFromSuperview() }
+      return card.frame.height * scale
+    }
+    let grid = HGridLayout()
+    grid.columnCount = 1
+    let boxes = [Box(10, 10), Box(20, 5)]
+    for box in boxes { grid.addView(box) }
+    let withoutSecond = height(of: grid) { boxes[1].visibility = .gone }
+    XCTAssertEqual(withoutSecond, 10, accuracy: 0.01)
+
+    let relative = HRelativeLayout()
+    let (below, lower) = (Box(10, 10), Box(10, 10))
+    lower.viewId = 2
+    let params = [below, lower].map { box -> HRelativeLayout.LayoutParams in
+      let params = HRelativeLayout.LayoutParams(width: wrap, height: wrap)
+      relative.addView(box, params)
+      return params
+    }
+    let changed = height(of: relative) {
+      params[0].addRule(.below, 2)
+      params[1].topMargin = 30
+      relative.requestLayout()
+    }
+    XCTAssertEqual(changed, 50, accuracy: 0.01)
+  }
+
   /// One that has no animations of its own, which UIKit takes for one that is not in any.
   func testMeasuresAStackInACardThatIsNotAnimated() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))

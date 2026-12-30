@@ -119,10 +119,11 @@ int32_t RelativeLayout::getBaseline() {
 }
 
 void RelativeLayout::requestLayout() {
-  ViewGroup::requestLayout();
+  // Before the platform hears of it, which may measure this layout at once.
   dirtyHierarchy_ = true;
   // One that has left may be gone.
   if (indexOfChild(baselineView_) < 0) baselineView_ = nullptr;
+  ViewGroup::requestLayout();
 }
 
 void RelativeLayout::onViewRemoved(View& child) {

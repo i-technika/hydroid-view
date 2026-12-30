@@ -61,8 +61,9 @@ void View::setVisibility(Visibility visibility) {
   visibility_ = visibility;
   onVisibilityChanged();
   if (!goneChanged) return;
-  requestLayout();
+  // Before the platform hears of it, which may measure the parent at once.
   if (parent_) parent_->onChildGoneChanged(*this);
+  requestLayout();
 }
 
 void View::setMinimumWidth(int32_t width) {

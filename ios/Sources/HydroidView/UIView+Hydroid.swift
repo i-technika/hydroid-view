@@ -59,7 +59,7 @@ extension UIView {
     // time or is of SwiftUI has no duration here. Only `action(for:forKey:)` tells of those, but
     // UIKit then waits for that action to run, and the animation never ends. An `HView` in the stack
     // may ask for this as it is measured, which would have the stacks asked again, and so on.
-    if !HNode.isLayingOut(self) && !HNode.isMeasuring(in: self) {
+    if !HNode.isLayingOut(self) && !HNode.isBusy(in: self) {
       hydroidNode.noteHiddenInStacks(evenIfSame: UIView.inheritedAnimationDuration > 0)
     }
     hydroid_view_request_layout(hydroidNode.handle)
