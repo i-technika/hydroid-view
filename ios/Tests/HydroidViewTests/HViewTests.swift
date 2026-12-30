@@ -830,7 +830,7 @@ final class HViewTests: XCTestCase {
       for steps in changes {
         let (host, column, native, views) = makeStack(kind, width: width, isByFrame: isByFrame)
         window.addSubview(host)
-        host.layoutIfNeeded()
+        window.layoutIfNeeded()
         for (index, step) in steps.enumerated() {
           func change() {
             // UIKit counts how often one was hidden in an animation, and shows it after as many.
@@ -845,13 +845,17 @@ final class HViewTests: XCTestCase {
           } else {
             change()
           }
+          // Before the window lays it out again.
+          let frame = native.frame
           let fresh = makeStack(kind, width: width, isByFrame: isByFrame)
           for (view, isHidden) in zip(fresh.views, step) { view.isHidden = isHidden }
           window.addSubview(fresh.host)
-          fresh.host.layoutIfNeeded()
+          // One by the host leaves the new height of a column that is placed by constraints for the
+          // next one.
+          window.layoutIfNeeded()
           let message =
             "\(kind), \(width), \(isByFrame), \(String(describing: duration)), \(steps), \(index)"
-          XCTAssertEqual(native.frame, fresh.native.frame, message)
+          XCTAssertEqual(frame, fresh.native.frame, message)
           XCTAssertFalse(column.wasMeasuredInItsMeasure, message)
           fresh.host.removeFromSuperview()
         }
@@ -1019,8 +1023,8 @@ final class HViewTests: XCTestCase {
           fresh.views[1].isHidden = isHidden
           for each in made {
             window.addSubview(each.host)
-            each.host.layoutIfNeeded()
           }
+          window.layoutIfNeeded()
           change(first, other).layoutIfNeeded()
           XCTAssertEqual(first.native.frame, fresh.native.frame, "\(kind), \(isByFrame), \(name)")
           for each in made { each.host.removeFromSuperview() }
