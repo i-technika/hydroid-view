@@ -327,9 +327,8 @@ private class ReusedRows: NSObject, UITableViewDataSource, UICollectionViewDataS
   }
 }
 
-/// The rows of `Rows` in a collection view, each as wide as that.
-@MainActor
 /// Some rows have a height that does not come from their cells.
+@MainActor
 private class FixedEvenRows: NSObject, UITableViewDelegate {
   func tableView(_ table: UITableView, heightForRowAt path: IndexPath) -> CGFloat {
     path.row % 2 == 0 ? 60 : UITableView.automaticDimension
@@ -337,6 +336,7 @@ private class FixedEvenRows: NSObject, UITableViewDelegate {
 }
 
 /// Says its height where only a collection view asks for it.
+@MainActor
 private class HighCell: UICollectionViewCell {
   override func preferredLayoutAttributesFitting(
     _ attributes: UICollectionViewLayoutAttributes
@@ -347,6 +347,8 @@ private class HighCell: UICollectionViewCell {
   }
 }
 
+/// The rows of `Rows` in a collection view, each as wide as that.
+@MainActor
 private class Items: NSObject, UICollectionViewDataSource {
   let makeContent: () -> UIView
 
