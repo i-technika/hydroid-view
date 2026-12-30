@@ -26,6 +26,34 @@ std::shared_ptr<RelativeLayout::LayoutParams> params(
 
 }  // namespace
 
+TEST(RelativeLayout, IsMeasuredByItsNewRulesAsItAsks) {
+  // Belongs to a platform that does not wait with that.
+  class Immediate : public RelativeLayout {
+   public:
+    bool isReady = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      if (isReady) measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+    }
+  } layout;
+  TestView a(10, 10);
+  TestView b(10, 10);
+  a.setId(1);
+  // Without a rule the last one is measured first.
+  const auto lower = params(kWrap, kWrap);
+  const auto below = params(kWrap, kWrap);
+  layout.addView(&a, -1, lower);
+  layout.addView(&b, -1, below);
+  measureAndLayout(layout, MeasureSpec::unspecified(), MeasureSpec::unspecified());
+  EXPECT_EQ(layout.getMeasuredHeight(), 10);
+  layout.isReady = true;
+  below->addRule(RelativeLayout::kBelow, 1);
+  lower->topMargin = 30;
+  layout.requestLayout();
+  EXPECT_EQ(layout.getMeasuredHeight(), 50);
+}
+
 TEST(RelativeLayout, PlacesChildrenByEachOther) {
   RelativeLayout layout;
   layout.setPadding(1, 2, 3, 4);

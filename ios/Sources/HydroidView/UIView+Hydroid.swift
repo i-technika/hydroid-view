@@ -55,12 +55,12 @@ extension UIView {
   /// `HViewGroup` it has to be called when the view wants another size, as with a new text, or
   /// `setNeedsLayout()` on the group.
   public func requestLayout() {
-    // This may be the only time that is in the animation something was hidden in. Without one the
-    // stacks are asked before they are measured, once for all requests. One that takes no time or is
-    // of SwiftUI has no `inheritedAnimationDuration`, but does have an action.
-    let isInAnimation = !(action(for: layer, forKey: "position") is NSNull)
-    if isInAnimation && !HNode.isLayingOut(self) {
-      hydroidNode.noteHiddenInStacks(evenIfSame: true)
+    // This may be the only time that is in the animation something was hidden in. One that takes no
+    // time or is of SwiftUI has no duration here. Only `action(for:forKey:)` tells of those, but
+    // UIKit then waits for that action to run, and the animation never ends. An `HView` in the stack
+    // may ask for this as it is measured, which would have the stacks asked again, and so on.
+    if !HNode.isLayingOut(self) && !HNode.isBusy(in: self) {
+      hydroidNode.noteHiddenInStacks(evenIfSame: UIView.inheritedAnimationDuration > 0)
     }
     hydroid_view_request_layout(hydroidNode.handle)
   }

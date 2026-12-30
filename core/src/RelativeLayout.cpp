@@ -119,11 +119,15 @@ int32_t RelativeLayout::getBaseline() {
 }
 
 void RelativeLayout::requestLayout() {
-  ViewGroup::requestLayout();
+  // Before the platform hears of it, which may measure this layout at once.
   dirtyHierarchy_ = true;
   // One that has left may be gone.
   if (indexOfChild(baselineView_) < 0) baselineView_ = nullptr;
+  ViewGroup::requestLayout();
 }
+
+// The platform may have measured this layout since addView() had it requested.
+void RelativeLayout::onViewAdded(View&) { dirtyHierarchy_ = true; }
 
 void RelativeLayout::onViewRemoved(View& child) {
   for (std::vector<View*>* sorted : {&sortedHorizontalChildren_, &sortedVerticalChildren_}) {
