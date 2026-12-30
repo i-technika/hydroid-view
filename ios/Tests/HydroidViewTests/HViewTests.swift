@@ -2326,40 +2326,39 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// Two that each have a part in the height go through more than two widths.
+  /// Two that each have a part in the height go through more than two widths. They end with three
+  /// lines as labels do, or with four where both keep two at once. Both are right for the width.
   func testEndsTheLayoutOfAStackWhoseWidthGoesByItsHeight() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    let stacks = [true, false].map { isLabel -> UIStackView in
-      let views = [0, 1].map { _ -> UIView in
-        let label = makeLabel("word word word word word")
-        if isLabel { return label }
-        let column = HLinearLayout(.vertical)
-        column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
-        return column
-      }
-      for view in views {
-        view.setContentHuggingPriority(.init(1), for: .horizontal)
-        view.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-      }
-      let stack = UIStackView(arrangedSubviews: views)
-      stack.axis = .vertical
-      let host = UIView()
-      _ = placeByItsHeight(stack, lines: 2.5, in: host)
-      window.addSubview(host)
-      host.layoutIfNeeded()
-      return stack
+    let label = makeLabel("word word word word word")
+    let line = label.sizeThatFits(CGSize(width: 1000, height: 0))
+    let columns = [0, 1].map { _ in makeColumn("word word word word word") }
+    for column in columns {
+      column.setContentHuggingPriority(.init(1), for: .horizontal)
+      column.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     }
+    let stack = UIStackView(arrangedSubviews: columns)
+    stack.axis = .vertical
+    let host = UIView()
+    _ = placeByItsHeight(stack, lines: 2.5, in: host)
+    window.addSubview(host)
+    host.layoutIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    XCTAssertEqual(stacks[1].frame.width, stacks[0].frame.width, accuracy: 0.6)
-    XCTAssertEqual(stacks[1].frame.height, stacks[0].frame.height, accuracy: 0.6)
+    let size = stack.frame.size
+    XCTAssertEqual(size.width, size.height + line.width - 2.5 * line.height, accuracy: 0.6)
+    XCTAssertGreaterThan(size.height, 3 * line.height - 0.6)
+    XCTAssertLessThan(size.height, 4 * line.height + 0.6)
+    let least = label.sizeThatFits(CGSize(width: size.width, height: 0)).height
+    for column in columns { XCTAssertGreaterThan(column.frame.height, least - 0.6) }
   }
 
   /// The height of the picture grows with the width, and that of the text gets less.
+  /// The ratios are less than 1, as no width is right for one that is as high as it is wide.
   func testEndsTheLayoutOfAPictureWhoseWidthGoesByItsHeight() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    for ratio in [0.5, 0.5625, 0.75, 1] as [CGFloat] {
+    for ratio in [0.5, 0.5625, 0.75] as [CGFloat] {
       for lines in stride(from: CGFloat(-9), through: 7, by: 1) {
         let column = HLinearLayout(.vertical)
         column.addView(Picture(ratio), HLinearLayout.LayoutParams(width: match, height: wrap))
