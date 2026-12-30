@@ -2418,7 +2418,6 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// With the view it is in, which stays the same one.
   func testDoesNotAskTheLayoutOfACollectionViewBeforeThatIsPrepared() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 600))
     window.isHidden = false
@@ -2443,6 +2442,7 @@ final class HViewTests: XCTestCase {
     XCTAssertFalse(layout.wasAskedUnprepared)
   }
 
+  /// With the view it is in, which stays the same one.
   func testHasItsHeightAgainOnceItLeavesACell() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
     window.isHidden = false
