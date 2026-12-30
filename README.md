@@ -40,8 +40,10 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - To hide or show a view in a `UIStackView` in an animation, call `requestLayout()` in that
   animation too, on the view that is right in the layout: the stack, or what that is in. In a
   `UIView.performWithoutAnimation` in there the stack may keep the room of what is hidden. Call it
-  again after the animation then. The layout has to be in a window for this. As a label is shown in
-  a horizontal stack that is too narrow for all that is in it, the label or what is next to it may
+  again after the animation then. Call it for every change, also for one outside of an animation:
+  one that takes no time, or is of SwiftUI, only has the stack look again if other views are hidden
+  than at the last call. The layout has to be in a window for this. As a label is shown in a
+  horizontal stack that is too narrow for all that is in it, the label or what is next to it may
   jump as the animation starts. The stack has the right size in the end.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
