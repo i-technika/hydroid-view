@@ -21,18 +21,22 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
-  /// Whether a view is being measured, or a stack asked for its size, which may measure what is in
-  /// it.
-  private(set) static var isMeasuring = false
+  /// The views that are being measured, and those whose stacks are asked for their size, which may
+  /// measure what is in them.
+  private static var measuring: [UIView?] = []
 
   /// The roots whose layouts are running, the innermost one last.
   private static var layingOut: [HNode] = []
 
-  private static func whileMeasuring(_ body: () -> Void) {
-    let wasMeasuring = isMeasuring
-    isMeasuring = true
+  private static func whileMeasuring(_ view: UIView?, _ body: () -> Void) {
+    measuring.append(view)
     body()
-    isMeasuring = wasMeasuring
+    measuring.removeLast()
+  }
+
+  /// Whether the view or one in it is being measured.
+  static func isMeasuring(in view: UIView) -> Bool {
+    measuring.contains { $0?.isDescendant(of: view) == true }
   }
 
   /// For a root to measure or lay out itself in.
@@ -89,9 +93,9 @@ final class HNode {
 
   private static let callbacks = hydroid_view_callbacks(
     on_measure: { context, width, height in
-      HNode.whileMeasuring {
-        HNode.from(context)?.onMeasure(
-          HMeasureSpec(rawValue: width), HMeasureSpec(rawValue: height))
+      guard let node = HNode.from(context) else { return }
+      HNode.whileMeasuring(node.view) {
+        node.onMeasure(HMeasureSpec(rawValue: width), HMeasureSpec(rawValue: height))
       }
     },
     on_layout: { context, changed, left, top, right, bottom in
@@ -385,7 +389,7 @@ final class HNode {
       stacks.flatMap { $0.arrangedSubviews }.filter { $0.isHidden }.map { ObjectIdentifier($0) })
     if hidden == hiddenInStacks && !evenIfSame { return }
     hiddenInStacks = hidden
-    HNode.whileMeasuring {
+    HNode.whileMeasuring(view) {
       for stack in stacks {
         _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
       }

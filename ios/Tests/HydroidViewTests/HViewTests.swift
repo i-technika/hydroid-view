@@ -1187,6 +1187,59 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// In a layout it is not in, which has no part in that measure.
+  func testMeasuresAStackThatAViewElsewhereChangesInItsMeasure() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let otherWindow = UIWindow(frame: window.bounds)
+    for each in [window, otherWindow] { each.isHidden = false }
+    for isInSameWindow in [true, false] {
+      for isByFrame in [true, false] {
+        for isHiding in [true, false] {
+          for isTurnedBack in [false, true] {
+            for isLaidOutAfter in [false, true] {
+              let made = [0, 1].map { _ in
+                makeStack(.stackInCard, width: match, isByFrame: isByFrame)
+              }
+              let (first, fresh) = (made[0], made[1])
+              let button = first.views[1]
+              button.isHidden = isTurnedBack ? isHiding : !isHiding
+              fresh.views[1].isHidden = isHiding
+              let asking = AskingColumn(.vertical)
+              asking.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+              window.addSubview(asking)
+              for each in made {
+                (isInSameWindow ? window : otherWindow).addSubview(each.host)
+                each.host.layoutIfNeeded()
+              }
+              asking.layoutIfNeeded()
+              if isTurnedBack {
+                // With no request, so nothing tells that the stack has another size since.
+                button.isHidden = !isHiding
+                first.host.layoutIfNeeded()
+              }
+              asking.ask = {
+                if button.isHidden != isHiding { button.isHidden = isHiding }
+                first.native.requestLayout()
+              }
+              UIView.animate(withDuration: 0.05) {
+                asking.requestLayout()
+                asking.layoutIfNeeded()
+                if !isLaidOutAfter { first.host.layoutIfNeeded() }
+              }
+              asking.ask = nil
+              RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+              XCTAssertEqual(
+                first.native.frame, fresh.native.frame,
+                "\(isInSameWindow), \(isByFrame), \(isHiding), \(isTurnedBack), \(isLaidOutAfter)")
+              for each in made { each.host.removeFromSuperview() }
+              asking.removeFromSuperview()
+            }
+          }
+        }
+      }
+    }
+  }
+
   /// One that has no animations of its own, which UIKit takes for one that is not in any.
   func testMeasuresAStackInACardThatIsNotAnimated() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
