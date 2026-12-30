@@ -430,6 +430,33 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+/// Tries a view at one width, and gives it another one if it is too high for that.
+private class FramingView: UIView {
+  let view: UIView
+  private(set) var count = 0
+
+  init(_ view: UIView) {
+    self.view = view
+    super.init(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    addSubview(view)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    count += 1
+    // Not without an end.
+    if count > 100 { return }
+    func place(_ width: CGFloat) {
+      view.frame = CGRect(x: 0, y: 0, width: width, height: 300)
+      view.layoutIfNeeded()
+    }
+    place(100)
+    if view.intrinsicContentSize.height > 30 { place(300) }
+  }
+}
+
 /// Has a height of its own, which it gets from the one it would have.
 private class ColumnWithHeight: HLinearLayout {
   var ownHeight: (CGFloat) -> CGFloat = { $0 }
@@ -1941,6 +1968,23 @@ final class HViewTests: XCTestCase {
       }
       check("with a width")
       for (host, _, _) in made { host.removeFromSuperview() }
+    }
+  }
+
+  func testIsLaidOutOnceByAViewThatGivesItAFrameForItsHeight() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let column = HLinearLayout(.vertical)
+    column.addView(
+      makeLabel("word word word word word"), HLinearLayout.LayoutParams(width: match, height: wrap))
+    let host = FramingView(column)
+    window.addSubview(host)
+    for count in 1...2 {
+      host.setNeedsLayout()
+      window.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      XCTAssertEqual(column.frame.width, 300)
+      XCTAssertEqual(host.count, count)
     }
   }
 

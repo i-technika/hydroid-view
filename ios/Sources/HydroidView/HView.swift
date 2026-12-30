@@ -465,8 +465,9 @@ open class HView: UIView {
       if height != last.height {
         invalidateIntrinsicContentSize()
         // For the layout that this one is in, which may be the only one in an animation. Without it
-        // UIKit may end that with the height from before.
-        superview?.setNeedsLayout()
+        // UIKit may end that with the height from before. Not where the view around this one gives
+        // it a frame, which may go by the height, as that may then lay out both forever.
+        if !translatesAutoresizingMaskIntoConstraints { superview?.setNeedsLayout() }
         requestLayoutOfEnclosingGroup()
         invalidateSizeOfEnclosingCell()
       }
