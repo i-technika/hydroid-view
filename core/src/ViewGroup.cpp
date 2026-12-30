@@ -64,8 +64,11 @@ void ViewGroup::addView(View* child, int32_t index, std::shared_ptr<LayoutParams
   child->params_->resolveLayoutDirection(child->direction_);
   children_.insert(index < 0 ? children_.end() : children_.begin() + index, child);
   child->parent_ = this;
-  child->addedInLayout_ = LayoutRequests::idOf(*this);
-  child->addedInLateMeasure_ = LayoutRequests::isMeasuringLate(*this);
+  const uint64_t running = LayoutRequests::idOf(*this);
+  // One that is still new stays so, even if its group takes it out and adds it again.
+  const bool isNew = running && child->addedInLayout_ == running && !child->addedInLateMeasure_;
+  child->addedInLateMeasure_ = !isNew && LayoutRequests::isMeasuringLate(*this);
+  child->addedInLayout_ = running;
   // Its next layout() as a root is not the one that was asked for.
   child->askedByLayout_ = false;
   // Now that it has a parent, as it is no root that asks the platform for a layout.

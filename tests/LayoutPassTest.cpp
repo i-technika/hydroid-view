@@ -1913,15 +1913,19 @@ TEST(LayoutPass, SharesTheRoomAgainAfterOneIsAddedToTheCellsOfAGrid) {
   }
 }
 
-// Takes the view in it out and adds it again each time it is measured.
+// Takes the views in it out and adds them again each time it is measured.
 class Rebuilder : public FrameLayout {
  public:
   Rebuilder() { addView(&child_, -1, wrap()); }
 
  protected:
   void onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) override {
-    removeView(&child_);
-    addView(&child_, -1, wrap());
+    std::vector<View*> children;
+    for (int32_t i = 0; i < getChildCount(); ++i) children.push_back(getChildAt(i));
+    for (View* child : children) {
+      removeView(child);
+      addView(child, -1, wrap());
+    }
     FrameLayout::onMeasure(widthSpec, heightSpec);
   }
 
@@ -1973,6 +1977,30 @@ TEST(LayoutPass, IsDoneWithGroupsThatAddAViewEachTimeTheyAreMeasured) {
     second.requestLayout();
     EXPECT_EQ(countLayouts(), 1);
   }
+}
+
+// It was new before its group was measured late.
+TEST(LayoutPass, MeasuresAViewThatIsAddedAgainByAGroupWithASizeFromItsCache) {
+  ActingView starter(1), added(3);
+  Rebuilder group;
+  Root<FrameLayout> root;
+  root.addView(&starter, -1, wrap());
+  root.addView(
+      &group, -1,
+      std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kMatchParent));
+  measureAndLayout(root, 160, 160);
+  root.measure(MeasureSpec::unspecified(), MeasureSpec::unspecified());
+  starter.act(When::Layout, 1, [&] { group.addView(&added, -1, wrap()); });
+  starter.requestLayout();
+  int count = 0;
+  for (root.requests = 1; root.requests > 0 && count < 10; ++count) {
+    root.requests = 0;
+    measureAndLayout(root, 160, 160);
+  }
+  ASSERT_TRUE(starter.hasActed());
+  EXPECT_EQ(count, 2);
+  EXPECT_EQ(group.getWidth(), 30);
+  EXPECT_EQ(added.getWidth(), 30);
 }
 
 // It waits since before the layout, in one that was gone, and does not ask again itself.
