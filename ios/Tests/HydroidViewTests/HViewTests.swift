@@ -804,7 +804,7 @@ final class HViewTests: XCTestCase {
   /// A label of two lines and a button in stacks and a card, in a column that is placed by its frame
   /// or by constraints.
   private func makeStack(
-    _ kind: StackKind, width: Int32, isByFrame: Bool = true
+    _ kind: StackKind, width: Int32, isByFrame: Bool = true, card: UIView = UIView()
   ) -> (host: UIView, column: WatchedColumn, native: UIView, views: [UIView]) {
     let button = UIButton(type: .custom)
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -815,7 +815,6 @@ final class HViewTests: XCTestCase {
       native = UIStackView(arrangedSubviews: [native])
     }
     if kind == .stackInCard || kind == .stacksInCard {
-      let card = UIView()
       fill(card, with: native)
       native = card
     }
@@ -1192,38 +1191,36 @@ final class HViewTests: XCTestCase {
   func testMeasuresAStackInACardThatIsNotAnimated() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    for isAgain in [false, true] {
-      func make() -> (host: UIView, card: UIView, button: UIView) {
-        let button = UIButton(type: .custom)
-        button.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        let stack = UIStackView(arrangedSubviews: [makeLabel("word word word word word"), button])
-        stack.axis = .vertical
-        let card = StillCard()
-        fill(card, with: stack)
-        let column = HLinearLayout(.vertical)
-        column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
-        column.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
-        return (column, card, button)
+    for isByFrame in [true, false] {
+      for isHiding in [true, false] {
+        for isAgain in [false, true] {
+          let made = [0, 1].map { _ in
+            makeStack(.stackInCard, width: match, isByFrame: isByFrame, card: StillCard())
+          }
+          let (first, fresh) = (made[0], made[1])
+          let button = first.views[1]
+          button.isHidden = !isHiding
+          fresh.views[1].isHidden = isHiding
+          for each in made {
+            window.addSubview(each.host)
+            each.host.layoutIfNeeded()
+          }
+          if isAgain {
+            button.isHidden = isHiding
+            first.native.requestLayout()
+            first.host.layoutIfNeeded()
+            button.isHidden = !isHiding
+          }
+          UIView.animate(withDuration: 0.05) {
+            button.isHidden = isHiding
+            first.native.requestLayout()
+          }
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+          XCTAssertEqual(
+            first.native.frame, fresh.native.frame, "\(isByFrame), \(isHiding), \(isAgain)")
+          for each in made { each.host.removeFromSuperview() }
+        }
       }
-      let (made, fresh) = (make(), make())
-      fresh.button.isHidden = true
-      for each in [made, fresh] {
-        window.addSubview(each.host)
-        each.host.layoutIfNeeded()
-      }
-      if isAgain {
-        made.button.isHidden = true
-        made.card.requestLayout()
-        made.host.layoutIfNeeded()
-        made.button.isHidden = false
-      }
-      UIView.animate(withDuration: 0.05) {
-        made.button.isHidden = true
-        made.card.requestLayout()
-      }
-      made.host.layoutIfNeeded()
-      XCTAssertEqual(made.card.frame, fresh.card.frame, "\(isAgain)")
-      for each in [made, fresh] { each.host.removeFromSuperview() }
     }
   }
 
