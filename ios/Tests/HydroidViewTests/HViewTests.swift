@@ -1896,6 +1896,54 @@ final class HViewTests: XCTestCase {
     return column
   }
 
+  /// Each height leads to a width that leads to the other one. A label of UIKit takes the greater.
+  func testEndsTheLayoutOfOneWhoseWidthGoesByItsHeight() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for isByWindow in [false, true] {
+      let made = [true, false].map { isLabel -> (UIView, UIView, NSLayoutConstraint) in
+        let label = makeLabel("word word word word word")
+        let line = label.sizeThatFits(CGSize(width: 1000, height: 0))
+        let column = HLinearLayout(.vertical)
+        if !isLabel {
+          column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+        }
+        let view: UIView = isLabel ? label : column
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+        host.addSubview(view)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
+          view.setContentHuggingPriority(axis == .vertical ? .init(999) : .init(1), for: axis)
+        }
+        view.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let width = view.widthAnchor.constraint(
+          equalTo: view.heightAnchor, constant: line.width - 1.5 * line.height)
+        NSLayoutConstraint.activate([
+          width,
+          view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+          view.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+        return (host, view, width)
+      }
+      func check(_ message: String) {
+        for (host, _, _) in made where !isByWindow { host.layoutIfNeeded() }
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let (label, column) = (made[0].1.frame, made[1].1.frame)
+        XCTAssertEqual(column.width, label.width, accuracy: 0.6, "\(isByWindow), \(message)")
+        XCTAssertEqual(column.height, label.height, accuracy: 0.6, "\(isByWindow), \(message)")
+      }
+      for (host, _, _) in made { window.addSubview(host) }
+      check("by its height")
+      for (_, view, width) in made {
+        width.isActive = false
+        view.widthAnchor.constraint(equalToConstant: 300).isActive = true
+      }
+      check("with a width")
+      for (host, _, _) in made { host.removeFromSuperview() }
+    }
+  }
+
   /// As a label of UIKit in its place has.
   func testHasTheHeightForANewWidthInTheSameLayout() {
     enum Place: CaseIterable { case alone, inView, inViews, inStack, inViewInGroup }

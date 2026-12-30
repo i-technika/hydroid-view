@@ -206,6 +206,7 @@ open class HView: UIView {
     // It does nothing then, as in Android. UIKit would ask for the size again for each one, and so
     // forever where a view has others in it each time.
     if isMeasuringForLayout { return }
+    widthsBack = 0
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
     requestLayoutOfEnclosingGroup()
@@ -458,8 +459,10 @@ open class HView: UIView {
     // width from the start.
     if let last = intrinsic, last.forWidth != width, !hasSizer {
       measureForLayout(widthSpec, .unspecified)
-      intrinsic = (width, node.measuredHeight)
-      if node.measuredHeight != last.height {
+      var height = node.measuredHeight
+      if isBetweenTwoWidths(width, after: last.forWidth) { height = max(height, last.height) }
+      intrinsic = (width, height)
+      if height != last.height {
         invalidateIntrinsicContentSize()
         // For the layout that this one is in, which may be the only one in an animation. Without it
         // UIKit may end that with the height from before.
@@ -492,6 +495,21 @@ open class HView: UIView {
       wasLaidOutRtl = isLayoutRtl
       HView.requestLayoutOfRoots(in: self)
     }
+  }
+
+  /// The width before the last one, and how often it came back to that since the last request.
+  private var widthBefore: Int32?
+  private var widthsBack = 0
+
+  /// Whether it goes back and forth between two widths. Where constraints have the width go by the
+  /// height, each of them may lead to the height for the other one, and UIKit would lay it out
+  /// forever. As a label of UIKit it is to keep the greater height then.
+  private func isBetweenTwoWidths(_ width: Int32, after last: Int32) -> Bool {
+    widthsBack = width == widthBefore ? widthsBack + 1 : 0
+    widthBefore = last
+    // The app may have it go back and forth as well, but not that often before the next event.
+    if widthsBack == 1 { DispatchQueue.main.async { [weak self] in self?.widthsBack = 0 } }
+    return widthsBack > 10
   }
 
   open override var intrinsicContentSize: CGSize {
