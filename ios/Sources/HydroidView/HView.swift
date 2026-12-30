@@ -518,8 +518,9 @@ open class HView: UIView {
   /// height then, whatever the width. An app may set many widths in one event as well, so this is
   /// not for the first ones, and it tries again after the event. Those are 50 widths, or 500 with
   /// requests in between, so one that measures more than that in an event may have too great a
-  /// height. After 1000 it has no other height at all, as no width may be right for one that gets
-  /// higher as it gets wider, and it would grow up to the limit of UIKit.
+  /// height. After 1000 it has no other height at all, which may then be too small as well. No width
+  /// may be right for one that gets higher as it gets wider, and it would grow up to the limit of
+  /// UIKit.
   private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
     guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
     else { return height }
