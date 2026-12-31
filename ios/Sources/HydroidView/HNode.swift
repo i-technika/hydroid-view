@@ -21,6 +21,9 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
+  /// Whether something may have been shown in one of them since the view was measured.
+  private var mayHaveShown = false
+
   /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
 
@@ -422,9 +425,13 @@ final class HNode {
       return CGSize(width: width ?? size.width, height: size.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
-    // says which were, so this is for all in a stack.
-    for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
-      label.invalidateIntrinsicContentSize()
+    // says which were, so this is for all in a stack. Not each time, as UIKit may crash later, as a
+    // view leaves the stack, where the labels also differ in their resistance.
+    if mayHaveShown {
+      mayHaveShown = false
+      for label in HNode.labelsThatWrap(in: view) where HNode.isInStack(label, in: view) {
+        label.invalidateIntrinsicContentSize()
+      }
     }
     let forLabels = sizeForWrappedLabels(of: view, width: width, isExact: isWidthExact) {
       solve(width: $0)
@@ -548,6 +555,7 @@ final class HNode {
       stacks.flatMap { $0.arrangedSubviews }.filter { $0.isHidden }.map { ObjectIdentifier($0) })
     if hidden == hiddenInStacks && !evenIfSame { return }
     hiddenInStacks = hidden
+    mayHaveShown = true
     HNode.whileBusy(view) {
       for stack in stacks {
         _ = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
