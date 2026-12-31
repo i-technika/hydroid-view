@@ -473,13 +473,18 @@ final class HNode {
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
     // than the width, and UIKit may never come to an end if that is required too. It has the width
-    // it is given all the same.
+    // it is given all the same. So only where it does need more, as with a required constraint for a
+    // width, it is asked with a required one, for the height that its lines have in that.
     func solve(width: CGFloat?) -> CGSize {
-      let size = view.systemLayoutSizeFitting(
-        CGSize(width: width ?? 0, height: 0),
-        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : HNode.fittingWidth,
-        verticalFittingPriority: .fittingSizeLevel)
-      return CGSize(width: width ?? size.width, height: size.height)
+      func size(_ priority: UILayoutPriority) -> CGSize {
+        view.systemLayoutSizeFitting(
+          CGSize(width: width ?? 0, height: 0), withHorizontalFittingPriority: priority,
+          verticalFittingPriority: .fittingSizeLevel)
+      }
+      guard let width = width else { return size(.fittingSizeLevel) }
+      var fitting = size(HNode.fittingWidth)
+      if fitting.width > width + 0.5 { fitting = size(.required) }
+      return CGSize(width: width, height: fitting.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack. Not each time, as UIKit may crash later, as a

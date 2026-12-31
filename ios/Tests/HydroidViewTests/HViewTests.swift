@@ -1397,6 +1397,46 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testHasTheLinesOfATextBelowARequiredWidthThatDoesNotFit() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for params in [match, wrap] {
+      for width in stride(from: CGFloat(150), through: 330, by: 30) {
+        let wide = UIView()
+        wide.widthAnchor.constraint(equalToConstant: 250).isActive = true
+        wide.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        let text = makeLabel("many words in a text of a few lines that wrap here and there")
+        let card = UIView()
+        for view in [wide, text] {
+          view.translatesAutoresizingMaskIntoConstraints = false
+          card.addSubview(view)
+          NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+            view.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+          ])
+        }
+        NSLayoutConstraint.activate([
+          wide.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+          text.topAnchor.constraint(equalTo: wide.bottomAnchor, constant: 10),
+          text.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+        ])
+        let group = HLinearLayout(.vertical)
+        group.addView(card, HLinearLayout.LayoutParams(width: params, height: wrap))
+        group.frame = CGRect(x: 0, y: 0, width: width, height: 900)
+        window.addSubview(group)
+        for time in 0..<2 {
+          window.layoutIfNeeded()
+          let room = CGSize(width: text.bounds.width, height: 0)
+          XCTAssertGreaterThan(
+            text.bounds.height, text.sizeThatFits(room).height - 1, "\(params), \(width), \(time)")
+          XCTAssertLessThanOrEqual(card.bounds.width, width + 0.5)
+          card.requestLayout()
+        }
+        group.removeFromSuperview()
+      }
+    }
+  }
+
   func testHasTheLabelsInAViewResistInTheirOrder() {
     let labels = (0..<3).map { _ in makeLabel("many words") }
     func resistance() -> [Float] {

@@ -106,9 +106,6 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   even if it is the only one, has more than 999.8, and no other view there more than 999.85, so that
   a required one gives way to the width as well. They have their own again once the view leaves the
   layout.
-- Give a constraint for the width of a view that is in a card or a `UIStackView` in a layout a
-  priority below 999.9, if it may be more than there is room for. With a required one, the lines of
-  a text next to it or below it may be cut off.
 - With many views in `UIStackView`s in each other, and labels among them, a change may still take
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this
