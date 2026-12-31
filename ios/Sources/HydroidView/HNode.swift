@@ -327,12 +327,14 @@ final class HNode {
     orderLabels(HNode.labelsThatWrap(in: view))
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
-    // than the width, and UIKit may never come to an end if that is required too.
+    // than the width, and UIKit may never come to an end if that is required too. It has the width
+    // it is given all the same.
     func solve(width: CGFloat?) -> CGSize {
-      view.systemLayoutSizeFitting(
+      let size = view.systemLayoutSizeFitting(
         CGSize(width: width ?? 0, height: 0),
         withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : HNode.fittingWidth,
         verticalFittingPriority: .fittingSizeLevel)
+      return CGSize(width: width ?? size.width, height: size.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack.
