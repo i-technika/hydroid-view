@@ -18,10 +18,15 @@ open class HView: UIView {
   /// The height UIKit has for this view, and the width in pixels that was for. An app may read the
   /// `intrinsicContentSize` for another width in between, as may a stack of UIKit, and what they
   /// get is not what the constraints go by.
+  ///
+  /// It may not be this where an app gives a view with constraints another frame, right after the
+  /// first `intrinsicContentSize` since a request, and the constraints then have it as wide as
+  /// before. UIKit has the height for that frame then, until the next request.
   private var told: (forWidth: Int32, height: Int32)?
 
   /// Whether UIKit is to ask for the size again. It only does so after it is told that the one it
-  /// has is invalid, so this is for the first `intrinsicContentSize` after that.
+  /// has is invalid, so this is for the first `intrinsicContentSize` after that. It also asks once
+  /// as constraints are to place the view that had a frame.
   private var isToldNext = true
 
   public override init(frame: CGRect) {
@@ -348,6 +353,11 @@ open class HView: UIView {
     sizer?.invalidateIntrinsicContentSize()
   }
 
+  open override var translatesAutoresizingMaskIntoConstraints: Bool {
+    // Before it changes, as UIKit may ask for the size right away.
+    willSet { if newValue != translatesAutoresizingMaskIntoConstraints { isToldNext = true } }
+  }
+
   open override func setContentHuggingPriority(
     _ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis
   ) {
@@ -587,8 +597,7 @@ open class HView: UIView {
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
-    let isLaidOut = hasWidth && bounds.width > 0
-    if isLaidOut {
+    if hasWidth && bounds.width > 0 {
       forWidth = bounds.width.nearestPixels(scale)
     } else if most > 0 {
       forWidth = most
@@ -598,10 +607,11 @@ open class HView: UIView {
     let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
     var height = node.measuredHeight
-    if isToldNext {
+    // UIKit has no height for a view with a frame, so there this is the last one that was read.
+    if isToldNext || translatesAutoresizingMaskIntoConstraints {
       // The width of one that is only asked for its size is that of its content. That is not one
       // the constraints came to, however often it changes.
-      if isLaidOut { height = heightToTell(height, for: forWidth) }
+      if bounds.width > 0 { height = heightToTell(height, for: forWidth) }
       told = (forWidth, height)
       isToldNext = false
     } else if let last = told, forWidth == keptWidth {

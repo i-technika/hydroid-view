@@ -2436,7 +2436,8 @@ final class HViewTests: XCTestCase {
 
   /// What asks for a layout as it gets one does so each time.
   func testEndsTheLayoutByTheHeightOfOneThatIsAskedForAnother() {
-    enum Way: CaseIterable { case onSizeChanged, onMeasure, newView, host }
+    enum Way: CaseIterable { case onSizeChanged, onMeasure, newView, host, preferredWidth }
+    var preferred = 0
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
     let label = makeLabel("word word word word word")
@@ -2465,6 +2466,12 @@ final class HViewTests: XCTestCase {
           add(self.makeLabel("word word word word word"), at: 0)
         }
       case .host: host.action = ask
+      case .preferredWidth:
+        // As apps do for labels. Not without an end here.
+        host.action = { [unowned group] in
+          preferred += 1
+          if preferred < 5000 { group.preferredMaxLayoutWidth = group.bounds.width }
+        }
       }
       window.addSubview(host)
       host.layoutIfNeeded()
@@ -2476,6 +2483,7 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(group.frame.height, label.frame.height, accuracy: 0.6, "\(way)")
       host.removeFromSuperview()
     }
+    XCTAssertLessThan(preferred, 5000)
   }
 
   /// It may take that for a layout that has no end, but not for longer than the event.
@@ -2543,6 +2551,53 @@ final class HViewTests: XCTestCase {
           let message = "\(way), \(isStacked), \(index)"
           XCTAssertEqual(column.frame.width, CGFloat(width), accuracy: 0.6, message)
           XCTAssertEqual(column.frame.height, height, accuracy: 0.6, message)
+        }
+        host.removeFromSuperview()
+      }
+    }
+  }
+
+  /// UIKit asks for the size as the view goes from a frame to constraints, with the width it had.
+  func testHasTheHeightForItsWidthOnceItGetsConstraints() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let text = String(repeating: "many words ", count: 5)
+    for isRead in [false, true] {
+      for between in [100, 130, 300] as [CGFloat] {
+        let column = makeColumn(text)
+        let host = ActingHost(frame: CGRect(x: 0, y: 0, width: 390, height: 900))
+        host.addSubview(column)
+        window.addSubview(host)
+        let constraints = [
+          column.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+          column.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+          column.topAnchor.constraint(equalTo: host.topAnchor),
+        ]
+        func check(_ name: String) {
+          window.layoutIfNeeded()
+          let height = makeLabel(text).sizeThatFits(CGSize(width: 390, height: 0)).height
+          let message = "\(isRead), \(between), \(name)"
+          XCTAssertEqual(column.frame.width, 390, accuracy: 0.6, message)
+          XCTAssertEqual(column.frame.height, height, accuracy: 0.6, message)
+        }
+        column.frame = CGRect(x: 0, y: 0, width: 390, height: 50)
+        window.layoutIfNeeded()
+        if isRead {
+          _ = column.intrinsicContentSize
+          host.action = { [unowned column] in _ = column.intrinsicContentSize }
+        }
+        column.frame.size.width = between
+        column.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate(constraints)
+        check("from a frame")
+        for isLaidOut in [true, false] {
+          NSLayoutConstraint.deactivate(constraints)
+          column.translatesAutoresizingMaskIntoConstraints = true
+          column.frame = CGRect(x: 0, y: 0, width: between, height: 50)
+          if isLaidOut { window.layoutIfNeeded() }
+          column.translatesAutoresizingMaskIntoConstraints = false
+          NSLayoutConstraint.activate(constraints)
+          check("back from a frame, \(isLaidOut)")
         }
         host.removeFromSuperview()
       }
