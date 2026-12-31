@@ -32,7 +32,9 @@ enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
 // Only one that is itself being measured or laid out, as the parent of one that is, or a Flow while
 // one that it is about is measured, must not be destroyed, nor one from its own
 // onVisibilityChanged() or getBaseline(), nor one that is being told something, as a Placeholder in
-// setContentId() or any in onRtlPropertiesChanged(), or is above such a one or was as that began.
+// setContentId() or any in onRtlPropertiesChanged(), or is above such a one. All of this also holds
+// for one that was so as the outermost measure(), layout() or change that is still running began,
+// even if it or what was in it has left since.
 //
 // What Android throws an exception for throws one here: std::logic_error or a subclass.
 class View {
