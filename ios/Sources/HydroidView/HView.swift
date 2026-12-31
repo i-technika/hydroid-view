@@ -20,13 +20,14 @@ open class HView: UIView {
   /// get is not what the constraints go by.
   ///
   /// It may not be this where an app gives a view with constraints another frame, right after the
-  /// first `intrinsicContentSize` since a request, and the constraints then have it as wide as
-  /// before. UIKit has the height for that frame then, until the next request.
+  /// first `intrinsicContentSize` since a request. UIKit then asks with the width of that frame. If
+  /// the width from the constraints needs the height that was read, UIKit is not told, and keeps the
+  /// one for that frame until the next request.
   private var told: (forWidth: Int32, height: Int32)?
 
   /// Whether UIKit is to ask for the size again. It only does so after it is told that the one it
   /// has is invalid, so this is for the first `intrinsicContentSize` after that. It also asks once
-  /// as constraints are to place the view that had a frame.
+  /// in the layout after constraints are to place a view that had a frame.
   private var isToldNext = true
 
   public override init(frame: CGRect) {
@@ -354,7 +355,7 @@ open class HView: UIView {
   }
 
   open override var translatesAutoresizingMaskIntoConstraints: Bool {
-    // Before it changes, as UIKit may ask for the size right away.
+    // UIKit asks for the size in the next layout then, without being told that it is invalid.
     willSet { if newValue != translatesAutoresizingMaskIntoConstraints { isToldNext = true } }
   }
 
