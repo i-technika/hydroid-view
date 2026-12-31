@@ -108,10 +108,20 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this
   library too. Neither comes up with an `HLinearLayout` in place of the stacks.
-- Give such labels different ones yourself in a stack that is in no layout, but has one next to them,
+- Give two that wrap their lines different ones yourself in a stack that is in no layout, but has one next to them,
   if a view of yours measures the stack with `systemLayoutSizeFitting` in its `layoutSubviews()` and
   sets its frame. UIKit may never come to an end there, as with any view that has a subview in place
   of the layout. In a cell that sizes itself this did not come up.
+- Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
+  nothing but its size in the layout. If it has other constraints, or is in a card, a `UIStackView`
+  or another effect view, as one for vibrancy is, UIKit asks a label in it for the height it had at
+  the width before, and for that of a single line at first. Call `requestLayout()` on the view that
+  is right in the layout once more after it was laid out, each time its width changes. With a width
+  of `wrapContent` that may not be enough. Set the `preferredMaxLayoutWidth` of the label then, and
+  set it again when the width changes.
+- If a layout in a `UIStackView` was hidden and is shown again by a `UIViewPropertyAnimator`, call
+  `requestLayout()` on the stack once more after the animation. A label in the layout may have the
+  height of a single line until then.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.
