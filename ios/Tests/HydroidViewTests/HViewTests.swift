@@ -1186,7 +1186,7 @@ final class HViewTests: XCTestCase {
           size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
       }
     }
-    for isConstrained in [false, true] {
+    for way in ["frame", "constraints", "sizeThatFits"] {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
       window.isHidden = false
       let group = HLinearLayout(.vertical)
@@ -1206,8 +1206,10 @@ final class HViewTests: XCTestCase {
       group.addView(hidden, HLinearLayout.LayoutParams(width: wrap, height: wrap))
       hidden.visibility = .gone
       window.addSubview(group)
-      if isConstrained {
-        // They ask for the size of the group before it is laid out.
+      // These ask for the size of the group before it is laid out.
+      if way == "sizeThatFits" {
+        _ = group.sizeThatFits(CGSize(width: 200, height: 700))
+      } else if way == "constraints" {
         group.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
           group.leadingAnchor.constraint(equalTo: window.leadingAnchor),
@@ -1217,8 +1219,8 @@ final class HViewTests: XCTestCase {
       }
       window.layoutIfNeeded()
       for sizes in [card.sizes, stack.sizes] {
-        XCTAssertFalse(sizes.isEmpty)
-        XCTAssertFalse(sizes.contains(.zero))
+        XCTAssertFalse(sizes.isEmpty, way)
+        XCTAssertFalse(sizes.contains(.zero), way)
       }
       XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
       XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)

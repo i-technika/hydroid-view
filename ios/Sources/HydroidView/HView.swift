@@ -394,6 +394,7 @@ open class HView: UIView {
     let widthSpec =
       width < 100_000
       ? HMeasureSpec(size: width.nearestPixels(scale), mode: .exactly) : .unspecified
+    giveRoomBeforeLayout()
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     var size = CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
@@ -465,6 +466,12 @@ open class HView: UIView {
     let newViews = node.newViews
     for new in newViews { new.giveRoom() }
     viewsWithRoom += newViews
+  }
+
+  /// For one that is asked for its size before it is laid out. Only in a window, where a layout comes
+  /// after that and they get their place, or are as they were.
+  private func giveRoomBeforeLayout() {
+    if window != nil { giveRoomToNewViews() }
   }
 
   open override func layoutSubviews() {
@@ -606,8 +613,7 @@ open class HView: UIView {
     let most = preferredMaxLayoutWidth.pixels(scale)
     let widthSpec =
       most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
-    // UIKit asks for it before it lays this view out, which it does in a window.
-    if window != nil { giveRoomToNewViews() }
+    giveRoomBeforeLayout()
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
@@ -649,6 +655,7 @@ open class HView: UIView {
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
+    giveRoomBeforeLayout()
     let scale = pixelScale
     func measure(_ widthSpec: HMeasureSpec) -> CGSize {
       node.whileLayingOut { node.measure(widthSpec, .unspecified) }
