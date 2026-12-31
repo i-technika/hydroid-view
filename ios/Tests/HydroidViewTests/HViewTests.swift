@@ -1019,6 +1019,30 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// With two labels that resisted just as much, the stack kept the height of a line less for some.
+  func testHasTheLinesOfALabelNextToAnotherInAStackAfterItsWidth() {
+    let words = "many words in a text of a few lines that wrap here and there as they come along"
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for count in stride(from: 12, through: 78, by: 6) {
+      let icon = makeLabel("icon")
+      icon.numberOfLines = 1
+      let label = makeLabel(String(words.prefix(count)))
+      let stack = UIStackView(arrangedSubviews: [icon, label])
+      stack.alignment = .top
+      let group = HFrameLayout()
+      group.addView(stack, HFrameLayout.LayoutParams(width: match, height: wrap))
+      window.addSubview(group)
+      for width in [CGFloat(300), 120, 200, 90, 320, 150] {
+        group.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+        window.layoutIfNeeded()
+        let lines = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+        XCTAssertEqual(stack.bounds.height, lines, accuracy: 1, "\(count) in \(width)")
+      }
+      group.removeFromSuperview()
+    }
+  }
+
   /// Two layouts next to each other resist just as much as well. On iOS 18 UIKit went from one to the
   /// other thousands of times.
   func testEndsTheLayoutOfAStackWithTwoLayoutsThatWrap() {
