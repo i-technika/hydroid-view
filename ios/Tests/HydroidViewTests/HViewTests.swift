@@ -3707,7 +3707,8 @@ final class HViewTests: XCTestCase {
       let row = HTableRow()
       labels.forEach(row.addSubview)
       table.addSubview(row)
-      table.setColumnShrinkable(1, true)
+      // As in Android it would have no width at all where there is no limit.
+      table.setColumnShrinkable(1, labels[1].numberOfLines != 1)
     }
     let constraint = HConstraintLayout()
     add("constraint", constraint) { labels in
