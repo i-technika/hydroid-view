@@ -73,10 +73,12 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.
 - Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
-  nothing but its size in the layout. If it has other constraints, or is in a card or a
-  `UIStackView`, UIKit asks a label in it for the height of a single line at first. Call
-  `requestLayout()` on the view that is right in the layout once it was laid out then, or set the
-  `preferredMaxLayoutWidth` of the label.
+  nothing but its size in the layout. If it has other constraints, or is in a card, a `UIStackView`
+  or another effect view, as one for vibrancy is, UIKit asks a label in it for the height it had at
+  the width before, and for that of a single line at first. Call `requestLayout()` on the view that
+  is right in the layout once more after it was laid out, each time its width changes. With a width
+  of `wrapContent` that may not be enough. Set the `preferredMaxLayoutWidth` of the label then, and
+  set it again when the width changes.
 - If a layout in a `UIStackView` was hidden and is shown again by a `UIViewPropertyAnimator`, call
   `requestLayout()` on the stack once more after the animation. A label in the layout may have the
   height of a single line until then.

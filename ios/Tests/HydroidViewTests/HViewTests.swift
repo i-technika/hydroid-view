@@ -3735,6 +3735,54 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(framed.bounds.size, CGSize(width: 70, height: 50))
   }
 
+  /// As the constraints of a library may be.
+  func testHasTheSizeAnEffectViewIsGivenByConstraintsOfAnotherClass() {
+    class OtherConstraint: NSLayoutConstraint {}
+    let given = UIVisualEffectView(effect: nil)
+    for (attribute, size) in [(NSLayoutConstraint.Attribute.width, 120), (.height, 80)] {
+      OtherConstraint(
+        item: given, attribute: attribute, relatedBy: .equal, toItem: nil,
+        attribute: .notAnAttribute, multiplier: 1, constant: CGFloat(size)
+      ).isActive = true
+    }
+    fill(given.contentView, with: UIView())
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 900)
+    column.addView(given, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    column.layoutIfNeeded()
+    XCTAssertEqual(given.bounds.size, CGSize(width: 120, height: 80))
+  }
+
+  func testHasTheSizeAnEffectViewComesTo() {
+    class IntrinsicEffectView: UIVisualEffectView {
+      override var intrinsicContentSize: CGSize { CGSize(width: 150, height: 44) }
+    }
+    class TallEffectView: UIVisualEffectView {
+      override func systemLayoutSizeFitting(
+        _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
+        verticalFittingPriority vertical: UILayoutPriority
+      ) -> CGSize {
+        CGSize(width: size.width, height: 90)
+      }
+    }
+    let intrinsic = IntrinsicEffectView(effect: nil)
+    let tall = TallEffectView(effect: nil)
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 900)
+    let views: [(UIVisualEffectView, Int32)] = [(intrinsic, wrap), (tall, match)]
+    for (view, width) in views {
+      let icon = UIView()
+      icon.translatesAutoresizingMaskIntoConstraints = false
+      view.contentView.addSubview(icon)
+      icon.centerXAnchor.constraint(equalTo: view.contentView.centerXAnchor).isActive = true
+      icon.centerYAnchor.constraint(equalTo: view.contentView.centerYAnchor).isActive = true
+      column.addView(view, HLinearLayout.LayoutParams(width: width, height: wrap))
+    }
+    column.layoutIfNeeded()
+    XCTAssertEqual(intrinsic.bounds.size, CGSize(width: 150, height: 44))
+    XCTAssertEqual(tall.bounds.size, CGSize(width: 300, height: 90))
+  }
+
   /// However often that is before the main queue runs again.
   func testLaysOutACardAtOnceEachTimeItChanges() {
     let window = UIWindow(frame: points(0, 0, 900, 3000))

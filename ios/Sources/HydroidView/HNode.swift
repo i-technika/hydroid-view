@@ -263,15 +263,28 @@ final class HNode {
 
   /// The view to ask for the size of `view`. One with a visual effect does not tell a label in it how
   /// wide it is as it is asked, so that has the height of a single line. The view with its content
-  /// does. Constraints of the app that are on the outer one only go for that.
+  /// does. Constraints of the app that are on the outer one, and a size its class comes to, only go
+  /// for that.
   private static func contentToMeasure(of view: UIView) -> UIView {
-    guard let effect = view as? UIVisualEffectView,
-      isOfUIKit(lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view))
-    else { return view }
+    guard let effect = view as? UIVisualEffectView else { return view }
+    let sizes = [
+      #selector(UIView.sizeThatFits(_:)),
+      #selector(getter: UIView.intrinsicContentSize),
+      #selector(
+        UIView.systemLayoutSizeFitting(_:withHorizontalFittingPriority:verticalFittingPriority:)),
+    ]
+    guard sizes.allSatisfy({ isOfUIKit(lastOverride(of: $0, in: view)) }) else { return view }
     effect.updateConstraintsIfNeeded()
-    // UIKit has some of its own there, of another class, for views that are placed by their frame.
-    let isConstrained = effect.constraints.contains { type(of: $0) == NSLayoutConstraint.self }
+    let isConstrained = effect.constraints.contains { isOfApp($0) }
     return isConstrained || effect.contentView.constraints.isEmpty ? view : effect.contentView
+  }
+
+  /// Whether the constraint is not one of those UIKit makes itself, as for a view that is placed by
+  /// its frame. They have classes of their own, but so may those of a library.
+  private static func isOfApp(_ constraint: NSLayoutConstraint) -> Bool {
+    let own = type(of: constraint)
+    let system = [Bundle(for: NSLayoutConstraint.self), Bundle(for: UIView.self)]
+    return own == NSLayoutConstraint.self || !system.contains(Bundle(for: own))
   }
 
   /// The size the view wants, in points, where `width` and `height` are the most it can have.
