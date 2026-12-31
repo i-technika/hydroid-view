@@ -77,7 +77,9 @@ private class ShapedHView: HView {
 
 /// A picture of 60 by 200 points, among labels.
 private class Icon: UILabel {
-  override var intrinsicContentSize: CGSize { CGSize(width: 60, height: 200) }
+  var size = CGSize(width: 60, height: 200)
+
+  override var intrinsicContentSize: CGSize { size }
 
   override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 }
@@ -4114,7 +4116,8 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// The layout is not measured again for what is gone in it, so nothing tells of its height.
+  /// The layout is not measured again for what is gone in it, so nothing tells of its height. The
+  /// picture itself has the same one for each width, and only the layout keeps its proportions.
   func testKeepsAPictureInItsWidthAsWhatIsGoneAsks() {
     let changes: [(String, (UILabel, UILabel) -> Void)] = [
       ("gone", { label, _ in label.visibility = .gone }), ("id", { label, _ in label.viewId += 1 }),
@@ -4126,7 +4129,9 @@ final class HViewTests: XCTestCase {
       params.startToStart = HConstraintLayout.LayoutParams.parentId
       params.topToTop = HConstraintLayout.LayoutParams.parentId
       params.dimensionRatio = "3:2"
-      layout.addView(ShapedHView(most: 1200) { $0 * 2 / 3 }, params)
+      let picture = Icon()
+      picture.size = CGSize(width: 1200, height: 800)
+      layout.addView(picture, params)
       let label = makeLabel("one")
       label.viewId = 100
       let group = HLinearLayout(.vertical)
