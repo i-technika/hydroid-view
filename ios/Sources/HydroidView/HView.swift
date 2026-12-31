@@ -15,13 +15,13 @@ open class HView: UIView {
 
   private(set) lazy var node = HNode(view: self, kind: type(of: self).kind)
 
-  /// The height UIKit has for this view, and the width in pixels that was for. An app may read
-  /// `intrinsicContentSize` for another width in between, as may a stack of UIKit, and what they get
-  /// is not what the constraints go by.
+  /// The height UIKit has for this view, and the width in pixels that was for. An app may read the
+  /// `intrinsicContentSize` for another width in between, as may a stack of UIKit, and what they
+  /// get is not what the constraints go by.
   private var told: (forWidth: Int32, height: Int32)?
 
-  /// Whether UIKit is to ask for the size again. It only does so after it is told that the one it has
-  /// is invalid, so this is for the first `intrinsicContentSize` after that.
+  /// Whether UIKit is to ask for the size again. It only does so after it is told that the one it
+  /// has is invalid, so this is for the first `intrinsicContentSize` after that.
   private var isToldNext = true
 
   public override init(frame: CGRect) {
@@ -599,8 +599,8 @@ open class HView: UIView {
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
     var height = node.measuredHeight
     if isToldNext {
-      // The width of one that is only asked for its size is that of its content. That is not one the
-      // constraints came to, however often it changes.
+      // The width of one that is only asked for its size is that of its content. That is not one
+      // the constraints came to, however often it changes.
       if isLaidOut { height = heightToTell(height, for: forWidth) }
       told = (forWidth, height)
       isToldNext = false
