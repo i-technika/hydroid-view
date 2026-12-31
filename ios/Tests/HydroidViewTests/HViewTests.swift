@@ -3836,6 +3836,39 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// The layout is not measured again for what is gone in it, so nothing tells of its height.
+  func testKeepsAPictureInItsWidthAsWhatIsGoneAsks() {
+    let changes: [(String, (UILabel, UILabel) -> Void)] = [
+      ("gone", { label, _ in label.visibility = .gone }), ("id", { label, _ in label.viewId += 1 }),
+      ("in a group", { _, inner in inner.requestLayout() }),
+    ]
+    for (name, change) in changes {
+      let layout = HConstraintLayout()
+      let params = HConstraintLayout.LayoutParams(width: wrap, height: 0)
+      params.startToStart = HConstraintLayout.LayoutParams.parentId
+      params.topToTop = HConstraintLayout.LayoutParams.parentId
+      params.dimensionRatio = "3:2"
+      layout.addView(ShapedHView(most: 1200) { $0 * 2 / 3 }, params)
+      let label = makeLabel("one")
+      label.viewId = 100
+      let group = HLinearLayout(.vertical)
+      let inner = makeLabel("one")
+      group.addView(inner, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      for view in [label, group] {
+        layout.addView(view, HConstraintLayout.LayoutParams(width: wrap, height: wrap))
+        view.visibility = .gone
+      }
+      for time in 0..<4 {
+        let size = layout.sizeThatFits(CGSize(width: 300, height: 0))
+        XCTAssertEqual(size.width, 300, accuracy: 1, "\(name), \(time)")
+        XCTAssertEqual(size.height, 200, accuracy: 1, "\(name), \(time)")
+        layout.frame = CGRect(origin: .zero, size: size)
+        layout.layoutIfNeeded()
+        change(label, inner)
+      }
+    }
+  }
+
   private func makeTitle(_ text: String) -> UILabel {
     let label = makeLabel(text)
     label.numberOfLines = 1

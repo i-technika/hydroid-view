@@ -240,12 +240,12 @@ final class HNode {
 
   /// For after a change that may have the view measured again: its content is another then, and so is
   /// that of the groups it is in. Without that, or in a layout, which takes no requests, the core
-  /// may not measure it for a width it had before, and nothing would tell of its height for that.
+  /// may not measure it for a width it had before, and nothing would tell of its height for that. So
+  /// it is with the groups around one that is gone, which has a request that they do not know of.
   func forgetHeights() {
-    if self[HYDROID_VIEW_LAYOUT_REQUESTED] == 0 { return }
     if let view = view, HNode.isLayingOut(view) { return }
     var node: HNode? = self
-    while let current = node {
+    while let current = node, current[HYDROID_VIEW_LAYOUT_REQUESTED] != 0 {
       current.hadOtherHeightForWidth = false
       current.lastFreeSize = nil
       node = current.parent
