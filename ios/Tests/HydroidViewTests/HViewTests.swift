@@ -1436,13 +1436,15 @@ final class HViewTests: XCTestCase {
     }
     group.layoutIfNeeded()
     XCTAssertEqual(resistance(), [750, 749.99, 750, 749.99])
+    func layOut() {
+      for stack in [first, second] { stack.requestLayout() }
+      group.layoutIfNeeded()
+    }
     first.addArrangedSubview(labels[3])
-    second.requestLayout()
-    group.layoutIfNeeded()
+    layOut()
     XCTAssertEqual(resistance(), [750, 749.99, 750, 749.98])
     second.addArrangedSubview(labels[0])
-    first.requestLayout()
-    group.layoutIfNeeded()
+    layOut()
     XCTAssertEqual(resistance(), [749.99, 750, 750, 749.99])
     first.removeFromSuperview()
     second.removeFromSuperview()
