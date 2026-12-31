@@ -60,6 +60,8 @@ open class HViewStub: HView {
       removeFromSuperview()
       parent.insertSubview(view, at: index)
     }
+    // A group does this itself, and a stack or a card in one has another size now too.
+    if !(parent is HViewGroup) { view.requestLayout() }
     inflated = view
     isInflated = true
     self.makeView = nil

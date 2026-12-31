@@ -466,6 +466,58 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+/// As high as a label in it.
+private class Holder: HView {
+  let label: UILabel
+
+  init(_ label: UILabel) {
+    self.label = label
+    super.init(frame: .zero)
+    addSubview(label)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    let scale = traitCollection.displayScale
+    let width = widthSpec.mode == .unspecified ? Int32(200 * scale) : widthSpec.size
+    let height = label.sizeThatFits(CGSize(width: CGFloat(width) / scale, height: 0)).height
+    setMeasuredDimension(
+      width, HView.resolveSize(Int32((height * scale).rounded(.up)), heightSpec))
+  }
+}
+
+/// As high as what is in it, and no group.
+private class Wrapper: HView {
+  let content: UIView
+
+  init(_ content: UIView) {
+    self.content = content
+    super.init(frame: .zero)
+    addSubview(content)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    let scale = traitCollection.displayScale
+    let width = widthSpec.mode == .unspecified ? Int32(200 * scale) : widthSpec.size
+    let most = CGSize(width: CGFloat(width) / scale, height: 0)
+    let size =
+      content is HView
+      ? content.sizeThatFits(CGSize(width: most.width, height: .greatestFiniteMagnitude))
+      : content.systemLayoutSizeFitting(
+        most, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+    setMeasuredDimension(
+      width, HView.resolveSize(Int32((size.height * scale).rounded(.up)), heightSpec))
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    content.frame = bounds
+  }
+}
+
 /// Asks for something each time it is measured, but not without an end.
 private class AskingColumn: HLinearLayout {
   var ask: (() -> Void)?
@@ -1189,6 +1241,232 @@ final class HViewTests: XCTestCase {
         }
       }
     }
+  }
+
+  func testHearsOfAViewInACardOrAStack() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let long = String(repeating: "word ", count: 40)
+    typealias Made = (host: UIView, native: UIView, label: UILabel)
+    func put(_ card: UIView, _ label: UILabel) -> Made {
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+      let column = HLinearLayout(.vertical)
+      column.frame = host.bounds
+      column.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      host.addSubview(column)
+      return (host, card, label)
+    }
+    var kinds: [(String, () -> Made)] = [
+      (
+        "card",
+        {
+          let (card, label) = self.cards[0].make("word")
+          return put(card, label)
+        }
+      ),
+      (
+        "HView in a card",
+        {
+          let label = self.makeLabel("word")
+          let card = UIView()
+          fill(card, with: Holder(label))
+          return put(card, label)
+        }
+      ),
+    ]
+    for kind in StackKind.allCases {
+      kinds.append(
+        (
+          "\(kind)",
+          {
+            let (host, _, native, views) = self.makeStack(kind, width: match)
+            return (host, native, views[0] as? UILabel ?? UILabel())
+          }
+        ))
+    }
+    let changes: [(String, (UILabel) -> Void)] = [
+      ("text", { $0.text = long }), ("hidden", { $0.isHidden = true }),
+    ]
+    for (kind, make) in kinds {
+      for (name, change) in changes where name == "text" || !kind.contains("card") {
+        for duration: TimeInterval? in [nil, 0.05] {
+          let message = "\(kind), \(name), \(String(describing: duration))"
+          let (made, fresh) = (make(), make())
+          window.addSubview(made.host)
+          made.host.layoutIfNeeded()
+          let before = made.native.bounds.height
+          func update() {
+            change(made.label)
+            made.label.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          if let duration = duration {
+            UIView.animate(withDuration: duration, animations: update)
+          } else {
+            update()
+          }
+          change(fresh.label)
+          window.addSubview(fresh.host)
+          fresh.host.layoutIfNeeded()
+          XCTAssertNotEqual(made.native.bounds.height, before, message)
+          XCTAssertEqual(made.native.frame, fresh.native.frame, message)
+          for each in [made, fresh] { each.host.removeFromSuperview() }
+        }
+      }
+    }
+  }
+
+  func testHearsOfWhatIsInAnHViewThatIsNoGroup() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    typealias Made = (host: UIView, wrapper: Wrapper, label: UILabel)
+    func put(_ view: UIView, _ wrapper: Wrapper, _ label: UILabel) -> Made {
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+      let column = HLinearLayout(.vertical)
+      column.frame = host.bounds
+      column.addView(view, HLinearLayout.LayoutParams(width: match, height: wrap))
+      host.addSubview(column)
+      return (host, wrapper, label)
+    }
+    func makeStack(_ label: UILabel) -> UIStackView {
+      let stack = UIStackView(arrangedSubviews: [label, Box(30, 30)])
+      stack.axis = .vertical
+      return stack
+    }
+    let kinds: [(String, (UILabel) -> Made)] = [
+      (
+        "stack in a card",
+        { label in
+          let card = UIView()
+          fill(card, with: makeStack(label))
+          let wrapper = Wrapper(card)
+          return put(wrapper, wrapper, label)
+        }
+      ),
+      (
+        "stack in a stack",
+        { label in
+          let wrapper = Wrapper(UIStackView(arrangedSubviews: [makeStack(label)]))
+          return put(wrapper, wrapper, label)
+        }
+      ),
+      (
+        "layout, in a card",
+        { label in
+          let column = HLinearLayout(.vertical)
+          column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+          let wrapper = Wrapper(column)
+          let card = UIView()
+          fill(card, with: wrapper)
+          return put(card, wrapper, label)
+        }
+      ),
+    ]
+    let changes: [(String, (UILabel) -> Void)] = [
+      (
+        "text",
+        {
+          $0.text = String(repeating: "word ", count: 40)
+          $0.requestLayout()
+        }
+      ),
+      ("gone", { $0.visibility = .gone }),
+    ]
+    for (kind, make) in kinds {
+      for (name, change) in changes {
+        for duration: TimeInterval? in [nil, 0.05] {
+          let message = "\(kind), \(name), \(String(describing: duration))"
+          let (made, fresh) = (make(makeLabel("word")), make(makeLabel("word")))
+          window.addSubview(made.host)
+          made.host.layoutIfNeeded()
+          let before = made.wrapper.bounds.height
+          func update() {
+            change(made.label)
+            made.host.layoutIfNeeded()
+          }
+          if let duration = duration {
+            UIView.animate(withDuration: duration, animations: update)
+          } else {
+            update()
+          }
+          change(fresh.label)
+          window.addSubview(fresh.host)
+          fresh.host.layoutIfNeeded()
+          XCTAssertNotEqual(made.wrapper.bounds.height, before, message)
+          XCTAssertEqual(made.wrapper.bounds.size, fresh.wrapper.bounds.size, message)
+          for each in [made, fresh] { each.host.removeFromSuperview() }
+        }
+      }
+    }
+  }
+
+  func testHearsOfTheVisibilityOfAViewInAStack() {
+    let label = makeLabel("word")
+    let box = Box(30, 30)
+    let stack = UIStackView(arrangedSubviews: [label, box])
+    stack.axis = .vertical
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+    column.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    window.addSubview(column)
+    column.layoutIfNeeded()
+    let height = stack.bounds.height
+    label.visibility = .gone
+    column.layoutIfNeeded()
+    XCTAssertEqual(stack.bounds.height, box.intrinsicContentSize.height, accuracy: 0.1)
+    label.visibility = .visible
+    column.layoutIfNeeded()
+    XCTAssertEqual(stack.bounds.height, height)
+    // It has this one already, but the stack has left out the view since.
+    for view in [label, box] {
+      view.isHidden = true
+      stack.requestLayout()
+      column.layoutIfNeeded()
+      XCTAssertLessThan(stack.bounds.height, height)
+      view.visibility = .visible
+      column.layoutIfNeeded()
+      XCTAssertEqual(stack.bounds.height, height)
+    }
+    // A stack has no room for one that is invisible, of which the core does not tell.
+    let inner = HLinearLayout(.vertical)
+    inner.addView(makeLabel("word"), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    stack.addArrangedSubview(inner)
+    stack.requestLayout()
+    column.layoutIfNeeded()
+    let most = stack.bounds.height
+    XCTAssertGreaterThan(most, height)
+    for view in [label, inner] {
+      view.visibility = .invisible
+      column.layoutIfNeeded()
+      XCTAssertLessThan(stack.bounds.height, most)
+      view.visibility = .visible
+      column.layoutIfNeeded()
+      XCTAssertEqual(stack.bounds.height, most)
+    }
+  }
+
+  func testHasRoomForWhatAStubInAStackMakes() {
+    let stub = HViewStub()
+    let label = makeLabel("word")
+    stub.makeView = { label }
+    let box = Box(30, 30)
+    let stack = UIStackView(arrangedSubviews: [stub, box])
+    stack.axis = .vertical
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+    column.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    window.addSubview(column)
+    column.layoutIfNeeded()
+    let height = box.intrinsicContentSize.height
+    XCTAssertEqual(stack.bounds.height, height, accuracy: 0.1)
+    stub.inflate()
+    column.layoutIfNeeded()
+    let most = label.intrinsicContentSize.height + height
+    XCTAssertEqual(stack.bounds.height, most, accuracy: 0.5)
   }
 
   /// The button would be seen to grow by the height of the label, and to shrink again.

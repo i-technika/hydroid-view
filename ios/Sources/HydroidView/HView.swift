@@ -228,20 +228,8 @@ open class HView: UIView {
     requestLayoutOfEnclosingGroup()
   }
 
-  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well.
-  private func requestLayoutOfEnclosingGroup() {
-    var inner: UIView = self
-    while let outer = inner.superview {
-      if outer is HViewGroup {
-        // As that one is measured it would forget it for the root, but not for the groups in
-        // between. Those would not tell the root of the next one then.
-        let isPlacing = (HNode.root(of: outer) as? HView)?.pass != nil
-        if isPlacing || !HNode.isLayingOut(outer) { inner.requestLayout() }
-        return
-      }
-      inner = outer
-    }
-  }
+  /// Whether this view is a root that has others get their places now.
+  var isPlacing: Bool { pass != nil }
 
   /// The cell of a table or a collection view that this view is in.
   private var enclosingCell: UIView? {
@@ -678,4 +666,29 @@ open class HView: UIView {
 
   /// What is in this view may want another size, and not tell of it.
   func requestLayoutOfContent() { requestLayout() }
+}
+
+extension UIView {
+  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well. So may
+  /// an `HView` that is no group, but has a size by what is in it. Returns whether there is one.
+  @discardableResult
+  func requestLayoutOfEnclosingGroup() -> Bool {
+    var inner: UIView = self
+    while let outer = inner.superview {
+      if outer is HView {
+        let view = outer is HViewGroup ? inner : outer
+        // As that one is measured it would forget it for the root, but not for the groups in
+        // between. Those would not tell the root of the next one then.
+        let isPlacing = (HNode.root(of: view) as? HView)?.isPlacing == true
+        if isPlacing || !HNode.isLayingOut(view) {
+          // It does not know of the stacks in it.
+          if view !== inner { inner.noteHiddenInStacks() }
+          view.requestLayout()
+        }
+        return true
+      }
+      inner = outer
+    }
+    return false
+  }
 }
