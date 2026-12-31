@@ -1022,8 +1022,16 @@ final class HViewTests: XCTestCase {
   /// Two layouts next to each other resist just as much as well. On iOS 18 UIKit went from one to the
   /// other thousands of times.
   func testEndsTheLayoutOfAStackWithTwoLayoutsThatWrap() {
-    func makeLabel(_ count: Int) -> UILabel {
-      let label = CountedLabel()
+    final class Counted: HLinearLayout {
+      static var measures = 0
+
+      override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+        Counted.measures += 1
+        super.onMeasure(widthSpec, heightSpec)
+      }
+    }
+    func makeText(_ count: Int) -> UILabel {
+      let label = UILabel()
       label.text = Array(repeating: "words", count: count).joined(separator: " ")
       label.font = .systemFont(ofSize: 17)
       label.numberOfLines = 0
@@ -1032,32 +1040,34 @@ final class HViewTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.isHidden = false
     for width in [CGFloat(120), 162, 168, 174, 210, 219, 225, 261, 267, 273] {
-      let first = HLinearLayout(.vertical)
-      first.addView(makeLabel(9), HLinearLayout.LayoutParams(width: match, height: wrap))
-      first.addView(makeLabel(6), HLinearLayout.LayoutParams(width: 150, height: wrap))
-      let second = HLinearLayout(.vertical)
-      second.addView(makeLabel(6), HLinearLayout.LayoutParams(width: wrap, height: wrap))
-      let row = UIStackView(arrangedSubviews: [makeLabel(7), first, second])
+      let first = Counted(.vertical)
+      first.addView(makeText(9), HLinearLayout.LayoutParams(width: match, height: wrap))
+      first.addView(makeText(6), HLinearLayout.LayoutParams(width: 150, height: wrap))
+      let second = Counted(.vertical)
+      second.addView(makeText(6), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      let row = UIStackView(arrangedSubviews: [makeText(7), first, second])
       row.spacing = 4
-      let group = HLinearLayout(.vertical)
+      let group = Counted(.vertical)
       group.addView(row, HLinearLayout.LayoutParams(width: wrap, height: wrap))
       group.translatesAutoresizingMaskIntoConstraints = false
-      window.addSubview(group)
+      let screen = UIView(frame: window.bounds)
+      screen.addSubview(group)
       NSLayoutConstraint.activate([
-        group.leadingAnchor.constraint(equalTo: window.leadingAnchor),
-        group.topAnchor.constraint(equalTo: window.topAnchor),
+        group.leadingAnchor.constraint(equalTo: screen.leadingAnchor),
+        group.topAnchor.constraint(equalTo: screen.topAnchor),
         group.widthAnchor.constraint(equalToConstant: width),
       ])
+      window.addSubview(screen)
       for part in ["at first", "without the second"] {
-        CountedLabel.asks = 0
+        Counted.measures = 0
         window.layoutIfNeeded()
         runMainQueue()
         window.layoutIfNeeded()
-        XCTAssertLessThan(CountedLabel.asks, 1000, "\(width), \(part)")
+        XCTAssertLessThan(Counted.measures, 200, "\(width), \(part)")
         second.isHidden = true
-        second.requestLayout()
+        row.requestLayout()
       }
-      group.removeFromSuperview()
+      screen.removeFromSuperview()
     }
   }
 
