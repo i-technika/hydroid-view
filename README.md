@@ -59,9 +59,12 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   it has no room. That is each text that may have more than one line, even if it has only one now, and
   a view that keeps its proportions, for example. If there is none, it is as wide as all in it needs.
   So `sizeToFit()` makes a layout higher for a longer text with `numberOfLines = 0`, and wider if all
-  of its texts have `numberOfLines = 1`. In the `titleView` of a navigation bar, use labels with a
-  single line, and no `HTableLayout` with a column that may shrink: as in Android, that has no room
-  for it where there is no limit.
+  of its texts have `numberOfLines = 1`. A picture that is given a height, or is in an `HTableLayout`
+  or a `UIStackView`, has the same height for each width, so give it a width too if it may be wider
+  than the screen. In the `titleView` of a navigation bar, use labels with a single line, and no
+  `HTableLayout` with a column that may shrink: as in Android, that has no room for it where there is
+  no limit. Call `sizeToFit()` on a layout there after a change of its content, as the bar does not
+  ask for its size again.
 - UIKit does not know of the baselines in a layout. A `UIStackView` goes by its top for
   `.firstBaseline` and by its bottom for `.lastBaseline`.
 - An `HView` with no size of its own takes all there is with `wrapContent`, as in Android, if there is

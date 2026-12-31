@@ -62,8 +62,8 @@ extension UIView {
     if !HNode.isLayingOut(self) && !HNode.isBusy(in: self) {
       hydroidNode.noteHiddenInStacks(evenIfSame: UIView.inheritedAnimationDuration > 0)
     }
-    hydroidNode.forgetHeights()
     hydroid_view_request_layout(hydroidNode.handle)
+    hydroidNode.forgetHeights()
   }
 
   /// For an `HViewGroup` to call on its subviews in `onMeasure`.

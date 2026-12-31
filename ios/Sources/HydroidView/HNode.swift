@@ -124,7 +124,10 @@ final class HNode {
 
   subscript(attr: hydroid_view_attr) -> Int32 {
     get { hydroid_view_get_int(handle, attr) }
-    set { hydroid_view_set_int(handle, attr, newValue) }
+    set {
+      hydroid_view_set_int(handle, attr, newValue)
+      forgetHeights()
+    }
   }
 
   var layoutParams: HViewGroup.LayoutParams? {
@@ -141,6 +144,7 @@ final class HNode {
       guard let newValue = newValue else { return }
       params = newValue
       hydroid_view_set_layout_params(handle, newValue.handle)
+      forgetHeights()
     }
   }
 
@@ -156,6 +160,7 @@ final class HNode {
     children.insert(child, at: place)
     // The core has this layout requested before it has the child.
     HNode.whileBusy(view) { hydroid_view_group_add(handle, child.handle, Int32(place)) }
+    forgetHeights()
   }
 
   /// UIKit does not tell a group that a view leaves which was added to it on its way to another
@@ -184,6 +189,7 @@ final class HNode {
     child.parent = nil
     // The view may still be among the subviews.
     HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
+    forgetHeights()
   }
 
   // MARK: - Layout
@@ -215,8 +221,10 @@ final class HNode {
     if let label = view as? UILabel { return label.numberOfLines != 1 }
     if view is UITextView { return true }
     if view is UIControl && isOfUIKit(type(of: view)) { return false }
-    // One that is hidden in a layout may still have its room there.
-    return view.subviews.contains { (view is HView || !$0.isHidden) && hasLines($0) }
+    // One that is hidden in a layout still has its room there if it is not gone.
+    return view.subviews.contains {
+      (view is HView ? $0.visibility != .gone : !$0.isHidden) && hasLines($0)
+    }
   }
 
   /// Keeps in mind whether the view has the same height for each width, with no limit for it.
@@ -230,8 +238,12 @@ final class HNode {
     lastFreeSize = size
   }
 
-  /// The content of the view is another now, and so is that of the groups it is in.
+  /// For after a change that may have the view measured again: its content is another then, and so is
+  /// that of the groups it is in. Without that, or in a layout, which takes no requests, the core
+  /// may not measure it for a width it had before, and nothing would tell of its height for that.
   func forgetHeights() {
+    if self[HYDROID_VIEW_LAYOUT_REQUESTED] == 0 { return }
+    if let view = view, HNode.isLayingOut(view) { return }
     var node: HNode? = self
     while let current = node {
       current.hadOtherHeightForWidth = false

@@ -3767,6 +3767,75 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// What it had for other widths with the content of before still counted.
+  func testHasTheWidthOfItsContentOfNow() {
+    func check(_ name: String, _ change: (HLinearLayout, UILabel, UILabel) -> Void) {
+      func make() -> (HLinearLayout, UILabel, UILabel) {
+        let column = HLinearLayout(.vertical)
+        let title = makeTitle("a title that needs some room")
+        let more = makeTitle("one more line below it that needs more room than the title does")
+        column.addView(title, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        column.addView(more, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        return (column, title, more)
+      }
+      let least = CGSize(width: 100, height: 0)
+      for isGone in [false, true] {
+        let (column, title, more) = make()
+        if isGone { more.visibility = .gone }
+        _ = column.sizeThatFits(least)
+        change(column, title, more)
+        let (fresh, freshTitle, freshMore) = make()
+        if isGone { freshMore.visibility = .gone }
+        change(fresh, freshTitle, freshMore)
+        let expected = fresh.sizeThatFits(least)
+        XCTAssertGreaterThan(expected.width, 150, name)
+        XCTAssertEqual(column.sizeThatFits(least), expected, "\(name), \(isGone)")
+      }
+    }
+    check("visible") { _, _, more in more.visibility = .visible }
+    check("gone") { _, _, more in more.visibility = .gone }
+    check("removed") { _, _, more in more.removeFromSuperview() }
+    check("padding") { column, _, _ in column.setPadding(30, 30, 30, 30) }
+    check("horizontal") { column, _, _ in column.orientation = .horizontal }
+    check("font") { column, title, _ in
+      title.font = .systemFont(ofSize: 30)
+      column.setNeedsLayout()
+    }
+    // One that is gone in a layout in a view of UIKit has no room.
+    let inner = HLinearLayout(.vertical)
+    let title = makeTitle("a title that needs some room")
+    let text = makeLabel(String(repeating: "many words ", count: 6))
+    inner.addView(title, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    inner.addView(text, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    text.visibility = .gone
+    let card = UIView()
+    fill(card, with: inner)
+    let outer = HLinearLayout(.vertical)
+    outer.addView(card, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let width = outer.sizeThatFits(CGSize(width: 100, height: 0)).width
+    XCTAssertEqual(width, title.intrinsicContentSize.width, accuracy: 1)
+  }
+
+  /// The core does nothing for a request in a layout, so it does not measure the view again.
+  func testKeepsAPictureThatAsksInItsMeasureInTheWidthItMayHave() {
+    final class Restless: ShapedHView {
+      override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+        super.onMeasure(widthSpec, heightSpec)
+        requestLayout()
+      }
+    }
+    let column = HLinearLayout(.vertical)
+    let picture = Restless(most: 1200) { $0 * 2 / 3 }
+    column.addView(picture, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    for width in [CGFloat(300), 300, 340, 300] {
+      let size = column.sizeThatFits(CGSize(width: width, height: 0))
+      XCTAssertEqual(size.width, width, accuracy: 1)
+      XCTAssertEqual(size.height, width * 2 / 3, accuracy: 1)
+      column.frame = CGRect(origin: .zero, size: size)
+      column.layoutIfNeeded()
+    }
+  }
+
   private func makeTitle(_ text: String) -> UILabel {
     let label = makeLabel(text)
     label.numberOfLines = 1

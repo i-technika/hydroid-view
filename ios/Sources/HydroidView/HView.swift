@@ -75,10 +75,12 @@ open class HView: UIView {
 
   public func setPadding(_ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32) {
     hydroid_view_set_padding(node.handle, left, top, right, bottom)
+    node.forgetHeights()
   }
 
   public func setPaddingRelative(_ start: Int32, _ top: Int32, _ end: Int32, _ bottom: Int32) {
     hydroid_view_set_padding_relative(node.handle, start, top, end, bottom)
+    node.forgetHeights()
   }
 
   /// With the values of `View.LAYOUT_DIRECTION_*`.

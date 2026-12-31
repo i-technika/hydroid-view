@@ -29,7 +29,10 @@ open class HLinearLayout: HViewGroup {
   /// What the weights are shares of. The sum of them where it is not above 0.
   public var weightSum: Float {
     get { hydroid_view_get_float(node.handle, HYDROID_VIEW_LINEAR_WEIGHT_SUM) }
-    set { hydroid_view_set_float(node.handle, HYDROID_VIEW_LINEAR_WEIGHT_SUM, newValue) }
+    set {
+      hydroid_view_set_float(node.handle, HYDROID_VIEW_LINEAR_WEIGHT_SUM, newValue)
+      node.forgetHeights()
+    }
   }
 
   /// Whether a row puts the texts of its subviews on one line.
