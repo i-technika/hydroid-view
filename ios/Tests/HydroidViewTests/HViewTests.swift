@@ -305,6 +305,54 @@ private class Rows: NSObject, UITableViewDataSource {
   }
 }
 
+/// A section with a header and a footer that size themselves, each with one view from edge to edge,
+/// in a table and in a collection view.
+@MainActor
+private class Headers: NSObject, UITableViewDataSource, UITableViewDelegate,
+  UICollectionViewDataSource
+{
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
+
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    UITableViewCell()
+  }
+
+  func tableView(_ table: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+    makeView()
+  }
+
+  func tableView(_ table: UITableView, viewForFooterInSection section: Int) -> UIView? {
+    makeView()
+  }
+
+  private func makeView() -> UIView {
+    let view = UITableViewHeaderFooterView(reuseIdentifier: nil)
+    fill(view.contentView, with: makeContent())
+    return view
+  }
+
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 1 }
+
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+  }
+
+  func collectionView(
+    _ view: UICollectionView, viewForSupplementaryElementOfKind kind: String, at path: IndexPath
+  ) -> UICollectionReusableView {
+    let header = view.dequeueReusableSupplementaryView(
+      ofKind: kind, withReuseIdentifier: "header", for: path)
+    if header.subviews.isEmpty { fill(header, with: makeContent()) }
+    return header
+  }
+}
+
 /// What is in a cell that is used again: how it is made, what it shows of a row, and how high it is
 /// to be for a width.
 @MainActor
@@ -2836,6 +2884,87 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// They had the height for the width before each time.
+  func testSizesAHeaderAndAFooterForEachNewWidth() {
+    let text = String(repeating: "many words ", count: 20)
+    let widths: [CGFloat] = [300, 500, 300, 500, 200, 300]
+    func heights(in view: UIView, _ current: @escaping () -> [CGFloat]) -> [[CGFloat]] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 2000))
+      window.addSubview(view)
+      window.isHidden = false
+      return widths.map { width in
+        view.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        runMainQueue()
+        view.layoutIfNeeded()
+        return current()
+      }
+    }
+    func ofTable(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let headers = Headers(makeContent)
+      let table = UITableView(frame: .zero, style: .grouped)
+      table.sectionHeaderHeight = UITableView.automaticDimension
+      table.sectionFooterHeight = UITableView.automaticDimension
+      table.estimatedSectionHeaderHeight = 44
+      table.estimatedSectionFooterHeight = 44
+      table.dataSource = headers
+      table.delegate = headers
+      return heights(in: table) {
+        [table.rectForHeader(inSection: 0).height, table.rectForFooter(inSection: 0).height]
+      }
+    }
+    func ofCollection(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let headers = Headers(makeContent)
+      let kinds = [
+        UICollectionView.elementKindSectionHeader, UICollectionView.elementKindSectionFooter,
+      ]
+      let size = NSCollectionLayoutSize(
+        widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
+      let section = NSCollectionLayoutSection(
+        group: NSCollectionLayoutGroup.vertical(
+          layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)]))
+      section.boundarySupplementaryItems = zip(kinds, [NSRectAlignment.top, .bottom]).map {
+        NSCollectionLayoutBoundarySupplementaryItem(
+          layoutSize: size, elementKind: $0, alignment: $1)
+      }
+      let view = UICollectionView(
+        frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      for kind in kinds {
+        view.register(
+          UICollectionReusableView.self, forSupplementaryViewOfKind: kind,
+          withReuseIdentifier: "header")
+      }
+      view.dataSource = headers
+      return heights(in: view) {
+        kinds.map {
+          view.supplementaryView(forElementKind: $0, at: IndexPath(item: 0, section: 0))?
+            .frame.height ?? 0
+        }
+      }
+    }
+    func check(_ name: String, _ heightsOf: (@escaping () -> UIView) -> [[CGFloat]]) {
+      let expected = heightsOf { self.makeLabel(text) }
+      let columns = heightsOf { self.makeColumn(text) }
+      let cards = heightsOf {
+        let stack = UIStackView(arrangedSubviews: [self.makeColumn(text)])
+        stack.axis = .vertical
+        return stack
+      }
+      XCTAssertGreaterThan(expected[0][0], expected[1][0], name)
+      for (index, width) in widths.enumerated() {
+        for side in 0..<2 {
+          let message = "\(name), \(index): \(width), \(side)"
+          XCTAssertEqual(columns[index][side], expected[index][side], accuracy: 1, message)
+          XCTAssertEqual(cards[index][side], expected[index][side], accuracy: 1, message)
+        }
+      }
+    }
+    check("table", ofTable)
+    check("collection", ofCollection)
+  }
+
   /// A layout with a text for each row, or with the same one in all of them, alone and with others.
   private func makeCellKinds() -> [CellKind] {
     func ownText(_ row: Int) -> String {
@@ -3467,6 +3596,66 @@ final class HViewTests: XCTestCase {
     column.sizeToFit()
     XCTAssertEqual(column.bounds.width, 62 / scale, accuracy: 0.001)
     XCTAssertEqual(column.bounds.height, 32 / scale, accuracy: 0.001)
+  }
+
+  func testHasTheHeightThatFitsALongerText() throws {
+    let column = makeColumn("one")
+    let label = try XCTUnwrap(column.subviews[0] as? UILabel)
+    column.frame.size = column.sizeThatFits(CGSize(width: 150, height: 0))
+    column.frame.size.width = 150
+    column.layoutIfNeeded()
+    label.text = String(repeating: "many words ", count: 20)
+    label.requestLayout()
+    let expected = label.sizeThatFits(CGSize(width: 150, height: 1))
+    column.sizeToFit()
+    XCTAssertEqual(column.bounds.height, expected.height, accuracy: 1)
+    XCTAssertLessThanOrEqual(column.bounds.width, 150)
+    let wide = CGSize(width: 300, height: 40)
+    XCTAssertEqual(
+      column.sizeThatFits(wide).height, label.sizeThatFits(wide).height, accuracy: 1)
+  }
+
+  func testHasTheWidthThatFitsWhatCannotWrap() {
+    let row = HLinearLayout(.horizontal)
+    for _ in 0..<2 {
+      row.addView(Box(60, 30), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    let size = row.sizeThatFits(CGSize(width: 80 / scale, height: 10 / scale))
+    XCTAssertEqual(size.width, 120 / scale, accuracy: 0.001)
+    XCTAssertEqual(size.height, 30 / scale, accuracy: 0.001)
+
+    // No wider than that, as the text can wrap.
+    let column = makeColumn(String(repeating: "many words ", count: 20))
+    column.addView(Box(300, 30), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let least = column.sizeThatFits(CGSize(width: 200 / scale, height: 0))
+    XCTAssertEqual(least.width, 300 / scale, accuracy: 0.001)
+    let text = column.subviews[0].sizeThatFits(CGSize(width: 300 / scale, height: 0))
+    XCTAssertEqual(least.height, text.height + 30 / scale, accuracy: 1)
+  }
+
+  func testHasRoomInANavigationBar() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    let screen = UIViewController()
+    let row = HLinearLayout(.horizontal)
+    let labels = ["ti", "title"].map { makeLabel($0) }
+    for label in labels {
+      label.numberOfLines = 1
+      row.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    let item = HLinearLayout(.horizontal)
+    item.addSubview(makeLabel("it"))
+    screen.navigationItem.titleView = row
+    screen.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: item)
+    window.rootViewController = UINavigationController(rootViewController: screen)
+    window.isHidden = false
+    window.layoutIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    window.layoutIfNeeded()
+    for label in labels {
+      XCTAssertGreaterThan(label.bounds.width, 0)
+      XCTAssertEqual(label.bounds.width, label.intrinsicContentSize.width, accuracy: 1)
+    }
+    window.rootViewController = nil
   }
 
   func testTakesASizeThatIsLargerThanThereIsRoomFor() {

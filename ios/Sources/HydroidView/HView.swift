@@ -243,11 +243,15 @@ open class HView: UIView {
     }
   }
 
-  /// The cell of a table or a collection view that this view is in.
+  /// The cell of a table or a collection view that this view is in, or its header or footer.
   private var enclosingCell: UIView? {
     var outer = superview
     while let view = outer {
-      if view is UITableViewCell || view is UICollectionViewCell { return view }
+      if view is UITableViewCell || view is UITableViewHeaderFooterView
+        || view is UICollectionReusableView
+      {
+        return view
+      }
       outer = view.superview
     }
     return nil
@@ -319,11 +323,11 @@ open class HView: UIView {
   private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
 
   /// Whether constraints place this view in a cell. That asks the views right in it for their size
-  /// without what is next to them.
+  /// without what is next to them, but a header or footer is asked itself.
   private var needsSizer: Bool {
     guard isLayoutRoot && !translatesAutoresizingMaskIntoConstraints, let cell = enclosingCell
     else { return false }
-    return superview !== cell
+    return superview !== cell || !(cell is UITableViewCell || cell is UICollectionViewCell)
   }
 
   private func updateSizer() {
@@ -630,17 +634,30 @@ open class HView: UIView {
       ? UIView.noIntrinsicMetric * pixelScale : CGFloat(pixels)
   }
 
+  /// The size the view needs where it is to be `size.width` wide, as that of a `UILabel`: as high as
+  /// that makes it, whatever `size.height` is, and wider only if something in it has no room.
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
     let scale = pixelScale
-    // As the views of UIKit, with no limit where there is no size.
-    func spec(_ side: CGFloat) -> HMeasureSpec {
-      let pixels = (side * scale).rounded(.down)
-      return pixels > 0 && pixels < 0x3FFF_FFFF
-        ? HMeasureSpec(size: Int32(pixels), mode: .atMost) : .unspecified
+    /// Whether that is wide enough. There is no limit where there is no width.
+    func fits(_ width: Int32) -> Bool {
+      let spec = width > 0 ? HMeasureSpec(size: width, mode: .atMost) : .unspecified
+      node.whileLayingOut { node.measure(spec, .unspecified) }
+      return measuredState & HView.measuredStateTooSmall == 0
     }
-    node.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
+    let pixels = (size.width * scale).rounded(.down)
+    let width = pixels > 0 && pixels < 0x3FFF_FFFF ? Int32(pixels) : 0
+    if !fits(width) && width > 0 {
+      // The least one that is, as lines that wrap are not to have all they could take.
+      _ = fits(0)
+      var (tooSmall, enough) = (width, node.measuredWidth)
+      while enough - tooSmall > 1 {
+        let middle = tooSmall + (enough - tooSmall) / 2
+        if fits(middle) { enough = middle } else { tooSmall = middle }
+      }
+      _ = fits(max(width, enough))
+    }
     return CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
   }
