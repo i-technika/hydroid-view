@@ -20,7 +20,7 @@ final class HNode {
   private var placedSize: CGSize?
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
-  /// What it had before `giveRoom()`, until `takeRoom()`.
+  /// What it had before `giveRoom()`, until it gets its place.
   private var formerBounds: CGRect?
   /// The safe area of one that was measured before it had a place.
   private var insetsAsMeasured: UIEdgeInsets?
@@ -328,14 +328,26 @@ final class HNode {
       height: max(0, CGFloat(self[HYDROID_VIEW_BOTTOM]) - top) / scale)
     noteOriginalSize()
     isNew = false
-    // Not the frame, which is not to be set on a view with a transform.
-    if view.bounds.size != size { view.bounds.size = size }
-    // Some views do not take all of it.
-    placedSize = view.bounds.size
     let anchor = view.layer.anchorPoint
     let center = CGPoint(
       x: left / scale + size.width * anchor.x, y: top / scale + size.height * anchor.y)
-    if view.center != center { view.center = center }
+    // Not the frame, which is not to be set on a view with a transform.
+    if let former = formerBounds {
+      formerBounds = nil
+      insetsAsMeasured = view.safeAreaInsets
+      // Right from all that room, not by way of no size, which is what that is there to avoid. So an
+      // animation of SwiftUI, which nothing tells of, does not begin with it but with the place.
+      UIView.performWithoutAnimation {
+        // A scroll view has lost its offset.
+        view.bounds = CGRect(origin: former.origin, size: size)
+        view.center = center
+      }
+    } else {
+      if view.bounds.size != size { view.bounds.size = size }
+      if view.center != center { view.center = center }
+    }
+    // Some views do not take all of it.
+    placedSize = view.bounds.size
   }
 
   // MARK: - Native views
@@ -357,9 +369,10 @@ final class HNode {
   /// its lines for it. What is required in it, as the padding of a card, does not fit in no size. In
   /// a window UIKit then drops one of the constraints, and may never come to an end as another view
   /// is measured. It has to keep to its frame, as with `translatesAutoresizingMaskIntoConstraints`
-  /// off for that time UIKit holds it to the height it has when it is measured later.
+  /// off for that time UIKit holds it to the height it has when it is measured later. Not in an
+  /// animation, which is to begin with the size it had.
   func giveRoom() {
-    guard let view = view else { return }
+    guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
     formerBounds = view.bounds
     UIView.performWithoutAnimation {
       view.bounds.size = CGSize(width: 10_000, height: 10_000)
@@ -368,12 +381,10 @@ final class HNode {
     placedSize = view.bounds.size
   }
 
-  /// Has it as it was, before it gets its place. An animation begins with that, a scroll view has
-  /// its offset, and one that gets no place does not cover the others.
+  /// Has it as it was, if it got no place, so that it does not cover the others.
   func takeRoom() {
     guard let former = formerBounds, let view = view else { return }
     formerBounds = nil
-    insetsAsMeasured = view.safeAreaInsets
     // The app may have given it another one since.
     if view.bounds.size != placedSize { return }
     UIView.performWithoutAnimation { view.bounds = former }

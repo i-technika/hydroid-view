@@ -491,12 +491,9 @@ open class HView: UIView {
       }
     }
     hasWidth = true
-    var hasPlaced = false
     /// Whether another one was requested during it.
     func layOut() -> Bool {
       measureForLayout(widthSpec, HMeasureSpec(size: height, mode: .exactly))
-      if !hasPlaced { for new in newViews { new.takeRoom() } }
-      hasPlaced = true
       pass = .running
       node.whileLayingOut { node.layout(0, 0, width, height) }
       defer { pass = nil }
@@ -513,7 +510,10 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
-    for new in newViews { new.noteSafeArea() }
+    for new in newViews {
+      new.takeRoom()
+      new.noteSafeArea()
+    }
     if isLayoutRtl != wasLaidOutRtl {
       wasLaidOutRtl = isLayoutRtl
       HView.requestLayoutOfRoots(in: self)

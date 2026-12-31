@@ -1223,8 +1223,8 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(Set(card.sizes.map { $0.width }), [size.width])
   }
 
-  /// The size it is measured with is not the one that an animation begins with.
-  func testAnimatesANewViewFromNoSize() {
+  /// The room that it is measured in is not what an animation begins with.
+  func testDoesNotAnimateANewViewFromAllItsRoom() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
     var kinds: [(String, (@escaping () -> Void) -> Void)] = [
