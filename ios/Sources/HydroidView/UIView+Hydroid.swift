@@ -33,10 +33,10 @@ extension UIView {
       // The app may have set this one on its own, and an HGuideline is gone whatever is set.
       isHidden = visibility != .visible
       if let stub = stub, newValue != .gone { stub.inflate() }
-      // A stack in a layout has another size then. An `HView` and a group ask for it themselves, but
-      // know nothing of an `isHidden` that the app has set.
+      // A stack in a layout has another size then. A group asks for it itself, and so does an `HView`,
+      // but only as it is gone or no longer is, where a stack has no room for one that is invisible.
       if superview is HViewGroup { return }
-      if visibility != old.visibility ? !(self is HView) : isHidden != old.isHidden {
+      if isHidden != old.isHidden || (visibility != old.visibility && !(self is HView)) {
         requestLayout()
       }
     }

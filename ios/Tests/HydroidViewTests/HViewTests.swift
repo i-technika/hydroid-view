@@ -1250,6 +1250,22 @@ final class HViewTests: XCTestCase {
       column.layoutIfNeeded()
       XCTAssertEqual(stack.bounds.height, height)
     }
+    // A stack has no room for one that is invisible, of which the core does not tell.
+    let inner = HLinearLayout(.vertical)
+    inner.addView(makeLabel("word"), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    stack.addArrangedSubview(inner)
+    stack.requestLayout()
+    column.layoutIfNeeded()
+    let most = stack.bounds.height
+    XCTAssertGreaterThan(most, height)
+    for view in [label, inner] {
+      view.visibility = .invisible
+      column.layoutIfNeeded()
+      XCTAssertLessThan(stack.bounds.height, most)
+      view.visibility = .visible
+      column.layoutIfNeeded()
+      XCTAssertEqual(stack.bounds.height, most)
+    }
   }
 
   func testHasRoomForWhatAStubInAStackMakes() {
