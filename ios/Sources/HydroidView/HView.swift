@@ -635,8 +635,8 @@ open class HView: UIView {
   }
 
   /// The size the view needs where it is to be `size.width` wide, as that of a `UILabel`: as high as
-  /// that makes it, whatever `size.height` is. It is only wider if nothing in it wraps for that width,
-  /// as something may be cut then.
+  /// that makes it, whatever `size.height` is. It is only wider if something in it may be cut then, and
+  /// nothing in it may have another height for another width.
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
@@ -653,9 +653,8 @@ open class HView: UIView {
     // Not all layouts say in their state that something in them has no room, and some say so where
     // all of it has. But then they take all there is.
     if node.measuredWidth < Int32(pixels) { return limited }
-    let sizes = node.measuredSizes
     let natural = measure(.unspecified)
-    return natural.width > limited.width && !node.wraps(at: sizes) ? natural : limited
+    return natural.width > limited.width && !node.mayChangeHeightWithWidth ? natural : limited
   }
 
   open override func didMoveToSuperview() {

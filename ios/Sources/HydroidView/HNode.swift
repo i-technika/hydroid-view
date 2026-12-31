@@ -21,6 +21,11 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
+  /// The size it was last measured with where there was no limit for its height, in pixels.
+  private var lastFreeSize: (width: Int32, height: Int32)?
+  /// Whether it had another height for another width since it was last asked to be laid out again.
+  private var hadOtherHeightForWidth = false
+
   /// The views that are being measured, those whose stacks are asked for their size, which may
   /// measure what is in them, and those that get or lose a child. No stack around one is to be asked
   /// for its size, as that would measure it again, and in between have it take its subviews once more.
@@ -194,40 +199,45 @@ final class HNode {
   var measuredWidth: Int32 { self[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE] & 0xFF_FFFF }
   var measuredHeight: Int32 { self[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE] & 0xFF_FFFF }
 
-  /// How large this view and all in it that are not gone were measured, in pixels.
-  var measuredSizes: [ObjectIdentifier: (width: Int32, height: Int32)] {
-    var sizes: [ObjectIdentifier: (width: Int32, height: Int32)] = [:]
-    func add(_ node: HNode) {
-      if node[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return }
-      sizes[ObjectIdentifier(node)] = (node.measuredWidth, node.measuredHeight)
-      for child in node.children { add(child) }
-    }
-    add(self)
-    return sizes
-  }
-
-  /// Whether this view or one in it had more lines at the `sizes` of a limited width than it has now
-  /// that it was measured with no limit.
-  func wraps(at sizes: [ObjectIdentifier: (width: Int32, height: Int32)]) -> Bool {
-    if let size = sizes[ObjectIdentifier(self)] {
-      // One pixel may come from rounding.
-      if size.height > measuredHeight + 1 { return true }
-      // Its lines may not show in its height, as next to something higher or with a height that is
-      // set.
-      if let view = view, !(view is HView), size.width < measuredWidth, HNode.hasLines(view) {
-        return true
-      }
-    }
-    return children.contains { $0.wraps(at: sizes) }
+  /// Whether this view or one in it that is not gone may have another height for another width, as a
+  /// text that wraps its lines and a picture that keeps its proportions do. What the core measured
+  /// last does not tell: it knows the size of a group for a width it had before, and does not measure
+  /// what is in the group again then.
+  var mayChangeHeightWithWidth: Bool {
+    if self[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return false }
+    if hadOtherHeightForWidth { return true }
+    if let view = view, !(view is HView), HNode.hasLines(view) { return true }
+    return children.contains { $0.mayChangeHeightWithWidth }
   }
 
   /// Whether there is a text in the view that may have more than one line.
   private static func hasLines(_ view: UIView) -> Bool {
-    if view.isHidden { return false }
     if let label = view as? UILabel { return label.numberOfLines != 1 }
     if view is UITextView { return true }
     if view is UIControl && isOfUIKit(type(of: view)) { return false }
-    return view.subviews.contains { hasLines($0) }
+    // One that is hidden in a layout may still have its room there.
+    return view.subviews.contains { (view is HView || !$0.isHidden) && hasLines($0) }
+  }
+
+  /// Keeps in mind whether the view has the same height for each width, with no limit for it.
+  private func noteHeight(for heightSpec: HMeasureSpec) {
+    guard heightSpec.mode == .unspecified && measuredWidth > 0 else { return }
+    let size = (width: measuredWidth, height: measuredHeight)
+    // One pixel may come from rounding.
+    if let last = lastFreeSize, last.width != size.width, abs(last.height - size.height) > 1 {
+      hadOtherHeightForWidth = true
+    }
+    lastFreeSize = size
+  }
+
+  /// The content of the view is another now, and so is that of the groups it is in.
+  func forgetHeights() {
+    var node: HNode? = self
+    while let current = node {
+      current.hadOtherHeightForWidth = false
+      current.lastFreeSize = nil
+      node = current.parent
+    }
   }
 
   private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
@@ -241,6 +251,7 @@ final class HNode {
     } else {
       hydroid_view_base_on_measure(handle, width.rawValue, height.rawValue)
     }
+    noteHeight(for: height)
   }
 
   private func onLayout(

@@ -31,6 +31,57 @@ private class Box: HView {
   }
 }
 
+/// Has a height for each width, in points, and is no wider than `most`.
+private class Shaped: UIView {
+  let most: CGFloat
+  let heightFor: (CGFloat) -> CGFloat
+
+  init(most: CGFloat, _ heightFor: @escaping (CGFloat) -> CGFloat) {
+    self.most = most
+    self.heightFor = heightFor
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func sizeThatFits(_ size: CGSize) -> CGSize {
+    let width = min(size.width, most)
+    return CGSize(width: width, height: heightFor(width))
+  }
+}
+
+/// The same as an `HView`.
+private class ShapedHView: HView {
+  let most: CGFloat
+  let heightFor: (CGFloat) -> CGFloat
+
+  init(most: CGFloat, _ heightFor: @escaping (CGFloat) -> CGFloat) {
+    self.most = most
+    self.heightFor = heightFor
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    let scale = pixelScale
+    var width = most
+    if widthSpec.mode == .exactly { width = CGFloat(widthSpec.size) / scale }
+    if widthSpec.mode == .atMost { width = min(CGFloat(widthSpec.size) / scale, most) }
+    setMeasuredDimension(
+      Int32((width * scale).rounded()),
+      heightSpec.mode == .exactly
+        ? heightSpec.size : Int32((heightFor(width) * scale).rounded()))
+  }
+}
+
+/// A picture of 60 by 200 points, among labels.
+private class Icon: UILabel {
+  override var intrinsicContentSize: CGSize { CGSize(width: 60, height: 200) }
+
+  override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+}
+
 /// Does something once, as it is measured.
 private class Acting: Box {
   var action: (() -> Void)?
@@ -3660,6 +3711,60 @@ final class HViewTests: XCTestCase {
     let size = row.sizeThatFits(CGSize(width: 300, height: 0))
     XCTAssertEqual(size.width, 300, accuracy: 0.001)
     XCTAssertEqual(size.height, 6000 / scale, accuracy: 0.001)
+  }
+
+  /// It was as wide as the text in a single line from the second time on, if the icon next to it is
+  /// higher than its lines.
+  func testHasTheSameSizeThatFitsAfterItWasLaidOut() {
+    func check(_ name: String, _ layout: HViewGroup) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+      window.addSubview(layout)
+      window.isHidden = false
+      for (index, width) in [CGFloat(300), 300, 340, 300, 300].enumerated() {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertLessThanOrEqual(size.width, width + 0.001, "\(name) \(index)")
+        XCTAssertEqual(size.height, 200, accuracy: 1, "\(name) \(index)")
+        layout.frame = CGRect(origin: .zero, size: size)
+        layout.layoutIfNeeded()
+      }
+    }
+    let text = String(repeating: "many words ", count: 6)
+    for (name, layout, _) in makeRows([Icon(), makeLabel(text)]) { check(name, layout) }
+    let views: [UIView] = [
+      Shaped(most: 1000) { 15_000 / max($0, 1) }, ShapedHView(most: 1000) { 15_000 / max($0, 1) },
+    ]
+    for (index, view) in views.enumerated() {
+      let row = HLinearLayout(.horizontal)
+      row.addView(Icon(), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      row.addView(view, HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+      check("own \(index)", row)
+    }
+  }
+
+  /// One that is less high for less width had all of its own size.
+  func testKeepsAPictureInTheWidthItMayHave() {
+    let pictures: [UIView] = [
+      Shaped(most: 1200) { $0 * 2 / 3 }, ShapedHView(most: 1200) { $0 * 2 / 3 },
+    ]
+    for (index, picture) in pictures.enumerated() {
+      let column = HLinearLayout(.vertical)
+      column.addView(picture, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      var expected = CGSize(width: 300, height: 200)
+      for hasCaption in [false, true] {
+        if hasCaption {
+          let caption = makeTitle("one")
+          column.addView(caption, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+          expected.height += caption.intrinsicContentSize.height
+        }
+        for _ in 0..<2 {
+          let size = column.sizeThatFits(CGSize(width: 300, height: 0))
+          XCTAssertEqual(size.width, expected.width, accuracy: 1, "\(index) \(hasCaption)")
+          XCTAssertEqual(size.height, expected.height, accuracy: 1, "\(index) \(hasCaption)")
+          column.frame = CGRect(origin: .zero, size: size)
+          column.layoutIfNeeded()
+        }
+      }
+    }
   }
 
   private func makeTitle(_ text: String) -> UILabel {

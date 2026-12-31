@@ -54,12 +54,14 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   know its width, and has the height of lines that do not wrap. It corrects that at once. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start, as for
   `systemLayoutSizeFitting`.
-- `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`. If a text
-  in it wraps its lines for that width, it is no wider than that, even if something else in it has no
-  room. If none does, it is as wide as all in it needs. So `sizeToFit()` makes a layout higher for a
-  longer text with `numberOfLines = 0`, and wider for one with a single line. In the `titleView` of a
-  navigation bar, use labels with a single line, and no `HTableLayout` with a column that may
-  shrink: as in Android, that has no room for it where there is no limit.
+- `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`. If there is
+  something in it whose height goes by its width, it is no wider than that, even if something else in
+  it has no room. That is each text that may have more than one line, even if it has only one now, and
+  a view that keeps its proportions, for example. If there is none, it is as wide as all in it needs.
+  So `sizeToFit()` makes a layout higher for a longer text with `numberOfLines = 0`, and wider if all
+  of its texts have `numberOfLines = 1`. In the `titleView` of a navigation bar, use labels with a
+  single line, and no `HTableLayout` with a column that may shrink: as in Android, that has no room
+  for it where there is no limit.
 - UIKit does not know of the baselines in a layout. A `UIStackView` goes by its top for
   `.firstBaseline` and by its bottom for `.lastBaseline`.
 - An `HView` with no size of its own takes all there is with `wrapContent`, as in Android, if there is
