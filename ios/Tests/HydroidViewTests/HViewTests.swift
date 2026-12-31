@@ -466,6 +466,27 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+/// As high as a label in it.
+private class Holder: HView {
+  let label: UILabel
+
+  init(_ label: UILabel) {
+    self.label = label
+    super.init(frame: .zero)
+    addSubview(label)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    let scale = traitCollection.displayScale
+    let width = widthSpec.mode == .unspecified ? Int32(200 * scale) : widthSpec.size
+    let height = label.sizeThatFits(CGSize(width: CGFloat(width) / scale, height: 0)).height
+    setMeasuredDimension(
+      width, HView.resolveSize(Int32((height * scale).rounded(.up)), heightSpec))
+  }
+}
+
 /// Asks for something each time it is measured, but not without an end.
 private class AskingColumn: HLinearLayout {
   var ask: (() -> Void)?
@@ -1007,6 +1028,79 @@ final class HViewTests: XCTestCase {
       for width in [match, wrap] {
         for isByFrame in [true, false] {
           for duration in durations { check(kind, width, isByFrame: isByFrame, duration) }
+        }
+      }
+    }
+  }
+
+  func testHearsOfAViewInACardOrAStack() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let long = String(repeating: "word ", count: 40)
+    typealias Made = (host: UIView, native: UIView, label: UILabel)
+    func put(_ card: UIView, _ label: UILabel) -> Made {
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+      let column = HLinearLayout(.vertical)
+      column.frame = host.bounds
+      column.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      host.addSubview(column)
+      return (host, card, label)
+    }
+    var kinds: [(String, () -> Made)] = [
+      (
+        "card",
+        {
+          let (card, label) = self.cards[0].make("word")
+          return put(card, label)
+        }
+      ),
+      (
+        "HView in a card",
+        {
+          let label = self.makeLabel("word")
+          let card = UIView()
+          fill(card, with: Holder(label))
+          return put(card, label)
+        }
+      ),
+    ]
+    for kind in StackKind.allCases {
+      kinds.append(
+        (
+          "\(kind)",
+          {
+            let (host, _, native, views) = self.makeStack(kind, width: match)
+            return (host, native, views[0] as? UILabel ?? UILabel())
+          }
+        ))
+    }
+    let changes: [(String, (UILabel) -> Void)] = [
+      ("text", { $0.text = long }), ("hidden", { $0.isHidden = true }),
+    ]
+    for (kind, make) in kinds {
+      for (name, change) in changes where name == "text" || !kind.contains("card") {
+        for duration: TimeInterval? in [nil, 0.05] {
+          let message = "\(kind), \(name), \(String(describing: duration))"
+          let (made, fresh) = (make(), make())
+          window.addSubview(made.host)
+          made.host.layoutIfNeeded()
+          let before = made.native.bounds.height
+          func update() {
+            change(made.label)
+            made.label.requestLayout()
+            made.host.layoutIfNeeded()
+          }
+          if let duration = duration {
+            UIView.animate(withDuration: duration, animations: update)
+          } else {
+            update()
+          }
+          change(fresh.label)
+          window.addSubview(fresh.host)
+          fresh.host.layoutIfNeeded()
+          XCTAssertNotEqual(made.native.bounds.height, before, message)
+          XCTAssertEqual(made.native.frame, fresh.native.frame, message)
+          for each in [made, fresh] { each.host.removeFromSuperview() }
         }
       }
     }

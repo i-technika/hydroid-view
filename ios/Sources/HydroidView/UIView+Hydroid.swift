@@ -52,9 +52,11 @@ extension UIView {
   }
 
   /// Has the view measured and laid out again. An `HView` calls it by itself. For another view in an
-  /// `HViewGroup` it has to be called when the view wants another size, as with a new text, or
-  /// `setNeedsLayout()` on the group.
+  /// `HViewGroup`, or in a view of UIKit that is in one, it has to be called when the view wants
+  /// another size, as with a new text, or `setNeedsLayout()` on the group.
   public func requestLayout() {
+    // The group measures the view that is right in it, such as a card with this one.
+    if !(self is HView) && !(superview is HViewGroup) && requestLayoutOfEnclosingGroup() { return }
     // This may be the only time that is in the animation something was hidden in. One that takes no
     // time or is of SwiftUI has no duration here. Only `action(for:forKey:)` tells of those, but
     // UIKit then waits for that action to run, and the animation never ends. An `HView` in the stack

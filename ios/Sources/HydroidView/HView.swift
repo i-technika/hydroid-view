@@ -228,20 +228,8 @@ open class HView: UIView {
     requestLayoutOfEnclosingGroup()
   }
 
-  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well.
-  private func requestLayoutOfEnclosingGroup() {
-    var inner: UIView = self
-    while let outer = inner.superview {
-      if outer is HViewGroup {
-        // As that one is measured it would forget it for the root, but not for the groups in
-        // between. Those would not tell the root of the next one then.
-        let isPlacing = (HNode.root(of: outer) as? HView)?.pass != nil
-        if isPlacing || !HNode.isLayingOut(outer) { inner.requestLayout() }
-        return
-      }
-      inner = outer
-    }
-  }
+  /// Whether this view is a root that has others get their places now.
+  var isPlacing: Bool { pass != nil }
 
   /// The cell of a table or a collection view that this view is in.
   private var enclosingCell: UIView? {
@@ -677,4 +665,24 @@ open class HView: UIView {
 
   /// What is in this view may want another size, and not tell of it.
   func requestLayoutOfContent() { requestLayout() }
+}
+
+extension UIView {
+  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well. A view
+  /// of UIKit may also be in an `HView` that has a size by it. Returns whether there is such a view.
+  @discardableResult
+  func requestLayoutOfEnclosingGroup() -> Bool {
+    var inner = superview is HViewGroup ? self : superview
+    while let view = inner {
+      if view.superview is HViewGroup || (view is HView && !(self is HView)) {
+        // As that one is measured it would forget it for the root, but not for the groups in
+        // between. Those would not tell the root of the next one then.
+        let isPlacing = (HNode.root(of: view) as? HView)?.isPlacing == true
+        if isPlacing || !HNode.isLayingOut(view) { view.requestLayout() }
+        return true
+      }
+      inner = view.superview
+    }
+    return false
+  }
 }
