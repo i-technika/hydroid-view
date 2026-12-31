@@ -697,12 +697,16 @@ TYPED_TEST(LayoutPassTest, LetsAChildMoveTheLayoutToATreeThatIsLaidOutAtOnce) {
       from.run();
       if (!tree.views[actor]->hasActed()) continue;
       EXPECT_EQ(tree.root.getParent(), &to);
+      Tree<TypeParam> fresh({1, 2, 3});
+      fresh.run();
+      // Its solver cannot begin again meanwhile, so it asks once it is done.
+      if (std::is_same_v<TypeParam, ConstraintLayout>) {
+        EXPECT_EQ(tree.frames(), fresh.frames());
+      }
 
       tree.root.requestLayout();
       for (const auto& view : tree.views) view->requestLayout();
       to.run();
-      Tree<TypeParam> fresh({1, 2, 3});
-      fresh.run();
       EXPECT_EQ(tree.frames(), fresh.frames());
     }
   }

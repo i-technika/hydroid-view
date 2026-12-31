@@ -171,6 +171,8 @@ class ConstraintLayout : public ViewGroup {
   int32_t maxWidth_ = std::numeric_limits<int32_t>::max();
   int32_t maxHeight_ = std::numeric_limits<int32_t>::max();
   std::unique_ptr<Solver> solver_;
+  // It was measured again as the solver was running, and has no size for that yet.
+  bool measuredMeanwhile_ = false;
 };
 
 }  // namespace hydroid::view
