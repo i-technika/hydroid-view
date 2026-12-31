@@ -635,31 +635,27 @@ open class HView: UIView {
   }
 
   /// The size the view needs where it is to be `size.width` wide, as that of a `UILabel`: as high as
-  /// that makes it, whatever `size.height` is, and wider only if something in it has no room.
+  /// that makes it, whatever `size.height` is. It is only wider if nothing in it wraps for that width,
+  /// as something may be cut then.
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
     let scale = pixelScale
-    /// Whether that is wide enough. There is no limit where there is no width.
-    func fits(_ width: Int32) -> Bool {
-      let spec = width > 0 ? HMeasureSpec(size: width, mode: .atMost) : .unspecified
-      node.whileLayingOut { node.measure(spec, .unspecified) }
-      return measuredState & HView.measuredStateTooSmall == 0
+    func measure(_ widthSpec: HMeasureSpec) -> CGSize {
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      return CGSize(
+        width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
     }
     let pixels = (size.width * scale).rounded(.down)
-    let width = pixels > 0 && pixels < 0x3FFF_FFFF ? Int32(pixels) : 0
-    if !fits(width) && width > 0 {
-      // The least one that is, as lines that wrap are not to have all they could take.
-      _ = fits(0)
-      var (tooSmall, enough) = (width, node.measuredWidth)
-      while enough - tooSmall > 1 {
-        let middle = tooSmall + (enough - tooSmall) / 2
-        if fits(middle) { enough = middle } else { tooSmall = middle }
-      }
-      _ = fits(max(width, enough))
-    }
-    return CGSize(
-      width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
+    // As the views of UIKit, with no limit where there is no width.
+    guard pixels > 0 && pixels < 0x3FFF_FFFF else { return measure(.unspecified) }
+    let limited = measure(HMeasureSpec(size: Int32(pixels), mode: .atMost))
+    // Not all layouts say in their state that something in them has no room, and some say so where
+    // all of it has. But then they take all there is.
+    if node.measuredWidth < Int32(pixels) { return limited }
+    let sizes = node.measuredSizes
+    let natural = measure(.unspecified)
+    return natural.width > limited.width && !node.wraps(at: sizes) ? natural : limited
   }
 
   open override func didMoveToSuperview() {

@@ -194,6 +194,42 @@ final class HNode {
   var measuredWidth: Int32 { self[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE] & 0xFF_FFFF }
   var measuredHeight: Int32 { self[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE] & 0xFF_FFFF }
 
+  /// How large this view and all in it that are not gone were measured, in pixels.
+  var measuredSizes: [ObjectIdentifier: (width: Int32, height: Int32)] {
+    var sizes: [ObjectIdentifier: (width: Int32, height: Int32)] = [:]
+    func add(_ node: HNode) {
+      if node[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return }
+      sizes[ObjectIdentifier(node)] = (node.measuredWidth, node.measuredHeight)
+      for child in node.children { add(child) }
+    }
+    add(self)
+    return sizes
+  }
+
+  /// Whether this view or one in it had more lines at the `sizes` of a limited width than it has now
+  /// that it was measured with no limit.
+  func wraps(at sizes: [ObjectIdentifier: (width: Int32, height: Int32)]) -> Bool {
+    if let size = sizes[ObjectIdentifier(self)] {
+      // One pixel may come from rounding.
+      if size.height > measuredHeight + 1 { return true }
+      // Its lines may not show in its height, as next to something higher or with a height that is
+      // set.
+      if let view = view, !(view is HView), size.width < measuredWidth, HNode.hasLines(view) {
+        return true
+      }
+    }
+    return children.contains { $0.wraps(at: sizes) }
+  }
+
+  /// Whether there is a text in the view that may have more than one line.
+  private static func hasLines(_ view: UIView) -> Bool {
+    if view.isHidden { return false }
+    if let label = view as? UILabel { return label.numberOfLines != 1 }
+    if view is UITextView { return true }
+    if view is UIControl && isOfUIKit(type(of: view)) { return false }
+    return view.subviews.contains { hasLines($0) }
+  }
+
   private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
     if let view = view as? HView {
       (view as? HViewGroup)?.matchSubviewsIfNeeded()

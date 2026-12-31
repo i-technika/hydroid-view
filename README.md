@@ -54,11 +54,13 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   know its width, and has the height of lines that do not wrap. It corrects that at once. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start, as for
   `systemLayoutSizeFitting`.
-- `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`, and more
-  width than it was given only if something in it has no room. So `sizeToFit()` makes it higher for a
-  longer text, but no wider than it is.
-- UIKit does not know of the baselines in a layout. In a `UIStackView` that aligns baselines it goes
-  by its bottom.
+- `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`. If a text
+  in it wraps its lines for that width, it is no wider than that, even if something else in it has no
+  room. If none does, it is as wide as all in it needs. So `sizeToFit()` makes a layout higher for a
+  longer text with `numberOfLines = 0`, and wider for one with a single line. In the `titleView` of a
+  navigation bar, use labels with a single line.
+- UIKit does not know of the baselines in a layout. A `UIStackView` goes by its top for
+  `.firstBaseline` and by its bottom for `.lastBaseline`.
 - An `HView` with no size of its own takes all there is with `wrapContent`, as in Android, if there is
   a limit. Give it a size: in a layout that UIKit asks for its height there is none at first, and the
   others may get no room when the layout then has that height.
@@ -70,8 +72,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `UIContentConfiguration` can be, may have the height for the width before. Put it in a `UIView`
   for that.
 - The same goes for a header or footer that sizes itself, with the layout in the `contentView` of
-  a `UITableViewHeaderFooterView` or in a `UICollectionReusableView`. A layout that is the header of
-  a section itself, or in a plain `UIView` that is, has the height for the width before. Call
+  a `UITableViewHeaderFooterView` or in a `UICollectionReusableView`. In a plain
+  `UIView` that is the header of a section, it has the height for the width before. Call
   `beginUpdates()` and `endUpdates()` of the table after a change of the width then.
 - To take a view with a layout in it to a cell that is shown already, call `removeFromSuperview()`
   on that view first, and `beginUpdates()` and `endUpdates()` of the table or

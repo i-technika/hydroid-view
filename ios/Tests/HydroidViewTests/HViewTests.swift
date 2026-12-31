@@ -3624,38 +3624,158 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(size.width, 120 / scale, accuracy: 0.001)
     XCTAssertEqual(size.height, 30 / scale, accuracy: 0.001)
 
-    // No wider than that, as the text can wrap.
-    let column = makeColumn(String(repeating: "many words ", count: 20))
-    column.addView(Box(300, 30), HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    let least = column.sizeThatFits(CGSize(width: 200 / scale, height: 0))
-    XCTAssertEqual(least.width, 300 / scale, accuracy: 0.001)
-    let text = column.subviews[0].sizeThatFits(CGSize(width: 300 / scale, height: 0))
-    XCTAssertEqual(least.height, text.height + 30 / scale, accuracy: 1)
+    for (name, layout, labels) in makeRows([makeTitle("icon"), makeTitle("A title of one line")]) {
+      let needed = labels.map { $0.intrinsicContentSize.width }.reduce(0, +)
+      for width in [10, 50, needed - 1] {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertEqual(size.width, needed, accuracy: 1, "\(name) \(width)")
+        XCTAssertEqual(size.height, labels[0].intrinsicContentSize.height, accuracy: 1, name)
+      }
+    }
+  }
+
+  /// They were as wide as all of the text in a line or two.
+  func testIsNoWiderThanItMayBeWhereATextWraps() {
+    let text = String(repeating: "many words ", count: 30)
+    for (name, layout, labels) in makeRows([makeTitle("icon"), makeLabel(text)]) {
+      let icon = labels[0].intrinsicContentSize.width
+      for width in [CGFloat(200), 300] {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertLessThanOrEqual(size.width, width + 0.001, "\(name) \(width)")
+        let least = labels[1].sizeThatFits(CGSize(width: width, height: 0)).height
+        XCTAssertGreaterThanOrEqual(size.height, least - 1, "\(name) \(width)")
+        // Those that give it what the first one leaves.
+        guard name == "weight" || name == "constraint" else { continue }
+        let most = labels[1].sizeThatFits(CGSize(width: width - icon - 1, height: 0)).height
+        XCTAssertLessThanOrEqual(size.height, most + 1, "\(name) \(width)")
+      }
+    }
+
+    // Next to one that is higher than its lines, and to a line that is cut whatever the width is.
+    let row = HLinearLayout(.horizontal)
+    let badge = HFrameLayout()
+    badge.addView(makeTitle("much too long"), HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    row.addView(badge, HLinearLayout.LayoutParams(width: 60, height: 6000))
+    row.addView(makeLabel(text), HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    let size = row.sizeThatFits(CGSize(width: 300, height: 0))
+    XCTAssertEqual(size.width, 300, accuracy: 0.001)
+    XCTAssertEqual(size.height, 6000 / scale, accuracy: 0.001)
+  }
+
+  private func makeTitle(_ text: String) -> UILabel {
+    let label = makeLabel(text)
+    label.numberOfLines = 1
+    return label
+  }
+
+  /// Two views next to each other, in each kind of layout.
+  private func makeRows(
+    _ make: @autoclosure () -> [UILabel]
+  ) -> [(name: String, layout: HViewGroup, labels: [UILabel])] {
+    var rows: [(name: String, layout: HViewGroup, labels: [UILabel])] = []
+    func add(_ name: String, _ layout: HViewGroup, _ fill: ([UILabel]) -> Void) {
+      let labels = make()
+      fill(labels)
+      rows.append((name, layout, labels))
+    }
+    let linear = HLinearLayout(.horizontal)
+    add("linear", linear) { labels in
+      for label in labels {
+        linear.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      }
+    }
+    let weighted = HLinearLayout(.horizontal)
+    add("weight", weighted) { labels in
+      weighted.addView(labels[0], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      weighted.addView(labels[1], HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    }
+    let relative = HRelativeLayout()
+    add("relative", relative) { labels in
+      labels[0].viewId = HView.generateViewId()
+      relative.addView(labels[0], HRelativeLayout.LayoutParams(width: wrap, height: wrap))
+      let next = HRelativeLayout.LayoutParams(width: wrap, height: wrap)
+      next.addRule(.endOf, labels[0].viewId)
+      relative.addView(labels[1], next)
+    }
+    let grid = HGridLayout()
+    add("grid", grid) { labels in
+      grid.columnCount = 2
+      labels.forEach(grid.addSubview)
+    }
+    let table = HTableLayout()
+    add("table", table) { labels in
+      let row = HTableRow()
+      labels.forEach(row.addSubview)
+      table.addSubview(row)
+      table.setColumnShrinkable(1, true)
+    }
+    let constraint = HConstraintLayout()
+    add("constraint", constraint) { labels in
+      typealias Params = HConstraintLayout.LayoutParams
+      labels.forEach { $0.viewId = HView.generateViewId() }
+      let first = Params(width: wrap, height: wrap)
+      first.startToStart = Params.parentId
+      first.topToTop = Params.parentId
+      constraint.addView(labels[0], first)
+      let next = Params(width: wrap, height: wrap)
+      next.constrainedWidth = true
+      next.startToEnd = labels[0].viewId
+      next.endToEnd = Params.parentId
+      next.topToTop = Params.parentId
+      constraint.addView(labels[1], next)
+    }
+    let frame = HFrameLayout()
+    add("stack", frame) { labels in
+      frame.addView(
+        UIStackView(arrangedSubviews: labels), HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    return rows
+  }
+
+  func testHasTheHeightOfItsTextAsTheHeaderOfATable() throws {
+    let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    window.addSubview(table)
+    window.isHidden = false
+    let row = HLinearLayout(.horizontal)
+    let label = makeLabel("one")
+    row.addView(Box(120, 60), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.addView(label, HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    row.frame.size.width = 300
+    for (count, width) in [(1, 300), (20, 300), (40, 300), (40, 200), (20, 300)] {
+      label.text = String(repeating: "many words ", count: count)
+      label.requestLayout()
+      table.frame.size.width = CGFloat(width)
+      row.frame.size.width = CGFloat(width)
+      row.sizeToFit()
+      table.tableHeaderView = row
+      table.layoutIfNeeded()
+      let room = CGSize(width: CGFloat(width) - 120 / scale, height: 0)
+      let expected = max(label.sizeThatFits(room).height, 60 / scale)
+      XCTAssertEqual(row.bounds.height, expected, accuracy: 1, "\(count) \(width)")
+      XCTAssertLessThanOrEqual(row.bounds.width, CGFloat(width) + 0.001, "\(count) \(width)")
+    }
   }
 
   func testHasRoomInANavigationBar() {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
-    let screen = UIViewController()
-    let row = HLinearLayout(.horizontal)
-    let labels = ["ti", "title"].map { makeLabel($0) }
-    for label in labels {
-      label.numberOfLines = 1
-      row.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let rows = makeRows([makeTitle("ti"), makeTitle("A title of one line")])
+    for (name, row, labels) in rows {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+      let screen = UIViewController()
+      let item = HLinearLayout(.horizontal)
+      item.addSubview(makeLabel("it"))
+      screen.navigationItem.titleView = row
+      screen.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: item)
+      window.rootViewController = UINavigationController(rootViewController: screen)
+      window.isHidden = false
+      window.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+      window.layoutIfNeeded()
+      for label in labels {
+        XCTAssertEqual(label.bounds.width, label.intrinsicContentSize.width, accuracy: 1, name)
+      }
+      window.rootViewController = nil
     }
-    let item = HLinearLayout(.horizontal)
-    item.addSubview(makeLabel("it"))
-    screen.navigationItem.titleView = row
-    screen.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: item)
-    window.rootViewController = UINavigationController(rootViewController: screen)
-    window.isHidden = false
-    window.layoutIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
-    window.layoutIfNeeded()
-    for label in labels {
-      XCTAssertGreaterThan(label.bounds.width, 0)
-      XCTAssertEqual(label.bounds.width, label.intrinsicContentSize.width, accuracy: 1)
-    }
-    window.rootViewController = nil
   }
 
   func testTakesASizeThatIsLargerThanThereIsRoomFor() {
