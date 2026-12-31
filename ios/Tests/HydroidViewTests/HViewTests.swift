@@ -1186,41 +1186,53 @@ final class HViewTests: XCTestCase {
           size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
       }
     }
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
-    window.isHidden = false
-    let group = HLinearLayout(.vertical)
-    group.frame = CGRect(x: 0, y: 100, width: 200, height: 700)
-    let label = makeLabel("words")
-    let card = Watched()
-    group.addView(makeCard(label, in: card), HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    let stacked = makeLabel("words")
-    let stack = WatchedStack(arrangedSubviews: [stacked])
-    group.addView(stack, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    // This has nothing that says how large it is.
-    let plain = UIView()
-    plain.addSubview(UIView())
-    group.addView(plain, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    let hidden = makeCard(makeLabel("words"))
-    group.addView(hidden, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    hidden.visibility = .gone
-    window.addSubview(group)
-    window.layoutIfNeeded()
-    for sizes in [card.sizes, stack.sizes] {
-      XCTAssertFalse(sizes.isEmpty)
-      XCTAssertFalse(sizes.contains(.zero))
+    for isConstrained in [false, true] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+      window.isHidden = false
+      let group = HLinearLayout(.vertical)
+      group.frame = CGRect(x: 0, y: 100, width: 200, height: 700)
+      let label = makeLabel("words")
+      let card = Watched()
+      group.addView(
+        makeCard(label, in: card), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      let stacked = makeLabel("words")
+      let stack = WatchedStack(arrangedSubviews: [stacked])
+      group.addView(stack, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      // This has nothing that says how large it is.
+      let plain = UIView()
+      plain.addSubview(UIView())
+      group.addView(plain, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      let hidden = makeCard(makeLabel("words"))
+      group.addView(hidden, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      hidden.visibility = .gone
+      window.addSubview(group)
+      if isConstrained {
+        // They ask for the size of the group before it is laid out.
+        group.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+          group.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+          group.topAnchor.constraint(equalTo: window.topAnchor, constant: 100),
+          group.widthAnchor.constraint(equalToConstant: 200),
+        ])
+      }
+      window.layoutIfNeeded()
+      for sizes in [card.sizes, stack.sizes] {
+        XCTAssertFalse(sizes.isEmpty)
+        XCTAssertFalse(sizes.contains(.zero))
+      }
+      XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
+      XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)
+      XCTAssertEqual(stack.bounds.width, stacked.intrinsicContentSize.width, accuracy: 1)
+      XCTAssertEqual(stack.bounds.height, stacked.intrinsicContentSize.height, accuracy: 1)
+      XCTAssertEqual(plain.bounds.size, .zero)
+      XCTAssertEqual(hidden.bounds.size, .zero)
+      // It has its place now.
+      let size = card.bounds.size
+      card.sizes = []
+      card.requestLayout()
+      window.layoutIfNeeded()
+      XCTAssertEqual(Set(card.sizes.map { $0.width }), [size.width])
     }
-    XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
-    XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)
-    XCTAssertEqual(stack.bounds.width, stacked.intrinsicContentSize.width, accuracy: 1)
-    XCTAssertEqual(stack.bounds.height, stacked.intrinsicContentSize.height, accuracy: 1)
-    XCTAssertEqual(plain.bounds.size, .zero)
-    XCTAssertEqual(hidden.bounds.size, .zero)
-    // It has its place now.
-    let size = card.bounds.size
-    card.sizes = []
-    card.requestLayout()
-    window.layoutIfNeeded()
-    XCTAssertEqual(Set(card.sizes.map { $0.width }), [size.width])
   }
 
   /// The room that it is measured in is not what an animation begins with.

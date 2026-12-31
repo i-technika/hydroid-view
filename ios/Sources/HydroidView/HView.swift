@@ -457,6 +457,16 @@ open class HView: UIView {
     }
   }
 
+  /// Those that were new as this view was measured, and have more room than they want until it is laid
+  /// out.
+  private var viewsWithRoom: [HNode] = []
+
+  private func giveRoomToNewViews() {
+    let newViews = node.newViews
+    for new in newViews { new.giveRoom() }
+    viewsWithRoom += newViews
+  }
+
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
@@ -471,8 +481,7 @@ open class HView: UIView {
     let width = bounds.width.nearestPixels(scale)
     let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
-    let newViews = width > 0 ? node.newViews : []
-    for new in newViews { new.giveRoom() }
+    if width > 0 { giveRoomToNewViews() }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
@@ -510,6 +519,8 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
+    let newViews = viewsWithRoom
+    viewsWithRoom = []
     for new in newViews {
       new.takeRoom()
       new.noteSafeArea()
@@ -595,6 +606,8 @@ open class HView: UIView {
     let most = preferredMaxLayoutWidth.pixels(scale)
     let widthSpec =
       most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
+    // UIKit asks for it before it lays this view out, which it does in a window.
+    if window != nil { giveRoomToNewViews() }
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
