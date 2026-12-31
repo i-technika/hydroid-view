@@ -22,19 +22,23 @@ extension UIView {
   }
 
   /// This also sets `isHidden`. A view that only has `isHidden` set still takes up its room, as an
-  /// invisible one does.
+  /// invisible one does. In a `UIStackView` or a card in a layout it calls `requestLayout()` as well.
   public var visibility: HVisibility {
     get { HVisibility(rawValue: hydroidNode[HYDROID_VIEW_VISIBILITY]) ?? .visible }
     set {
       let stub = self as? HViewStub
       if let stub = stub, stub.passOn(newValue) { return }
-      let old = visibility
+      let old = (visibility: visibility, isHidden: isHidden)
       hydroidNode[HYDROID_VIEW_VISIBILITY] = newValue.rawValue
       // The app may have set this one on its own, and an HGuideline is gone whatever is set.
       isHidden = visibility != .visible
       if let stub = stub, newValue != .gone { stub.inflate() }
-      // A stack in a layout has another size then. An `HView` and a group ask for it themselves.
-      if visibility != old && !(self is HView) && !(superview is HViewGroup) { requestLayout() }
+      // A stack in a layout has another size then. An `HView` and a group ask for it themselves, but
+      // know nothing of an `isHidden` that the app has set.
+      if superview is HViewGroup { return }
+      if visibility != old.visibility ? !(self is HView) : isHidden != old.isHidden {
+        requestLayout()
+      }
     }
   }
 

@@ -1240,6 +1240,38 @@ final class HViewTests: XCTestCase {
     label.visibility = .visible
     column.layoutIfNeeded()
     XCTAssertEqual(stack.bounds.height, height)
+    // It has this one already, but the stack has left out the view since.
+    for view in [label, box] {
+      view.isHidden = true
+      stack.requestLayout()
+      column.layoutIfNeeded()
+      XCTAssertLessThan(stack.bounds.height, height)
+      view.visibility = .visible
+      column.layoutIfNeeded()
+      XCTAssertEqual(stack.bounds.height, height)
+    }
+  }
+
+  func testHasRoomForWhatAStubInAStackMakes() {
+    let stub = HViewStub()
+    let label = makeLabel("word")
+    stub.makeView = { label }
+    let box = Box(30, 30)
+    let stack = UIStackView(arrangedSubviews: [stub, box])
+    stack.axis = .vertical
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
+    column.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    window.addSubview(column)
+    column.layoutIfNeeded()
+    let height = box.intrinsicContentSize.height
+    XCTAssertEqual(stack.bounds.height, height, accuracy: 0.1)
+    stub.inflate()
+    column.layoutIfNeeded()
+    let most = label.intrinsicContentSize.height + height
+    XCTAssertEqual(stack.bounds.height, most, accuracy: 0.5)
   }
 
   /// The button would be seen to grow by the height of the label, and to shrink again.
