@@ -72,6 +72,14 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.
+- Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
+  nothing but its size in the layout. If it has other constraints, or is in a card or a
+  `UIStackView`, UIKit asks a label in it for the height of a single line at first. Call
+  `requestLayout()` on the view that is right in the layout once it was laid out then, or set the
+  `preferredMaxLayoutWidth` of the label.
+- If a layout in a `UIStackView` was hidden and is shown again by a `UIViewPropertyAnimator`, call
+  `requestLayout()` on the stack once more after the animation. A label in the layout may have the
+  height of a single line until then.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.

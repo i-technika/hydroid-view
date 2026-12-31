@@ -261,10 +261,24 @@ final class HNode {
     )
   }
 
+  /// The view to ask for the size of `view`. One with a visual effect does not tell a label in it how
+  /// wide it is as it is asked, so that has the height of a single line. The view with its content
+  /// does. Constraints of the app that are on the outer one only go for that.
+  private static func contentToMeasure(of view: UIView) -> UIView {
+    guard let effect = view as? UIVisualEffectView,
+      isOfUIKit(lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view))
+    else { return view }
+    effect.updateConstraintsIfNeeded()
+    // UIKit has some of its own there, of another class, for views that are placed by their frame.
+    let isConstrained = effect.constraints.contains { type(of: $0) == NSLayoutConstraint.self }
+    return isConstrained || effect.contentView.constraints.isEmpty ? view : effect.contentView
+  }
+
   /// The size the view wants, in points, where `width` and `height` are the most it can have.
   private func naturalSize(
-    of view: UIView, width: CGFloat?, isWidthExact: Bool, height: CGFloat?
+    of outer: UIView, width: CGFloat?, isWidthExact: Bool, height: CGFloat?
   ) -> CGSize {
+    let view = HNode.contentToMeasure(of: outer)
     /// The intrinsic size, or that which it came with.
     func ownSize() -> CGSize {
       let size = view.intrinsicContentSize

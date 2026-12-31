@@ -3682,6 +3682,59 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// It had the height of a single line until something asked for a layout.
+  func testHasTheHeightOfATextInAnEffectViewAtOnce() {
+    let short = String(repeating: "many words ", count: 10)
+    let long = short + short
+    for isInCard in [false, true] {
+      let effect = UIVisualEffectView(effect: UIBlurEffect(style: .light))
+      let label = makeLabel(short)
+      let card = UIView()
+      if isInCard {
+        fill(card, with: label)
+        fill(effect.contentView, with: card)
+      } else {
+        fill(effect.contentView, with: label)
+      }
+      let column = HLinearLayout(.vertical)
+      column.addView(
+        effect,
+        HLinearLayout.LayoutParams(width: HViewGroup.LayoutParams.matchParent, height: wrap))
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+      window.addSubview(column)
+      window.isHidden = false
+      for (text, width) in [(short, CGFloat(200)), (long, 200), (long, 300), (short, 200)] {
+        label.text = text
+        effect.requestLayout()
+        column.frame = CGRect(x: 0, y: 0, width: width, height: 900)
+        column.layoutIfNeeded()
+        let expected = makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
+        let message = "\(isInCard) \(text.count) \(width)"
+        XCTAssertGreaterThan(expected, 50, message)
+        XCTAssertEqual(effect.bounds.height, expected, accuracy: 1, message)
+        XCTAssertEqual(label.bounds.height, expected, accuracy: 1, message)
+      }
+    }
+  }
+
+  /// One that has its size from the app still has that.
+  func testHasTheSizeAnEffectViewIsGiven() {
+    let given = UIVisualEffectView(effect: nil)
+    given.widthAnchor.constraint(equalToConstant: 120).isActive = true
+    given.heightAnchor.constraint(equalToConstant: 80).isActive = true
+    fill(given.contentView, with: UIView())
+    let framed = UIVisualEffectView(effect: nil)
+    framed.frame.size = CGSize(width: 70, height: 50)
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 900)
+    for view in [given, framed] {
+      column.addView(view, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    column.layoutIfNeeded()
+    XCTAssertEqual(given.bounds.size, CGSize(width: 120, height: 80))
+    XCTAssertEqual(framed.bounds.size, CGSize(width: 70, height: 50))
+  }
+
   /// However often that is before the main queue runs again.
   func testLaysOutACardAtOnceEachTimeItChanges() {
     let window = UIWindow(frame: points(0, 0, 900, 3000))
