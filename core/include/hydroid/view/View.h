@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 
@@ -152,36 +153,12 @@ class View {
 
   static constexpr int32_t kUndefinedPadding = std::numeric_limits<int32_t>::min();
 
-  // Holds what is requested in the tree of a view for as long as requestOnce() makes its change.
-  class OneRequest {
-   public:
-    explicit OneRequest(View& view);
-    OneRequest(const OneRequest&) = delete;
-    OneRequest& operator=(const OneRequest&) = delete;
-    void done();
-
-   private:
-    friend class View;
-    // Null in another one, and once the root is gone.
-    View* root_;
-    bool hasRequest_ = false;
-  };
-
   // Has the platform hear only once of all that `change` requests in the tree of this view, and
   // only when it is done. One that lays out at once would else do so while some have their new
-  // direction and others do not, and nothing would ask for those again. It also hears of it where
-  // `change` has failed, as nothing may ask again then either.
-  template <typename Change>
-  void requestOnce(const Change& change) {
-    OneRequest request(*this);
-    try {
-      change();
-    } catch (...) {
-      request.done();
-      throw;
-    }
-    request.done();
-  }
+  // direction and others do not, and nothing would ask for those again. Where `change` fails the
+  // platform still hears of what was requested before that.
+  void requestOnce(const std::function<void()>& change);
+  class OneRequest;
   void tellPlatform();
 
   bool resolveLayoutDirection();
