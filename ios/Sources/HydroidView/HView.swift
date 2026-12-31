@@ -471,7 +471,8 @@ open class HView: UIView {
     let width = bounds.width.nearestPixels(scale)
     let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
-    if width > 0 { node.makeRoomInNewViews() }
+    let newViews = width > 0 ? node.newViews : []
+    for new in newViews { new.releaseSize() }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
@@ -490,9 +491,12 @@ open class HView: UIView {
       }
     }
     hasWidth = true
+    var hasPlaced = false
     /// Whether another one was requested during it.
     func layOut() -> Bool {
       measureForLayout(widthSpec, HMeasureSpec(size: height, mode: .exactly))
+      if !hasPlaced { for new in newViews { new.holdSize() } }
+      hasPlaced = true
       pass = .running
       node.whileLayingOut { node.layout(0, 0, width, height) }
       defer { pass = nil }
@@ -509,6 +513,7 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
+    for new in newViews { new.noteSafeArea() }
     if isLayoutRtl != wasLaidOutRtl {
       wasLaidOutRtl = isLayoutRtl
       HView.requestLayoutOfRoots(in: self)

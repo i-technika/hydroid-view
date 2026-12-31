@@ -1,6 +1,9 @@
 import CHydroidView
 import UIKit
 
+/// Where a view has what it had to yield to others.
+@MainActor private var yieldingKey: UInt8 = 0
+
 /// The view of the core behind a view of UIKit, which owns it: an `HView`, or any other view that is
 /// in an `HViewGroup`, which the core only sees as a view with a size.
 @MainActor
@@ -17,6 +20,10 @@ final class HNode {
   private var placedSize: CGSize?
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
+  /// Whether UIKit does not hold it to its size for now.
+  private var isReleased = false
+  /// The safe area of one that was measured before it had a place.
+  private var insetsAsMeasured: UIEdgeInsets?
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
@@ -27,11 +34,22 @@ final class HNode {
   /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
 
-  private struct Yielding {
+  /// The view has this itself, so that it is known if the view goes from one node to another.
+  private final class Yielding {
     weak var view: UIView?
     /// Of the app.
     let own: UILayoutPriority
     let given: UILayoutPriority
+
+    init(view: UIView, own: UILayoutPriority, given: UILayoutPriority) {
+      self.view = view
+      self.own = own
+      self.given = given
+    }
+
+    static func of(_ view: UIView) -> Yielding? {
+      objc_getAssociatedObject(view, &yieldingKey) as? Yielding
+    }
   }
 
   /// The size it was last measured with where there was no limit for its height, in pixels.
@@ -201,6 +219,7 @@ final class HNode {
     children.remove(at: index)
     child.parent = nil
     child.orderResistance(of: [])
+    child.holdSize()
     // The view may still be among the subviews.
     HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
     forgetHeights()
@@ -320,25 +339,40 @@ final class HNode {
 
   // MARK: - Native views
 
-  /// Gives the views of UIKit with constraints in them that have not got a place yet more room than
-  /// they want, so that no label wraps its lines for it. What is required in those, as the padding of
-  /// a card, does not fit in no size. In a window UIKit then drops one of the constraints, and may
-  /// never come to an end as another view is measured. Not in an animation, which would begin with
-  /// that size.
-  func makeRoomInNewViews() {
-    if UIView.inheritedAnimationDuration > 0 { return }
-    for child in children where child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue {
-      child.makeRoomInNewViews()
+  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet.
+  var newViews: [HNode] {
+    children.flatMap { child -> [HNode] in
+      if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
       guard child.isNew, let view = child.view, !(view is HView), view.bounds.size == .zero,
         !view.subviews.isEmpty,
         HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
-      else { continue }
+      else { return child.newViews }
       view.updateConstraintsIfNeeded()
-      if view.constraints.isEmpty { continue }
-      view.bounds.size = CGSize(width: 10_000, height: 10_000)
-      // This is not a size of its own.
-      child.placedSize = view.bounds.size
+      return view.constraints.isEmpty ? [] : [child]
     }
+  }
+
+  /// Has UIKit not hold a new view to the size it has, for as long as it is measured. What is
+  /// required in it, as the padding of a card, does not fit in no size. In a window UIKit then drops
+  /// one of the constraints, and may never come to an end as another view is measured.
+  func releaseSize() {
+    isReleased = true
+    view?.translatesAutoresizingMaskIntoConstraints = false
+  }
+
+  /// Has it go by its frame again, which it is about to get.
+  func holdSize() {
+    guard isReleased, let view = view else { return }
+    isReleased = false
+    view.translatesAutoresizingMaskIntoConstraints = true
+    insetsAsMeasured = view.safeAreaInsets
+  }
+
+  /// Measures the view again if it only now has a safe area to keep out of, as it had no place.
+  func noteSafeArea() {
+    guard let insets = insetsAsMeasured else { return }
+    insetsAsMeasured = nil
+    if let view = view, parent != nil, view.safeAreaInsets != insets { view.requestLayout() }
   }
 
   private func measureNative(
@@ -416,13 +450,18 @@ final class HNode {
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
     // than the width, and UIKit may never come to an end if that is required too. It has the width
-    // it is given all the same.
+    // it is given all the same. So where it does need more, only the required one has the height that
+    // its lines have in that width.
     func solve(width: CGFloat?) -> CGSize {
-      let size = view.systemLayoutSizeFitting(
-        CGSize(width: width ?? 0, height: 0),
-        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : HNode.fittingWidth,
-        verticalFittingPriority: .fittingSizeLevel)
-      return CGSize(width: width ?? size.width, height: size.height)
+      func size(_ priority: UILayoutPriority) -> CGSize {
+        view.systemLayoutSizeFitting(
+          CGSize(width: width ?? 0, height: 0), withHorizontalFittingPriority: priority,
+          verticalFittingPriority: .fittingSizeLevel)
+      }
+      guard let width = width else { return size(.fittingSizeLevel) }
+      var fitting = size(HNode.fittingWidth)
+      if fitting.width > width + 0.5 { fitting = size(.required) }
+      return CGSize(width: width, height: fitting.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack. Not each time, as UIKit may crash later, as a
@@ -449,30 +488,34 @@ final class HNode {
   /// Those that are not among the views any more have what the app gave them again.
   private func orderResistance(of views: [UIView]) {
     if views.isEmpty && yielding.isEmpty { return }
-    var former = yielding
+    let former = yielding
     yielding = []
-    var others: [UILayoutPriority: Float] = [:]
+    // In hundredths, and for each the first one below that may be free.
+    var below: [Int: Int] = [:]
     for view in views {
-      var own = view.contentCompressionResistancePriority(for: .horizontal)
-      if let index = former.firstIndex(where: { $0.view === view }) {
-        // It is that of the app if the app has set it since.
-        if own == former[index].given { own = former[index].own }
-        former.remove(at: index)
-      }
-      let most = UILayoutPriority(min(own.rawValue, HNode.mostResistance.rawValue))
-      let before = others[most, default: 0]
-      others[most] = before + 1
-      let given = UILayoutPriority(max(most.rawValue - before * HNode.resistanceStep, 1))
-      if given != view.contentCompressionResistancePriority(for: .horizontal) {
-        view.setContentCompressionResistancePriority(given, for: .horizontal)
-      }
-      if given != own { yielding.append(Yielding(view: view, own: own, given: given)) }
+      let now = view.contentCompressionResistancePriority(for: .horizontal)
+      let last = Yielding.of(view)
+      // It is that of the app if the app has set it since.
+      let own = last?.given == now ? last?.own ?? now : now
+      let most = min(own.rawValue, HNode.mostResistance.rawValue)
+      let first = Int((most * 100).rounded())
+      var place = first
+      while let next = below[place], place > 100 { place = next }
+      below[place] = place - 1
+      below[first] = place - 1
+      let given = UILayoutPriority(place == first ? most : Float(place) / 100)
+      if given != now { view.setContentCompressionResistancePriority(given, for: .horizontal) }
+      let next = given == own ? nil : Yielding(view: view, own: own, given: given)
+      objc_setAssociatedObject(view, &yieldingKey, next, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      if let next = next { yielding.append(next) }
     }
+    // Those it does not have any more, unless another node has seen to them since.
     for last in former {
-      guard let view = last.view,
-        view.contentCompressionResistancePriority(for: .horizontal) == last.given
-      else { continue }
-      view.setContentCompressionResistancePriority(last.own, for: .horizontal)
+      guard let view = last.view, Yielding.of(view) === last else { continue }
+      objc_setAssociatedObject(view, &yieldingKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      if view.contentCompressionResistancePriority(for: .horizontal) == last.given {
+        view.setContentCompressionResistancePriority(last.own, for: .horizontal)
+      }
     }
   }
 
@@ -592,11 +635,13 @@ final class HNode {
     }
   }
 
-  /// Those labels, and each `HView` that has a text in it which may have more than one line.
+  /// Those labels and texts that do not scroll, and each `HView` that has a text in it which may have
+  /// more than one line.
   private static func viewsThatWrap(in view: UIView) -> [UIView] {
     view.subviews.flatMap { subview -> [UIView] in
       if subview is HCellSizer { return [] }
       if let label = subview as? UILabel { return label.numberOfLines != 1 ? [label] : [] }
+      if let text = subview as? UITextView { return text.isScrollEnabled ? [] : [text] }
       if subview is HView { return hasLines(subview) ? [subview] : [] }
       if subview is UIControl && isOfUIKit(type(of: subview)) { return [] }
       return viewsThatWrap(in: subview)

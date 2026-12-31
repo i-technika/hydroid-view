@@ -99,11 +99,12 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.
-- Where a view in a layout has more than one view in it that wraps its lines, a `UILabel` or an
-  `HView` with such a text in it, the layout gives each of them a horizontal compression resistance a
-  hundredth lower than the one before, if they have the same, and none more than 999.8, so that a
-  required one gives way to the width as well. UIKit may never come to an end with two that resist
-  just as much. They have their own again once the view leaves the layout.
+- Where a view in a layout has views in it that wrap their lines, a `UILabel`, a `UITextView` that
+  does not scroll or an `HView` with such a text in it, the layout has no two of them resist
+  horizontal compression just as much, as UIKit may never come to an end with that. In the order of
+  `subviews`, each has a hundredth less than the one before it if they have the same. None of them,
+  even if it is the only one, has more than 999.8, so that a required one gives way to the width as
+  well. They have their own again once the view leaves the layout.
 - With many views in `UIStackView`s in each other, and labels among them, a change may still take
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this
