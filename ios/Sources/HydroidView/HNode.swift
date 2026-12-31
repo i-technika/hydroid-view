@@ -35,6 +35,7 @@ final class HNode {
   private var yielding: [Yielding] = []
 
   /// The view has this itself, so that it is known if the view goes from one node to another.
+  @MainActor
   private final class Yielding {
     weak var view: UIView?
     /// Of the app.
