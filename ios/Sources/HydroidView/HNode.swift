@@ -262,14 +262,13 @@ final class HNode {
   /// they want, so that no label wraps its lines for it. What is required in those, as the padding of
   /// a card, does not fit in no size. In a window UIKit then drops one of the constraints, and may
   /// never come to an end as another view is measured. Not in an animation, which would begin with
-  /// that size. Not for a stack, which needs no room if it is empty, and with that much may never
-  /// come to an end itself.
+  /// that size.
   func makeRoomInNewViews() {
     if UIView.inheritedAnimationDuration > 0 { return }
     for child in children where child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue {
       child.makeRoomInNewViews()
-      guard child.isNew, let view = child.view, !(view is HView), !(view is UIStackView),
-        view.bounds.size == .zero, !view.subviews.isEmpty,
+      guard child.isNew, let view = child.view, !(view is HView), view.bounds.size == .zero,
+        !view.subviews.isEmpty,
         HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
       else { continue }
       view.updateConstraintsIfNeeded()

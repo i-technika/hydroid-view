@@ -74,8 +74,13 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   room left under the label.
 - Where a view in a layout has more than one `UILabel` that wraps its lines in it, the layout gives
   each of them a horizontal compression resistance a hundredth lower than the one before, if they
-  have the same. UIKit may never come to an end with labels that resist just as much. They have
-  their own again once the view leaves the layout.
+  have the same, and none more than 999.8, so that a required one gives way to the width as well.
+  UIKit may never come to an end with labels that resist just as much. They have their own again
+  once the view leaves the layout.
+- With many views in `UIStackView`s in each other, and labels among them, a change may still take
+  UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
+  layout and got no width, as next to a label that takes it all. It does so in a view without this
+  library too. Neither comes up with an `HLinearLayout` in place of the stacks.
 - Give such labels different ones yourself in a stack that is in no layout, but has one next to them,
   if a view of yours measures the stack with `systemLayoutSizeFitting` in its `layoutSubviews()` and
   sets its frame. UIKit may never come to an end there, as with any view that has a subview in place

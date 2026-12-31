@@ -880,6 +880,18 @@ final class HViewTests: XCTestCase {
           size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
       }
     }
+    final class WatchedStack: UIStackView {
+      var widths: [CGFloat] = []
+
+      override func systemLayoutSizeFitting(
+        _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
+        verticalFittingPriority vertical: UILayoutPriority
+      ) -> CGSize {
+        widths.append(bounds.width)
+        return super.systemLayoutSizeFitting(
+          size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
+      }
+    }
     func makeCard(_ label: UILabel) -> Watched {
       let card = Watched()
       label.translatesAutoresizingMaskIntoConstraints = false
@@ -899,6 +911,9 @@ final class HViewTests: XCTestCase {
     let label = makeLabel("words")
     let card = makeCard(label)
     group.addView(card, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let stacked = makeLabel("words")
+    let stack = WatchedStack(arrangedSubviews: [stacked])
+    group.addView(stack, HLinearLayout.LayoutParams(width: wrap, height: wrap))
     // These have nothing that says how large they are.
     let plain = UIView()
     plain.addSubview(UIView())
@@ -912,6 +927,10 @@ final class HViewTests: XCTestCase {
     XCTAssertFalse(card.widths.contains(0), "\(card.widths)")
     XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
     XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)
+    XCTAssertFalse(stack.widths.isEmpty)
+    XCTAssertFalse(stack.widths.contains(0), "\(stack.widths)")
+    XCTAssertEqual(stack.bounds.width, stacked.intrinsicContentSize.width, accuracy: 1)
+    XCTAssertEqual(stack.bounds.height, stacked.intrinsicContentSize.height, accuracy: 1)
     XCTAssertEqual(plain.bounds.size, .zero)
     XCTAssertEqual(hidden.bounds.size, .zero)
     // The room was no size of the card itself.
