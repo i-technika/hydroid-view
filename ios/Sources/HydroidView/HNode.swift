@@ -469,22 +469,17 @@ final class HNode {
       if view.constraints.isEmpty { return ownSize() }
     }
 
-    orderResistance(of: HNode.viewsThatWrap(in: view))
+    orderResistance(of: HNode.viewsWithResistance(in: view))
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
     // than the width, and UIKit may never come to an end if that is required too. It has the width
-    // it is given all the same. So where it does need more, only the required one has the height that
-    // its lines have in that width.
+    // it is given all the same.
     func solve(width: CGFloat?) -> CGSize {
-      func size(_ priority: UILayoutPriority) -> CGSize {
-        view.systemLayoutSizeFitting(
-          CGSize(width: width ?? 0, height: 0), withHorizontalFittingPriority: priority,
-          verticalFittingPriority: .fittingSizeLevel)
-      }
-      guard let width = width else { return size(.fittingSizeLevel) }
-      var fitting = size(HNode.fittingWidth)
-      if fitting.width > width + 0.5 { fitting = size(.required) }
-      return CGSize(width: width, height: fitting.height)
+      let size = view.systemLayoutSizeFitting(
+        CGSize(width: width ?? 0, height: 0),
+        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : HNode.fittingWidth,
+        verticalFittingPriority: .fittingSizeLevel)
+      return CGSize(width: width ?? size.width, height: size.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack. Not each time, as UIKit may crash later, as a
@@ -504,32 +499,38 @@ final class HNode {
     return size == .zero ? originalSize : size
   }
 
-  /// Has no two of the views resist just as much. Either could give way then, and as the lines of
-  /// both wrap for what they get, UIKit may go from one to the other forever as it lays them out. So
-  /// the first of them resists the most, by so little that it is still the same to all others. None
-  /// resists more than the width for which the view is measured, or it would keep to a single line.
+  /// Has no two of the views that wrap their lines resist just as much. Either could give way then,
+  /// and as the lines of both wrap for what they get, UIKit may go from one to the other forever as
+  /// it lays them out. So the first of them resists the most, by so little that it is still the same
+  /// to all others. None of the views resists more than the width for which the one they are in is
+  /// measured. That would be as wide as they need then, and the lines in it have the height for that.
   /// Those that are not among the views any more have what the app gave them again.
-  private func orderResistance(of views: [UIView]) {
+  private func orderResistance(of views: [(view: UIView, wraps: Bool)]) {
     if views.isEmpty && yielding.isEmpty { return }
     let former = yielding
     yielding = []
     // In hundredths, and for each the first one below that may be free.
     var below: [Int: Int] = [:]
-    for view in views {
+    for (view, wraps) in views {
       let now = view.contentCompressionResistancePriority(for: .horizontal)
       let last = Yielding.of(view)
       // It is that of the app if the app has set it since.
       let own = last?.given == now ? last?.own ?? now : now
-      let most = min(own.rawValue, HNode.mostResistance.rawValue)
-      let first = Int((most * 100).rounded())
-      var place = first
-      while let next = below[place], place > 100 { place = next }
-      below[place] = place - 1
-      below[first] = place - 1
-      let given = UILayoutPriority(place == first ? most : Float(place) / 100)
+      let limit = wraps ? HNode.mostResistance : HNode.mostResistanceOfOthers
+      var given = UILayoutPriority(min(own.rawValue, limit.rawValue))
+      if wraps {
+        let first = Int((given.rawValue * 100).rounded())
+        var place = first
+        while let next = below[place], place > 100 { place = next }
+        below[place] = place - 1
+        below[first] = place - 1
+        if place != first { given = UILayoutPriority(Float(place) / 100) }
+      }
       if given != now { view.setContentCompressionResistancePriority(given, for: .horizontal) }
       let next = given == own ? nil : Yielding(view: view, own: own, given: given)
-      objc_setAssociatedObject(view, &yieldingKey, next, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      if last != nil || next != nil {
+        objc_setAssociatedObject(view, &yieldingKey, next, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      }
       if let next = next { yielding.append(next) }
     }
     // Those it does not have any more, unless another node has seen to them since.
@@ -658,16 +659,17 @@ final class HNode {
     }
   }
 
-  /// Those labels and texts that do not scroll, and each `HView` that has a text in it which may have
-  /// more than one line.
-  private static func viewsThatWrap(in view: UIView) -> [UIView] {
-    view.subviews.flatMap { subview -> [UIView] in
+  /// The views in the view, and whether they may wrap their lines: those labels, texts that do not
+  /// scroll, and each `HView` that has a text in it which may have more than one line. Not what is in
+  /// an `HView`, which measures that, or in a control of UIKit.
+  private static func viewsWithResistance(in view: UIView) -> [(view: UIView, wraps: Bool)] {
+    view.subviews.flatMap { subview -> [(view: UIView, wraps: Bool)] in
       if subview is HCellSizer { return [] }
-      if let label = subview as? UILabel { return label.numberOfLines != 1 ? [label] : [] }
-      if let text = subview as? UITextView { return text.isScrollEnabled ? [] : [text] }
-      if subview is HView { return hasLines(subview) ? [subview] : [] }
-      if subview is UIControl && isOfUIKit(type(of: subview)) { return [] }
-      return viewsThatWrap(in: subview)
+      if let label = subview as? UILabel { return [(label, label.numberOfLines != 1)] }
+      if let text = subview as? UITextView { return [(text, !text.isScrollEnabled)] }
+      if subview is HView { return [(subview, hasLines(subview))] }
+      if subview is UIControl && isOfUIKit(type(of: subview)) { return [(subview, false)] }
+      return [(subview, false)] + viewsWithResistance(in: subview)
     }
   }
 
@@ -703,6 +705,9 @@ final class HNode {
 
   /// The highest one that a view which wraps its lines may have against that.
   private static let mostResistance = UILayoutPriority(999.8)
+
+  /// That of one which does not, and is to keep its size next to one that does.
+  private static let mostResistanceOfOthers = UILayoutPriority(999.85)
 
   /// How much less each of those has than the one before, if they have the same.
   private static let resistanceStep: Float = 0.01

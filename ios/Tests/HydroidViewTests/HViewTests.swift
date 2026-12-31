@@ -1356,7 +1356,7 @@ final class HViewTests: XCTestCase {
     }
   }
 
-  /// What is required in a view may not fit in the width it gets. Its lines wrap for that anyway.
+  /// What resists as a required one may not fit in the width. The lines wrap for that anyway.
   func testHasTheLinesOfATextNextToWhatDoesNotFit() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
@@ -1417,9 +1417,17 @@ final class HViewTests: XCTestCase {
     layOut()
     XCTAssertEqual(resistance(), [750, 750, 749.99])
     XCTAssertEqual(last.contentCompressionResistancePriority(for: .horizontal).rawValue, 749.98)
+    // One of a single line keeps it next to those, but gives way to the width as well.
+    let title = makeLabel("words")
+    title.numberOfLines = 1
+    title.setContentCompressionResistancePriority(.required, for: .horizontal)
+    stack.addArrangedSubview(title)
+    layOut()
+    XCTAssertEqual(title.contentCompressionResistancePriority(for: .horizontal).rawValue, 999.85)
     stack.removeFromSuperview()
     XCTAssertEqual(resistance(), [750, 750, 750])
     XCTAssertEqual(last.contentCompressionResistancePriority(for: .horizontal).rawValue, 749.99)
+    XCTAssertEqual(title.contentCompressionResistancePriority(for: .horizontal), .required)
   }
 
   func testHasALabelResistInTheOrderOfTheViewItGoesTo() {
