@@ -215,6 +215,7 @@ open class HViewGroup: HView {
   override func requestLayoutOfContent() {
     for child in node.children where !(child.view is HView) {
       hydroid_view_force_layout(child.handle)
+      child.forgetHeights()
     }
     requestLayout()
   }

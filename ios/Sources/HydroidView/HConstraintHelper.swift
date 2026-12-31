@@ -29,6 +29,7 @@ open class HConstraintHelper: HView {
     didSet {
       hydroid_view_helper_set_referenced_ids(
         node.handle, referencedIds, Int32(referencedIds.count))
+      node.forgetHeights()
     }
   }
 
@@ -118,10 +119,12 @@ open class HFlow: HConstraintHelper {
 
   private func send(_ attr: hydroid_view_flow_attr, _ value: Int32) {
     hydroid_view_flow_set_int(node.handle, attr, value)
+    node.forgetHeights()
   }
 
   private func send(_ attr: hydroid_view_flow_attr, _ value: Float) {
     hydroid_view_flow_set_float(node.handle, attr, value)
+    node.forgetHeights()
   }
 
   /// The way the lines go.

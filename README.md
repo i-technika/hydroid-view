@@ -59,8 +59,24 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   view is hidden or leaves later in that layout.
 - In a view of UIKit a layout has an `intrinsicContentSize`. Until it was laid out once it does not
   know its width, and has the height of lines that do not wrap. It corrects that at once. Set
-  `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start: in a header or
-  footer of a table or a collection view, or for `systemLayoutSizeFitting`.
+  `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start, as for
+  `systemLayoutSizeFitting`.
+- `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`. If there is
+  something in it whose height goes by its width, it is no wider than that, even if something else in
+  it has no room. That is each text that may have more than one line, even if it has only one now, and
+  a view that keeps its proportions, for example. If there is none, it is as wide as all in it needs.
+  So `sizeToFit()` makes a layout higher for a longer text with `numberOfLines = 0`, and wider if all
+  of its texts have `numberOfLines = 1`. A picture that is given a height, or is in an `HTableLayout`
+  or a `UIStackView`, has the same height for each width, so give it a width too if it may be wider
+  than the screen. In the `titleView` of a navigation bar, use labels with a single line, and no
+  `HTableLayout` with a column that may shrink: as in Android, that has no room for it where there is
+  no limit. Call `sizeToFit()` on a layout there after a change of its content, as the bar does not
+  ask for its size again.
+- UIKit does not know of the baselines in a layout. A `UIStackView` goes by its top for
+  `.firstBaseline` and by its bottom for `.lastBaseline`.
+- An `HView` with no size of its own takes all there is with `wrapContent`, as in Android, if there is
+  a limit. Give it a size: in a layout that UIKit asks for its height there is none at first, and the
+  others may get no room when the layout then has that height.
 - A layout works in a `UITableViewCell` or `UICollectionViewCell` that sizes itself on iOS 16 or
   later. Have constraints place it in the `contentView`, or in a view in that. It adds a hidden view
   next to it, which tells UIKit the height for each width, so its own `intrinsicContentSize` has no
@@ -68,6 +84,10 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   which goes by that height. A layout that is the content view itself, as that of a
   `UIContentConfiguration` can be, may have the height for the width before. Put it in a `UIView`
   for that.
+- The same goes for a header or footer that sizes itself, with the layout in the `contentView` of
+  a `UITableViewHeaderFooterView` or in a `UICollectionReusableView`. In a plain
+  `UIView` that is the header of a section, it has the height for the width before. Call
+  `beginUpdates()` and `endUpdates()` of the table after a change of the width then.
 - To take a view with a layout in it to a cell that is shown already, call `removeFromSuperview()`
   on that view first, and `beginUpdates()` and `endUpdates()` of the table or
   `performBatchUpdates(_:)` of the collection view after. Otherwise the cell may keep the height for

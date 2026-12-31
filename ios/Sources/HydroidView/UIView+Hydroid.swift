@@ -66,6 +66,7 @@ extension UIView {
     if !(self is HView) && !(superview is HViewGroup) && requestLayoutOfEnclosingGroup() { return }
     noteHiddenInStacks()
     hydroid_view_request_layout(hydroidNode.handle)
+    hydroidNode.forgetHeights()
   }
 
   /// For a view that is asked for its size next.

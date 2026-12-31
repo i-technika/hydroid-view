@@ -31,6 +31,59 @@ private class Box: HView {
   }
 }
 
+/// Has a height for each width, in points, and is no wider than `most`.
+private class Shaped: UIView {
+  let most: CGFloat
+  let heightFor: (CGFloat) -> CGFloat
+
+  init(most: CGFloat, _ heightFor: @escaping (CGFloat) -> CGFloat) {
+    self.most = most
+    self.heightFor = heightFor
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func sizeThatFits(_ size: CGSize) -> CGSize {
+    let width = min(size.width, most)
+    return CGSize(width: width, height: heightFor(width))
+  }
+}
+
+/// The same as an `HView`.
+private class ShapedHView: HView {
+  let most: CGFloat
+  let heightFor: (CGFloat) -> CGFloat
+
+  init(most: CGFloat, _ heightFor: @escaping (CGFloat) -> CGFloat) {
+    self.most = most
+    self.heightFor = heightFor
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    let scale = pixelScale
+    var width = most
+    if widthSpec.mode == .exactly { width = CGFloat(widthSpec.size) / scale }
+    if widthSpec.mode == .atMost { width = min(CGFloat(widthSpec.size) / scale, most) }
+    setMeasuredDimension(
+      Int32((width * scale).rounded()),
+      heightSpec.mode == .exactly
+        ? heightSpec.size : Int32((heightFor(width) * scale).rounded()))
+  }
+}
+
+/// A picture of 60 by 200 points, among labels.
+private class Icon: UILabel {
+  var size = CGSize(width: 60, height: 200)
+
+  override var intrinsicContentSize: CGSize { size }
+
+  override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+}
+
 /// Does something once, as it is measured.
 private class Acting: Box {
   var action: (() -> Void)?
@@ -302,6 +355,54 @@ private class Rows: NSObject, UITableViewDataSource {
     let cell = UITableViewCell()
     fill(cell.contentView, with: makeContent())
     return cell
+  }
+}
+
+/// A section with a header and a footer that size themselves, each with one view from edge to edge,
+/// in a table and in a collection view.
+@MainActor
+private class Headers: NSObject, UITableViewDataSource, UITableViewDelegate,
+  UICollectionViewDataSource
+{
+  let makeContent: () -> UIView
+
+  init(_ makeContent: @escaping () -> UIView) { self.makeContent = makeContent }
+
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
+
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    UITableViewCell()
+  }
+
+  func tableView(_ table: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+    makeView()
+  }
+
+  func tableView(_ table: UITableView, viewForFooterInSection section: Int) -> UIView? {
+    makeView()
+  }
+
+  private func makeView() -> UIView {
+    let view = UITableViewHeaderFooterView(reuseIdentifier: nil)
+    fill(view.contentView, with: makeContent())
+    return view
+  }
+
+  func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { 1 }
+
+  func collectionView(
+    _ view: UICollectionView, cellForItemAt path: IndexPath
+  ) -> UICollectionViewCell {
+    view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+  }
+
+  func collectionView(
+    _ view: UICollectionView, viewForSupplementaryElementOfKind kind: String, at path: IndexPath
+  ) -> UICollectionReusableView {
+    let header = view.dequeueReusableSupplementaryView(
+      ofKind: kind, withReuseIdentifier: "header", for: path)
+    if header.subviews.isEmpty { fill(header, with: makeContent()) }
+    return header
   }
 }
 
@@ -3114,6 +3215,87 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// They had the height for the width before each time.
+  func testSizesAHeaderAndAFooterForEachNewWidth() {
+    let text = String(repeating: "many words ", count: 20)
+    let widths: [CGFloat] = [300, 500, 300, 500, 200, 300]
+    func heights(in view: UIView, _ current: @escaping () -> [CGFloat]) -> [[CGFloat]] {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 2000))
+      window.addSubview(view)
+      window.isHidden = false
+      return widths.map { width in
+        view.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        runMainQueue()
+        view.layoutIfNeeded()
+        return current()
+      }
+    }
+    func ofTable(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let headers = Headers(makeContent)
+      let table = UITableView(frame: .zero, style: .grouped)
+      table.sectionHeaderHeight = UITableView.automaticDimension
+      table.sectionFooterHeight = UITableView.automaticDimension
+      table.estimatedSectionHeaderHeight = 44
+      table.estimatedSectionFooterHeight = 44
+      table.dataSource = headers
+      table.delegate = headers
+      return heights(in: table) {
+        [table.rectForHeader(inSection: 0).height, table.rectForFooter(inSection: 0).height]
+      }
+    }
+    func ofCollection(_ makeContent: @escaping () -> UIView) -> [[CGFloat]] {
+      let headers = Headers(makeContent)
+      let kinds = [
+        UICollectionView.elementKindSectionHeader, UICollectionView.elementKindSectionFooter,
+      ]
+      let size = NSCollectionLayoutSize(
+        widthDimension: .fractionalWidth(1), heightDimension: .estimated(44))
+      let section = NSCollectionLayoutSection(
+        group: NSCollectionLayoutGroup.vertical(
+          layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)]))
+      section.boundarySupplementaryItems = zip(kinds, [NSRectAlignment.top, .bottom]).map {
+        NSCollectionLayoutBoundarySupplementaryItem(
+          layoutSize: size, elementKind: $0, alignment: $1)
+      }
+      let view = UICollectionView(
+        frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      for kind in kinds {
+        view.register(
+          UICollectionReusableView.self, forSupplementaryViewOfKind: kind,
+          withReuseIdentifier: "header")
+      }
+      view.dataSource = headers
+      return heights(in: view) {
+        kinds.map {
+          view.supplementaryView(forElementKind: $0, at: IndexPath(item: 0, section: 0))?
+            .frame.height ?? 0
+        }
+      }
+    }
+    func check(_ name: String, _ heightsOf: (@escaping () -> UIView) -> [[CGFloat]]) {
+      let expected = heightsOf { self.makeLabel(text) }
+      let columns = heightsOf { self.makeColumn(text) }
+      let cards = heightsOf {
+        let stack = UIStackView(arrangedSubviews: [self.makeColumn(text)])
+        stack.axis = .vertical
+        return stack
+      }
+      XCTAssertGreaterThan(expected[0][0], expected[1][0], name)
+      for (index, width) in widths.enumerated() {
+        for side in 0..<2 {
+          let message = "\(name), \(index): \(width), \(side)"
+          XCTAssertEqual(columns[index][side], expected[index][side], accuracy: 1, message)
+          XCTAssertEqual(cards[index][side], expected[index][side], accuracy: 1, message)
+        }
+      }
+    }
+    check("table", ofTable)
+    check("collection", ofCollection)
+  }
+
   /// A layout with a text for each row, or with the same one in all of them, alone and with others.
   private func makeCellKinds() -> [CellKind] {
     func ownText(_ row: Int) -> String {
@@ -3745,6 +3927,346 @@ final class HViewTests: XCTestCase {
     column.sizeToFit()
     XCTAssertEqual(column.bounds.width, 62 / scale, accuracy: 0.001)
     XCTAssertEqual(column.bounds.height, 32 / scale, accuracy: 0.001)
+  }
+
+  func testHasTheHeightThatFitsALongerText() throws {
+    let column = makeColumn("one")
+    let label = try XCTUnwrap(column.subviews[0] as? UILabel)
+    column.frame.size = column.sizeThatFits(CGSize(width: 150, height: 0))
+    column.frame.size.width = 150
+    column.layoutIfNeeded()
+    label.text = String(repeating: "many words ", count: 20)
+    label.requestLayout()
+    let expected = label.sizeThatFits(CGSize(width: 150, height: 1))
+    column.sizeToFit()
+    XCTAssertEqual(column.bounds.height, expected.height, accuracy: 1)
+    XCTAssertLessThanOrEqual(column.bounds.width, 150)
+    let wide = CGSize(width: 300, height: 40)
+    XCTAssertEqual(
+      column.sizeThatFits(wide).height, label.sizeThatFits(wide).height, accuracy: 1)
+  }
+
+  func testHasTheWidthThatFitsWhatCannotWrap() {
+    let row = HLinearLayout(.horizontal)
+    for _ in 0..<2 {
+      row.addView(Box(60, 30), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    let size = row.sizeThatFits(CGSize(width: 80 / scale, height: 10 / scale))
+    XCTAssertEqual(size.width, 120 / scale, accuracy: 0.001)
+    XCTAssertEqual(size.height, 30 / scale, accuracy: 0.001)
+
+    for (name, layout, labels) in makeRows([makeTitle("icon"), makeTitle("A title of one line")]) {
+      let needed = labels.map { $0.intrinsicContentSize.width }.reduce(0, +)
+      for width in [10, 50, needed - 1] {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertEqual(size.width, needed, accuracy: 1, "\(name) \(width)")
+        XCTAssertEqual(size.height, labels[0].intrinsicContentSize.height, accuracy: 1, name)
+      }
+    }
+  }
+
+  /// They were as wide as all of the text in a line or two.
+  func testIsNoWiderThanItMayBeWhereATextWraps() {
+    let text = String(repeating: "many words ", count: 30)
+    for (name, layout, labels) in makeRows([makeTitle("icon"), makeLabel(text)]) {
+      let icon = labels[0].intrinsicContentSize.width
+      for width in [CGFloat(200), 300] {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertLessThanOrEqual(size.width, width + 0.001, "\(name) \(width)")
+        let least = labels[1].sizeThatFits(CGSize(width: width, height: 0)).height
+        XCTAssertGreaterThanOrEqual(size.height, least - 1, "\(name) \(width)")
+        // Those that give it what the first one leaves.
+        guard name == "weight" || name == "constraint" else { continue }
+        let most = labels[1].sizeThatFits(CGSize(width: width - icon - 1, height: 0)).height
+        XCTAssertLessThanOrEqual(size.height, most + 1, "\(name) \(width)")
+      }
+    }
+
+    // Next to one that is higher than its lines, and to a line that is cut whatever the width is.
+    let row = HLinearLayout(.horizontal)
+    let badge = HFrameLayout()
+    badge.addView(makeTitle("much too long"), HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    row.addView(badge, HLinearLayout.LayoutParams(width: 60, height: 6000))
+    row.addView(makeLabel(text), HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    let size = row.sizeThatFits(CGSize(width: 300, height: 0))
+    XCTAssertEqual(size.width, 300, accuracy: 0.001)
+    XCTAssertEqual(size.height, 6000 / scale, accuracy: 0.001)
+  }
+
+  /// It was as wide as the text in a single line from the second time on, if the icon next to it is
+  /// higher than its lines.
+  func testHasTheSameSizeThatFitsAfterItWasLaidOut() {
+    func check(_ name: String, _ layout: HViewGroup) {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+      window.addSubview(layout)
+      window.isHidden = false
+      for (index, width) in [CGFloat(300), 300, 340, 300, 300].enumerated() {
+        let size = layout.sizeThatFits(CGSize(width: width, height: 0))
+        XCTAssertLessThanOrEqual(size.width, width + 0.001, "\(name) \(index)")
+        XCTAssertEqual(size.height, 200, accuracy: 1, "\(name) \(index)")
+        layout.frame = CGRect(origin: .zero, size: size)
+        layout.layoutIfNeeded()
+      }
+    }
+    let text = String(repeating: "many words ", count: 6)
+    for (name, layout, _) in makeRows([Icon(), makeLabel(text)]) { check(name, layout) }
+    let views: [UIView] = [
+      Shaped(most: 1000) { 15_000 / max($0, 1) }, ShapedHView(most: 1000) { 15_000 / max($0, 1) },
+    ]
+    for (index, view) in views.enumerated() {
+      let row = HLinearLayout(.horizontal)
+      row.addView(Icon(), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      row.addView(view, HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+      check("own \(index)", row)
+    }
+  }
+
+  /// One that is less high for less width had all of its own size.
+  func testKeepsAPictureInTheWidthItMayHave() {
+    let pictures: [UIView] = [
+      Shaped(most: 1200) { $0 * 2 / 3 }, ShapedHView(most: 1200) { $0 * 2 / 3 },
+    ]
+    for (index, picture) in pictures.enumerated() {
+      let column = HLinearLayout(.vertical)
+      column.addView(picture, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      var expected = CGSize(width: 300, height: 200)
+      for hasCaption in [false, true] {
+        if hasCaption {
+          let caption = makeTitle("one")
+          column.addView(caption, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+          expected.height += caption.intrinsicContentSize.height
+        }
+        for _ in 0..<2 {
+          let size = column.sizeThatFits(CGSize(width: 300, height: 0))
+          XCTAssertEqual(size.width, expected.width, accuracy: 1, "\(index) \(hasCaption)")
+          XCTAssertEqual(size.height, expected.height, accuracy: 1, "\(index) \(hasCaption)")
+          column.frame = CGRect(origin: .zero, size: size)
+          column.layoutIfNeeded()
+        }
+      }
+    }
+  }
+
+  /// What it had for other widths with the content of before still counted.
+  func testHasTheWidthOfItsContentOfNow() {
+    func check(_ name: String, _ change: (HLinearLayout, UILabel, UILabel) -> Void) {
+      func make() -> (HLinearLayout, UILabel, UILabel) {
+        let column = HLinearLayout(.vertical)
+        let title = makeTitle("a title that needs some room")
+        let more = makeTitle("one more line below it that needs more room than the title does")
+        column.addView(title, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        column.addView(more, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        return (column, title, more)
+      }
+      let least = CGSize(width: 100, height: 0)
+      for isGone in [false, true] {
+        let (column, title, more) = make()
+        if isGone { more.visibility = .gone }
+        _ = column.sizeThatFits(least)
+        change(column, title, more)
+        let (fresh, freshTitle, freshMore) = make()
+        if isGone { freshMore.visibility = .gone }
+        change(fresh, freshTitle, freshMore)
+        let expected = fresh.sizeThatFits(least)
+        XCTAssertGreaterThan(expected.width, 150, name)
+        XCTAssertEqual(column.sizeThatFits(least), expected, "\(name), \(isGone)")
+      }
+    }
+    check("visible") { _, _, more in more.visibility = .visible }
+    check("gone") { _, _, more in more.visibility = .gone }
+    check("removed") { _, _, more in more.removeFromSuperview() }
+    check("padding") { column, _, _ in column.setPadding(30, 30, 30, 30) }
+    check("horizontal") { column, _, _ in column.orientation = .horizontal }
+    check("font") { column, title, _ in
+      title.font = .systemFont(ofSize: 30)
+      column.setNeedsLayout()
+    }
+    // One that is gone in a layout in a view of UIKit has no room.
+    let inner = HLinearLayout(.vertical)
+    let title = makeTitle("a title that needs some room")
+    let text = makeLabel(String(repeating: "many words ", count: 6))
+    inner.addView(title, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    inner.addView(text, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    text.visibility = .gone
+    let card = UIView()
+    fill(card, with: inner)
+    let outer = HLinearLayout(.vertical)
+    outer.addView(card, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let width = outer.sizeThatFits(CGSize(width: 100, height: 0)).width
+    XCTAssertEqual(width, title.intrinsicContentSize.width, accuracy: 1)
+  }
+
+  /// The core does nothing for a request in a layout, so it does not measure the view again.
+  func testKeepsAPictureThatAsksInItsMeasureInTheWidthItMayHave() {
+    final class Restless: ShapedHView {
+      override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+        super.onMeasure(widthSpec, heightSpec)
+        requestLayout()
+      }
+    }
+    let column = HLinearLayout(.vertical)
+    let picture = Restless(most: 1200) { $0 * 2 / 3 }
+    column.addView(picture, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    for width in [CGFloat(300), 300, 340, 300] {
+      let size = column.sizeThatFits(CGSize(width: width, height: 0))
+      XCTAssertEqual(size.width, width, accuracy: 1)
+      XCTAssertEqual(size.height, width * 2 / 3, accuracy: 1)
+      column.frame = CGRect(origin: .zero, size: size)
+      column.layoutIfNeeded()
+    }
+  }
+
+  /// The layout is not measured again for what is gone in it, so nothing tells of its height. The
+  /// picture itself has the same one for each width, and only the layout keeps its proportions.
+  func testKeepsAPictureInItsWidthAsWhatIsGoneAsks() {
+    let changes: [(String, (UILabel, UILabel) -> Void)] = [
+      ("gone", { label, _ in label.visibility = .gone }), ("id", { label, _ in label.viewId += 1 }),
+      ("in a group", { _, inner in inner.requestLayout() }),
+    ]
+    for (name, change) in changes {
+      let layout = HConstraintLayout()
+      let params = HConstraintLayout.LayoutParams(width: wrap, height: 0)
+      params.startToStart = HConstraintLayout.LayoutParams.parentId
+      params.topToTop = HConstraintLayout.LayoutParams.parentId
+      params.dimensionRatio = "3:2"
+      let picture = Icon()
+      picture.size = CGSize(width: 1200, height: 800)
+      layout.addView(picture, params)
+      let label = makeLabel("one")
+      label.viewId = 100
+      let group = HLinearLayout(.vertical)
+      let inner = makeLabel("one")
+      group.addView(inner, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      for view in [label, group] {
+        layout.addView(view, HConstraintLayout.LayoutParams(width: wrap, height: wrap))
+        view.visibility = .gone
+      }
+      for time in 0..<4 {
+        let size = layout.sizeThatFits(CGSize(width: 300, height: 0))
+        XCTAssertEqual(size.width, 300, accuracy: 1, "\(name), \(time)")
+        XCTAssertEqual(size.height, 200, accuracy: 1, "\(name), \(time)")
+        layout.frame = CGRect(origin: .zero, size: size)
+        layout.layoutIfNeeded()
+        change(label, inner)
+      }
+    }
+  }
+
+  private func makeTitle(_ text: String) -> UILabel {
+    let label = makeLabel(text)
+    label.numberOfLines = 1
+    return label
+  }
+
+  /// Two views next to each other, in each kind of layout.
+  private func makeRows(
+    _ make: @autoclosure () -> [UILabel]
+  ) -> [(name: String, layout: HViewGroup, labels: [UILabel])] {
+    var rows: [(name: String, layout: HViewGroup, labels: [UILabel])] = []
+    func add(_ name: String, _ layout: HViewGroup, _ fill: ([UILabel]) -> Void) {
+      let labels = make()
+      fill(labels)
+      rows.append((name, layout, labels))
+    }
+    let linear = HLinearLayout(.horizontal)
+    add("linear", linear) { labels in
+      for label in labels {
+        linear.addView(label, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      }
+    }
+    let weighted = HLinearLayout(.horizontal)
+    add("weight", weighted) { labels in
+      weighted.addView(labels[0], HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      weighted.addView(labels[1], HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    }
+    let relative = HRelativeLayout()
+    add("relative", relative) { labels in
+      labels[0].viewId = HView.generateViewId()
+      relative.addView(labels[0], HRelativeLayout.LayoutParams(width: wrap, height: wrap))
+      let next = HRelativeLayout.LayoutParams(width: wrap, height: wrap)
+      next.addRule(.endOf, labels[0].viewId)
+      relative.addView(labels[1], next)
+    }
+    let grid = HGridLayout()
+    add("grid", grid) { labels in
+      grid.columnCount = 2
+      labels.forEach(grid.addSubview)
+    }
+    let table = HTableLayout()
+    add("table", table) { labels in
+      let row = HTableRow()
+      labels.forEach(row.addSubview)
+      table.addSubview(row)
+      // As in Android it would have no width at all where there is no limit.
+      table.setColumnShrinkable(1, labels[1].numberOfLines != 1)
+    }
+    let constraint = HConstraintLayout()
+    add("constraint", constraint) { labels in
+      typealias Params = HConstraintLayout.LayoutParams
+      for label in labels { label.viewId = HView.generateViewId() }
+      let first = Params(width: wrap, height: wrap)
+      first.startToStart = Params.parentId
+      first.topToTop = Params.parentId
+      constraint.addView(labels[0], first)
+      let next = Params(width: wrap, height: wrap)
+      next.constrainedWidth = true
+      next.startToEnd = labels[0].viewId
+      next.endToEnd = Params.parentId
+      next.topToTop = Params.parentId
+      constraint.addView(labels[1], next)
+    }
+    let frame = HFrameLayout()
+    add("stack", frame) { labels in
+      frame.addView(
+        UIStackView(arrangedSubviews: labels), HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    }
+    return rows
+  }
+
+  func testHasTheHeightOfItsTextAsTheHeaderOfATable() throws {
+    let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    window.addSubview(table)
+    window.isHidden = false
+    let row = HLinearLayout(.horizontal)
+    let label = makeLabel("one")
+    row.addView(Box(120, 60), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.addView(label, HLinearLayout.LayoutParams(width: 0, height: wrap, weight: 1))
+    row.frame.size.width = 300
+    for (count, width) in [(1, 300), (20, 300), (40, 300), (40, 200), (20, 300)] {
+      label.text = String(repeating: "many words ", count: count)
+      label.requestLayout()
+      table.frame.size.width = CGFloat(width)
+      row.frame.size.width = CGFloat(width)
+      row.sizeToFit()
+      table.tableHeaderView = row
+      table.layoutIfNeeded()
+      let room = CGSize(width: CGFloat(width) - 120 / scale, height: 0)
+      let expected = max(label.sizeThatFits(room).height, 60 / scale)
+      XCTAssertEqual(row.bounds.height, expected, accuracy: 1, "\(count) \(width)")
+      XCTAssertLessThanOrEqual(row.bounds.width, CGFloat(width) + 0.001, "\(count) \(width)")
+    }
+  }
+
+  func testHasRoomInANavigationBar() {
+    let rows = makeRows([makeTitle("ti"), makeTitle("A title of one line")])
+    for (name, row, labels) in rows {
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+      let screen = UIViewController()
+      let item = HLinearLayout(.horizontal)
+      item.addSubview(makeLabel("it"))
+      screen.navigationItem.titleView = row
+      screen.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: item)
+      window.rootViewController = UINavigationController(rootViewController: screen)
+      window.isHidden = false
+      window.layoutIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+      window.layoutIfNeeded()
+      for label in labels {
+        XCTAssertEqual(label.bounds.width, label.intrinsicContentSize.width, accuracy: 1, name)
+      }
+      window.rootViewController = nil
+    }
   }
 
   func testTakesASizeThatIsLargerThanThereIsRoomFor() {
