@@ -127,9 +127,11 @@ void View::setResolvedPadding(Int left, Int top, Int right, Int bottom) {
 void View::setLayoutDirection(LayoutDirection direction) {
   if (direction == rawDirection_) return;
   rawDirection_ = direction;
+  OneRequest request(*this);
   resetRtlProperties();
   resolveRtlPropertiesIfNeeded();
   requestLayout();
+  request.done();
 }
 
 void View::setInheritedLayoutDirection(LayoutDirection direction) {
@@ -137,12 +139,14 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
   if (direction == rootDirection_ && direction == direction_) return;
   rootDirection_ = direction;
   if (parent_ || !isLayoutDirectionInherited()) return;
+  OneRequest request(*this);
   resetRtlProperties();
   resolveRtlPropertiesIfNeeded();
   // All of them, as Android does for a change that comes from the platform: a group may have its
   // children elsewhere now and still be as large.
   forceLayoutOfTree(*this);
   requestLayout();
+  request.done();
 }
 
 void View::setLocaleLayoutDirection(LayoutDirection direction) { localeDirection = direction; }
@@ -322,7 +326,7 @@ void View::requestLayout() {
   if (!parent_) {
     onlyMeasured_ = false;
     // The platform hears of it once the layout is done, if that has not seen to it.
-    if (!LayoutRequests::of(*this)) onRootLayoutRequested();
+    if (!LayoutRequests::of(*this)) tellPlatform();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {
@@ -343,9 +347,36 @@ void View::requestLayout() {
     }
     if (std::exchange(root->onlyMeasured_, false)) {
       if (root->forceLayout_) root->clearMeasureCache();
-      root->onRootLayoutRequested();
+      root->tellPlatform();
     }
   }
+}
+
+void View::tellPlatform() {
+  if (holdsRequests_) {
+    hasHeldRequest_ = true;
+  } else {
+    onRootLayoutRequested();
+  }
+}
+
+View::OneRequest::OneRequest(View& view) : root_(&view) {
+  while (root_->parent_) root_ = root_->parent_;
+  if (std::exchange(root_->holdsRequests_, true)) root_ = nullptr;
+}
+
+View::OneRequest::~OneRequest() {
+  if (!root_) return;
+  root_->holdsRequests_ = false;
+  // As after a measure() that failed.
+  if (std::exchange(root_->hasHeldRequest_, false)) root_->onlyMeasured_ = true;
+}
+
+void View::OneRequest::done() {
+  if (!root_) return;
+  View& root = *std::exchange(root_, nullptr);
+  root.holdsRequests_ = false;
+  if (std::exchange(root.hasHeldRequest_, false)) root.onRootLayoutRequested();
 }
 
 void View::forceLayout() {

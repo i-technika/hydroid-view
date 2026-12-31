@@ -560,6 +560,75 @@ TYPED_TEST(ViewGroupThatIsMeasuredAtOnce, HasTheChildrenItGets) {
   EXPECT_EQ(second.getWidth(), 50);
 }
 
+// Belongs to a platform that measures and lays out as it is asked, or to one that waits with that.
+class Direct : public FrameLayout {
+ public:
+  bool isDirect = false;
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override {
+    ++requests;
+    if (isDirect) measureAndLayout(*this, 100, 50);
+  }
+};
+
+// A row as large as its params say, with a view that has a margin at its start.
+class RowWithMargin {
+ public:
+  LinearLayout row;
+  TestView view{10, 10};
+
+  RowWithMargin() {
+    const auto params = std::make_shared<LinearLayout::LayoutParams>(10, 10);
+    params->setMarginStart(20);
+    row.addView(&view, -1, params);
+  }
+
+  static std::shared_ptr<FrameLayout::LayoutParams> size() {
+    return std::make_shared<FrameLayout::LayoutParams>(60, 20);
+  }
+};
+
+TEST(View, IsLaidOutOnceWithItsNewDirectionInAll) {
+  for (const bool isInherited : {false, true}) {
+    for (const bool isDirect : {false, true}) {
+      Direct root;
+      RowWithMargin inner;
+      root.addView(&inner.row, -1, RowWithMargin::size());
+      measureAndLayout(root, 100, 50);
+      EXPECT_EQ(frameOf(inner.view), (Frame{20, 0, 30, 10}));
+      root.requests = 0;
+      root.isDirect = isDirect;
+      if (isInherited) {
+        root.setInheritedLayoutDirection(LayoutDirection::Rtl);
+      } else {
+        root.setLayoutDirection(LayoutDirection::Rtl);
+      }
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 100, 50);
+      EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+    }
+  }
+}
+
+TEST(ViewGroup, LaysOutAChildWithTheDirectionItGetsInAll) {
+  for (const bool isDirect : {false, true}) {
+    Direct root;
+    root.setLayoutDirection(LayoutDirection::Rtl);
+    LinearLayout group;
+    RowWithMargin inner;
+    group.addView(&inner.row, -1, std::make_shared<LinearLayout::LayoutParams>(60, 20));
+    measureAndLayout(group, 60, 20);
+    EXPECT_EQ(frameOf(inner.view), (Frame{20, 0, 30, 10}));
+    measureAndLayout(root, 100, 50);
+    root.isDirect = isDirect;
+    root.addView(&group, -1, RowWithMargin::size());
+    measureAndLayout(root, 100, 50);
+    EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+  }
+}
+
 TEST(ViewGroup, FailsForNoParams) {
   class Picky : public FrameLayout {
    protected:
