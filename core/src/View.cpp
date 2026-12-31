@@ -91,11 +91,14 @@ void View::setVisibility(Visibility visibility) {
   if (visibility == visibility_) return;
   const bool goneChanged = visibility == Visibility::Gone || visibility_ == Visibility::Gone;
   visibility_ = visibility;
-  onVisibilityChanged();
-  if (!goneChanged) return;
-  // Before the platform hears of it, which may measure the parent at once.
-  if (parent_) parent_->onChildGoneChanged(*this);
-  requestLayout();
+  if (!goneChanged) return onVisibilityChanged();
+  requestOnce([this] {
+    // Before the platform hears of it, which may measure the parent at once.
+    if (parent_) parent_->onChildGoneChanged(*this);
+    // First, as it is not to be left out if the other one throws.
+    requestLayout();
+    onVisibilityChanged();
+  });
 }
 
 void View::setMinimumWidth(int32_t width) {
@@ -175,8 +178,10 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
     resetRtlProperties();
     resolveRtlPropertiesIfNeeded();
     // All of them, as Android does for a change that comes from the platform: a group may have its
-    // children elsewhere now and still be as large.
-    forceLayoutOfTree(*this);
+    // children elsewhere now and still be as large. Not before the next measure(), as a layout()
+    // that is running would leave some with a request that is never done with, and those in them
+    // would not be heard any more.
+    forceTree_ = true;
     requestLayout();
   });
 }
@@ -221,6 +226,7 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
   onlyMeasured_ = false;
   if (!LayoutRequests::isStillNew(*this)) addedInLayout_ = 0;
+  if (std::exchange(forceTree_, false) && !parent_) forceLayoutOfTree(*this);
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;

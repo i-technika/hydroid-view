@@ -646,6 +646,94 @@ TYPED_TEST(LayoutPassTest, LaysOutAChildThatIsAddedInALayout) {
   }
 }
 
+TEST(LayoutPass, LetsAChildThatHasLeftAFrameGoElsewhere) {
+  for (const bool isDestroyed : {false, true}) {
+    Tree<FrameLayout> tree({1, 2, 3});
+    ViewGroup other;
+    ActingView* const gone = tree.views[0].get();
+    gone->act(When::Measure, 1, [&] { tree.root.removeView(gone); });
+    tree.views[2]->act(When::Measure, 1, [&] {
+      if (isDestroyed) return tree.destroy(gone);
+      gone->setLayoutParams(std::make_shared<LayoutParams>(1, 1));
+      other.addView(gone);
+    });
+    tree.run();
+    EXPECT_EQ(tree.root.getChildCount(), 2);
+    if (!isDestroyed) {
+      EXPECT_EQ(gone->measureCount, 1);
+    }
+  }
+}
+
+// Belongs to a platform that lays out as it is asked.
+class AtOnce : public FrameLayout {
+ public:
+  bool isReady = true;
+
+  void run() { measureAndLayout(*this, MeasureSpec::atMost(200), MeasureSpec::atMost(300)); }
+
+ protected:
+  void onRootLayoutRequested() override {
+    if (isReady) run();
+  }
+};
+
+TYPED_TEST(LayoutPassTest, LetsAChildMoveTheLayoutToATreeThatIsLaidOutAtOnce) {
+  const auto size = [] {
+    return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+  };
+  for (int call = 1; call <= 2; ++call) {
+    for (size_t actor = 0; actor < 3; ++actor) {
+      SCOPED_TRACE("measure " + std::to_string(call) + ", child " + std::to_string(actor));
+      AtOnce from;
+      AtOnce to;
+      Tree<TypeParam> tree({1, 2, 3});
+      from.isReady = false;
+      from.addView(&tree.root, -1, size());
+      tree.views[actor]->act(When::Measure, call, [&] {
+        from.removeView(&tree.root);
+        to.addView(&tree.root, -1, size());
+      });
+      from.run();
+      if (!tree.views[actor]->hasActed()) continue;
+      EXPECT_EQ(tree.root.getParent(), &to);
+
+      tree.root.requestLayout();
+      for (const auto& view : tree.views) view->requestLayout();
+      to.run();
+      Tree<TypeParam> fresh({1, 2, 3});
+      fresh.run();
+      EXPECT_EQ(tree.frames(), fresh.frames());
+    }
+  }
+}
+
+TEST(LayoutPass, AddsAViewBeforeALayoutThatChangesTheTree) {
+  for (const bool addsElsewhere : {false, true}) {
+    SCOPED_TRACE(addsElsewhere);
+    AtOnce root;
+    ActingView first(1);
+    ActingView second(2);
+    ActingView added(3);
+    ViewGroup other;
+    root.addView(&first);
+    root.addView(&second);
+    root.isReady = false;
+    first.requestLayout();
+    root.isReady = true;
+    first.act(When::Layout, 1, [&] {
+      if (!addsElsewhere) return root.removeView(&second);
+      if (!added.getParent()) other.addView(&added);
+    });
+    root.addView(&added, 2);
+    EXPECT_TRUE(first.hasActed());
+    EXPECT_EQ(added.getParent(), &root);
+    EXPECT_EQ(root.indexOfChild(&added), addsElsewhere ? 2 : 1);
+    EXPECT_EQ(other.getChildCount(), 0);
+    EXPECT_GT(added.getHeight(), 0);
+  }
+}
+
 class Row : public LinearLayout {
  public:
   explicit Row(const std::vector<View*>& views) {
@@ -739,6 +827,99 @@ TEST(LayoutPass, RequestsNoLayoutForAViewThatHasNoneToWaitFor) {
     measureAndLayout(row, 200, 100);
     EXPECT_EQ(asking->getWidth(), 90);
   }
+}
+
+// All of it is measured again then, and nothing in it is left with a request that is never done
+// with.
+TEST(LayoutPass, HearsOfAViewAfterTheRootGetsItsDirectionMeanwhile) {
+  class Root : public Row {
+   public:
+    using Row::Row;
+    std::function<void()> inMeasure, beforeLayout, afterLayout;
+
+   protected:
+    void onMeasure(MeasureSpec width, MeasureSpec height) override {
+      Row::onMeasure(width, height);
+      act(inMeasure);
+    }
+    void onLayout(bool changed, Int left, Int top, Int right, Int bottom) override {
+      act(beforeLayout);
+      Row::onLayout(changed, left, top, right, bottom);
+      act(afterLayout);
+    }
+
+   private:
+    static void act(std::function<void()>& action) {
+      if (action) std::exchange(action, nullptr)();
+    }
+  };
+  for (const auto when : {&Root::inMeasure, &Root::beforeLayout, &Root::afterLayout}) {
+    SCOPED_TRACE(when == &Root::inMeasure ? "measure" : "layout");
+    ActingView view(1);
+    LinearLayout group;
+    const auto params = std::make_shared<LinearLayout::LayoutParams>(
+        LayoutParams(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+    params->setMarginStart(20);
+    group.addView(&view, -1, params);
+    Root root({&group});
+    group.setLayoutParams(
+        std::make_shared<LinearLayout::LayoutParams>(LayoutParams(LayoutParams::kMatchParent, 50)));
+    measureAndLayout(root, 200, 100);
+    EXPECT_EQ(frameOf(view), (Frame{20, 0, 30, 5}));
+
+    root.*when = [&] { root.setInheritedLayoutDirection(LayoutDirection::Rtl); };
+    root.requestLayout();
+    root.requests = 0;
+    measureAndLayout(root, 200, 100);
+    EXPECT_GE(root.requests, 1);
+    measureAndLayout(root, 200, 100);
+    EXPECT_EQ(frameOf(view), (Frame{170, 0, 180, 5}));
+
+    root.requests = 0;
+    view.wantedWidth = 50;
+    view.requestLayout();
+    EXPECT_EQ(root.requests, 1);
+    measureAndLayout(root, 200, 100);
+    EXPECT_EQ(frameOf(view), (Frame{130, 0, 180, 5}));
+  }
+}
+
+TEST(LayoutPass, HearsOfAGroupThatThrowsAsItIsShown) {
+  class Throwing : public FrameLayout {
+   public:
+    std::function<void()> action;
+
+   protected:
+    void onVisibilityChanged() override {
+      if (action) std::exchange(action, nullptr)();
+    }
+  };
+  ActingView asking(1);
+  Throwing group;
+  group.addView(
+      &asking, -1,
+      std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent));
+  Row row({&group});
+  group.setVisibility(Visibility::Gone);
+  row.layOutFirst();
+  measureAndLayout(row, 200, 100);
+  row.requests = 0;
+  group.action = [&] {
+    // The platform is not to lay out before the group has done what it does.
+    EXPECT_EQ(row.requests, 0);
+    throw std::runtime_error("It fails");
+  };
+  EXPECT_THROW(group.setVisibility(Visibility::Visible), std::runtime_error);
+  EXPECT_EQ(group.getVisibility(), Visibility::Visible);
+  EXPECT_EQ(row.requests, 1);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 10);
+
+  asking.wantedWidth = 90;
+  asking.requestLayout();
+  EXPECT_EQ(row.requests, 2);
+  measureAndLayout(row, 200, 100);
+  EXPECT_EQ(asking.getWidth(), 90);
 }
 
 TEST(LayoutPass, ForgetsTheRequestOfAViewThatIsDestroyed) {

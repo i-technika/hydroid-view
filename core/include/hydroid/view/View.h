@@ -138,6 +138,8 @@ class View {
   // gave may be an old one now. During layout() it only comes at the end, for the requests that are
   // not lost, as requestLayout() has it. As Android, the platform can call both at once then, but
   // has to wait with it for its next frame if that happens again, as a view may ask every time.
+  // A view that is destroyed in a parent asks as well, and C++ ends the program if this throws
+  // then.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -197,6 +199,8 @@ class View {
   // The same for measure(), but nothing has requested it, so a request in the view still goes on to
   // its parent.
   bool forceMeasure_ = false;
+  // The next measure() of this root is to measure all that is in it.
+  bool forceTree_ = false;
   // The next request matters even if this view has one already: measure() is done or has failed and
   // layout() is not, or the view has left its parent with it. The platform has to hear of it then
   // if this is a root, and any other view has to forget the sizes it was measured for since.

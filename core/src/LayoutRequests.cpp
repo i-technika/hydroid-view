@@ -141,6 +141,11 @@ void LayoutRequests::requestAgain() {
       if (view == &root_) break;
     }
   }
+  // The root has another direction since, and what has its place already is where the old one had
+  // it.
+  if (finished_ && root_.forceTree_ && !root_.parent_ && !hasRequestOf(root_)) {
+    views_.push_back(&root_);
+  }
   // Before the requests, as the platform may lay out at once.
   if (finished_ && !isSecond_ && !root_.parent_) {
     root_.askedByLayout_ =

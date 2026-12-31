@@ -4,8 +4,6 @@
 
 #include "hydroid/view/FrameLayout.h"
 
-#include <algorithm>
-
 #include "PlacedChildren.h"
 #include "hydroid/view/Gravity.h"
 
@@ -37,16 +35,11 @@ bool FrameLayout::checkLayoutParams(const view::LayoutParams& params) const {
   return dynamic_cast<const LayoutParams*>(&params) != nullptr;
 }
 
-void FrameLayout::onViewRemoved(View& child) {
-  std::replace(matchParentChildren_.begin(), matchParentChildren_.end(), &child,
-               static_cast<View*>(nullptr));
-}
-
 void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   // Those that want the size of a parent which has none yet are measured again when it does.
   const bool measureMatchParentChildren = widthSpec.mode() != MeasureSpec::Mode::Exactly ||
                                           heightSpec.mode() != MeasureSpec::Mode::Exactly;
-  matchParentChildren_.clear();
+  PlacedChildren matchParentChildren(*this, {});
 
   Int maxWidth, maxHeight;
   int32_t childState = 0;
@@ -54,28 +47,30 @@ void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     View& child = *getChildAt(i);
     if (!measureAllChildren_ && child.getVisibility() == Visibility::Gone) continue;
     measureChildWithMargins(child, widthSpec, 0, heightSpec, 0);
-    // It may have gone to a parent of another kind, which Android would fail for.
-    if (!checkLayoutParams(*child.getLayoutParams())) continue;
+    // It may have gone, also to a parent of another kind, which Android would fail for.
+    if (child.getParent() != this) continue;
     const LayoutParams& params = paramsOf(child);
     maxWidth = max(maxWidth, child.getMeasuredWidth() + params.leftMargin + params.rightMargin);
     maxHeight = max(maxHeight, child.getMeasuredHeight() + params.topMargin + params.bottomMargin);
     childState |= child.getMeasuredState();
     if (measureMatchParentChildren && (params.width == LayoutParams::kMatchParent ||
                                        params.height == LayoutParams::kMatchParent)) {
-      matchParentChildren_.push_back(&child);
+      matchParentChildren.add(child);
     }
   }
 
-  const Int horizontalPadding = getPaddingLeft() + getPaddingRight();
-  const Int verticalPadding = getPaddingTop() + getPaddingBottom();
+  // As Android has the padding of the foreground at least, which is 0 where there is none. The
+  // children were measured above with what the padding is.
+  const Int horizontalPadding = max(0, getPaddingLeft()) + max(0, getPaddingRight());
+  const Int verticalPadding = max(0, getPaddingTop()) + max(0, getPaddingBottom());
   maxWidth = max(maxWidth + horizontalPadding, getSuggestedMinimumWidth());
   maxHeight = max(maxHeight + verticalPadding, getSuggestedMinimumHeight());
   setMeasuredDimension(resolveSizeAndState(maxWidth, widthSpec, childState),
                        resolveSizeAndState(maxHeight, heightSpec, Int(childState) << 16));
 
   // A single one has set the size itself.
-  if (matchParentChildren_.size() < 2) return;
-  for (View* child : matchParentChildren_) {
+  if (matchParentChildren.size() < 2) return;
+  for (View* child : matchParentChildren) {
     if (!child) continue;
     const LayoutParams& params = paramsOf(*child);
     const Int horizontal = horizontalPadding + params.leftMargin + params.rightMargin;
@@ -90,10 +85,10 @@ void FrameLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 }
 
 void FrameLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
-  const Int parentLeft = getPaddingLeft();
-  const Int parentRight = right - left - getPaddingRight();
-  const Int parentTop = getPaddingTop();
-  const Int parentBottom = bottom - top - getPaddingBottom();
+  const Int parentLeft = max(0, getPaddingLeft());
+  const Int parentRight = right - left - max(0, getPaddingRight());
+  const Int parentTop = max(0, getPaddingTop());
+  const Int parentBottom = bottom - top - max(0, getPaddingBottom());
 
   const PlacedChildren children(*this);
   for (int32_t i = 0; i < children.size(); ++i) {
