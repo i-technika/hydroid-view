@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -1160,29 +1161,27 @@ final class HViewTests: XCTestCase {
   }
 
   /// What is required in a view does not fit in no size, which UIKit may not come to an end with.
-  func testDoesNotHoldNewViewsToNoSizeAsTheyAreMeasured() {
+  func testHasRoomInNewViewsAsTheyAreMeasured() {
     final class Watched: UIView {
-      var isHeld: [Bool] = []
-      var sizes: Set<CGFloat> = []
-      override var bounds: CGRect { didSet { sizes.insert(bounds.width) } }
+      var sizes: [CGSize] = []
 
       override func systemLayoutSizeFitting(
         _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
         verticalFittingPriority vertical: UILayoutPriority
       ) -> CGSize {
-        isHeld.append(translatesAutoresizingMaskIntoConstraints)
+        sizes.append(bounds.size)
         return super.systemLayoutSizeFitting(
           size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
       }
     }
     final class WatchedStack: UIStackView {
-      var isHeld: [Bool] = []
+      var sizes: [CGSize] = []
 
       override func systemLayoutSizeFitting(
         _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
         verticalFittingPriority vertical: UILayoutPriority
       ) -> CGSize {
-        isHeld.append(translatesAutoresizingMaskIntoConstraints)
+        sizes.append(bounds.size)
         return super.systemLayoutSizeFitting(
           size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
       }
@@ -1190,7 +1189,6 @@ final class HViewTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
     let group = HLinearLayout(.vertical)
-    // Not in the safe area, for which they would be measured once more.
     group.frame = CGRect(x: 0, y: 100, width: 200, height: 700)
     let label = makeLabel("words")
     let card = Watched()
@@ -1207,30 +1205,51 @@ final class HViewTests: XCTestCase {
     hidden.visibility = .gone
     window.addSubview(group)
     window.layoutIfNeeded()
-    XCTAssertFalse(card.isHeld.isEmpty)
-    XCTAssertFalse(card.isHeld.contains(true))
+    for sizes in [card.sizes, stack.sizes] {
+      XCTAssertFalse(sizes.isEmpty)
+      XCTAssertFalse(sizes.contains(.zero))
+    }
     XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
     XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)
-    // An animation begins with the size it had.
-    XCTAssertEqual(card.sizes.subtracting([0]), [card.bounds.width])
-    XCTAssertFalse(stack.isHeld.isEmpty)
-    XCTAssertFalse(stack.isHeld.contains(true))
     XCTAssertEqual(stack.bounds.width, stacked.intrinsicContentSize.width, accuracy: 1)
     XCTAssertEqual(stack.bounds.height, stacked.intrinsicContentSize.height, accuracy: 1)
     XCTAssertEqual(plain.bounds.size, .zero)
     XCTAssertEqual(hidden.bounds.size, .zero)
-    for view in [card, stack, plain, hidden] as [UIView] {
-      XCTAssertTrue(view.translatesAutoresizingMaskIntoConstraints)
-    }
     // It has its place now.
-    card.isHeld = []
+    let size = card.bounds.size
+    card.sizes = []
     card.requestLayout()
     window.layoutIfNeeded()
-    XCTAssertFalse(card.isHeld.contains(false))
+    XCTAssertEqual(Set(card.sizes.map { $0.width }), [size.width])
+  }
+
+  /// The size it is measured with is not the one that an animation begins with.
+  func testAnimatesANewViewFromNoSize() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    var kinds: [(String, (@escaping () -> Void) -> Void)] = [
+      ("duration", { UIView.animate(withDuration: 0.5, animations: $0) })
+    ]
+    if #available(iOS 18, *) {
+      kinds.append(("SwiftUI", { UIView.animate(.linear(duration: 0.5), changes: $0) }))
+    }
+    for (kind, animate) in kinds {
+      let group = HLinearLayout(.vertical)
+      group.frame = CGRect(x: 0, y: 100, width: 200, height: 700)
+      window.addSubview(group)
+      window.layoutIfNeeded()
+      let card = makeCard(makeLabel("words"))
+      group.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      animate { group.layoutIfNeeded() }
+      XCTAssertEqual(card.bounds.width, 200, kind)
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+      XCTAssertLessThanOrEqual(card.layer.presentation()?.bounds.width ?? 0, 201, kind)
+      group.removeFromSuperview()
+    }
   }
 
   /// A group may not lay out all that it measures, and one may be hidden or leave as it does.
-  func testHoldsNewViewsToTheirSizeAfterTheyWereMeasured() {
+  func testHasNewViewsAsTheyWereAfterTheyWereMeasured() {
     final class Measures: HFrameLayout {
       var onMeasured: (() -> Void)?
 
@@ -1257,10 +1276,7 @@ final class HViewTests: XCTestCase {
     window.addSubview(group)
     window.layoutIfNeeded()
     XCTAssertNil(group.onMeasured)
-    for card in cards {
-      XCTAssertEqual(card.bounds.size, .zero)
-      XCTAssertTrue(card.translatesAutoresizingMaskIntoConstraints)
-    }
+    for card in cards { XCTAssertEqual(card.bounds.size, .zero) }
   }
 
   func testKeepsTheOffsetOfANewScrollView() {

@@ -20,8 +20,8 @@ final class HNode {
   private var placedSize: CGSize?
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
-  /// Whether UIKit does not hold it to its size for now.
-  private var isReleased = false
+  /// What it had before `giveRoom()`, until `takeRoom()`.
+  private var formerBounds: CGRect?
   /// The safe area of one that was measured before it had a place.
   private var insetsAsMeasured: UIEdgeInsets?
 
@@ -220,7 +220,7 @@ final class HNode {
     children.remove(at: index)
     child.parent = nil
     child.orderResistance(of: [])
-    child.holdSize()
+    child.takeRoom()
     // The view may still be among the subviews.
     HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
     forgetHeights()
@@ -353,23 +353,34 @@ final class HNode {
     }
   }
 
-  /// Has UIKit not hold a new view to the size it has, for as long as it is measured. What is
-  /// required in it, as the padding of a card, does not fit in no size. In a window UIKit then drops
-  /// one of the constraints, and may never come to an end as another view is measured.
-  func releaseSize() {
-    isReleased = true
-    view?.translatesAutoresizingMaskIntoConstraints = false
+  /// Gives a new view more room than it wants for as long as it is measured, so that no label wraps
+  /// its lines for it. What is required in it, as the padding of a card, does not fit in no size. In
+  /// a window UIKit then drops one of the constraints, and may never come to an end as another view
+  /// is measured. It has to keep to its frame, as with `translatesAutoresizingMaskIntoConstraints`
+  /// off for that time UIKit holds it to the height it has when it is measured later.
+  func giveRoom() {
+    guard let view = view else { return }
+    formerBounds = view.bounds
+    UIView.performWithoutAnimation {
+      view.bounds.size = CGSize(width: 10_000, height: 10_000)
+    }
+    // This is not a size of its own.
+    placedSize = view.bounds.size
   }
 
-  /// Has it go by its frame again, which it is about to get.
-  func holdSize() {
-    guard isReleased, let view = view else { return }
-    isReleased = false
-    view.translatesAutoresizingMaskIntoConstraints = true
+  /// Has it as it was, before it gets its place. An animation begins with that, a scroll view has
+  /// its offset, and one that gets no place does not cover the others.
+  func takeRoom() {
+    guard let former = formerBounds, let view = view else { return }
+    formerBounds = nil
     insetsAsMeasured = view.safeAreaInsets
+    // The app may have given it another one since.
+    if view.bounds.size != placedSize { return }
+    UIView.performWithoutAnimation { view.bounds = former }
+    placedSize = view.bounds.size
   }
 
-  /// Measures the view again if it only now has a safe area to keep out of, as it had no place.
+  /// Measures the view again if it has another safe area in its place than with all that room.
   func noteSafeArea() {
     guard let insets = insetsAsMeasured else { return }
     insetsAsMeasured = nil
