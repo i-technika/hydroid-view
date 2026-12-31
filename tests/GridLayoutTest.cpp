@@ -237,6 +237,28 @@ TEST(GridLayout, HasASmallerDefaultGapOnceItIsSet) {
   EXPECT_EQ(frameOf(child), (Frame{4, 4, 24, 24}));
 }
 
+TEST(GridLayout, IsLaidOutByAMeasureThatItsRequestLedTo) {
+  // Belongs to a platform that measures as it is asked, and only lays out later.
+  class Measuring : public GridLayout {
+   public:
+    bool isDirect = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      if (isDirect) measure(MeasureSpec::exactly(10), kAny);
+    }
+  };
+  Measuring grid;
+  TestView child(10, 10);
+  grid.addView(&child, -1, at(Spec(0, 1, Alignment::Undefined, 1), Spec(0, 1, Alignment::Leading)));
+  measureAndLayout(grid, MeasureSpec::exactly(10), kAny);
+  EXPECT_EQ(frameOf(child), (Frame{0, 0, 10, 10}));
+  grid.isDirect = true;
+  grid.setPadding(20, 0, 0, 0);
+  grid.layout(0, 0, 10, 10);
+  EXPECT_EQ(frameOf(child), (Frame{20, 0, 30, 10}));
+}
+
 TEST(GridLayout, TakesGravitiesForAlignments) {
   GridLayout::LayoutParams params;
   params.setGravity(gravity::kRight | gravity::kCenterVertical);
