@@ -23,6 +23,7 @@ open class HTableLayout: HLinearLayout {
   /// A collapsed column is gone.
   public func setColumnCollapsed(_ column: Int32, _ isCollapsed: Bool) {
     hydroid_view_table_set_column(node.handle, HYDROID_VIEW_TABLE_COLLAPSED, column, isCollapsed)
+    node.forgetHeights()
   }
 
   public func isColumnCollapsed(_ column: Int32) -> Bool {
@@ -32,6 +33,7 @@ open class HTableLayout: HLinearLayout {
   /// Lets a column be less wide than its cells for the table to fit.
   public func setColumnShrinkable(_ column: Int32, _ isShrinkable: Bool) {
     hydroid_view_table_set_column(node.handle, HYDROID_VIEW_TABLE_SHRINKABLE, column, isShrinkable)
+    node.forgetHeights()
   }
 
   public func isColumnShrinkable(_ column: Int32) -> Bool {
@@ -42,6 +44,7 @@ open class HTableLayout: HLinearLayout {
   public func setColumnStretchable(_ column: Int32, _ isStretchable: Bool) {
     hydroid_view_table_set_column(
       node.handle, HYDROID_VIEW_TABLE_STRETCHABLE, column, isStretchable)
+    node.forgetHeights()
   }
 
   public func isColumnStretchable(_ column: Int32) -> Bool {

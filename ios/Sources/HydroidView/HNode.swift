@@ -21,15 +21,20 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
-  /// The labels in the view that have another resistance than the app gave them.
+  /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
 
   private struct Yielding {
-    weak var label: UILabel?
+    weak var view: UIView?
     /// Of the app.
     let own: UILayoutPriority
     let given: UILayoutPriority
   }
+
+  /// The size it was last measured with where there was no limit for its height, in pixels.
+  private var lastFreeSize: (width: Int32, height: Int32)?
+  /// Whether it had another height for another width since it was last asked to be laid out again.
+  private var hadOtherHeightForWidth = false
 
   /// The views that are being measured, those whose stacks are asked for their size, which may
   /// measure what is in them, and those that get or lose a child. No stack around one is to be asked
@@ -129,7 +134,10 @@ final class HNode {
 
   subscript(attr: hydroid_view_attr) -> Int32 {
     get { hydroid_view_get_int(handle, attr) }
-    set { hydroid_view_set_int(handle, attr, newValue) }
+    set {
+      hydroid_view_set_int(handle, attr, newValue)
+      forgetHeights()
+    }
   }
 
   var layoutParams: HViewGroup.LayoutParams? {
@@ -146,6 +154,7 @@ final class HNode {
       guard let newValue = newValue else { return }
       params = newValue
       hydroid_view_set_layout_params(handle, newValue.handle)
+      forgetHeights()
     }
   }
 
@@ -161,6 +170,7 @@ final class HNode {
     children.insert(child, at: place)
     // The core has this layout requested before it has the child.
     HNode.whileBusy(view) { hydroid_view_group_add(handle, child.handle, Int32(place)) }
+    forgetHeights()
   }
 
   /// UIKit does not tell a group that a view leaves which was added to it on its way to another
@@ -187,9 +197,10 @@ final class HNode {
     guard let index = children.firstIndex(where: { $0 === child }) else { return }
     children.remove(at: index)
     child.parent = nil
-    child.orderLabels([])
+    child.orderResistance(of: [])
     // The view may still be among the subviews.
     HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
+    forgetHeights()
   }
 
   // MARK: - Layout
@@ -205,6 +216,53 @@ final class HNode {
   var measuredWidth: Int32 { self[HYDROID_VIEW_MEASURED_WIDTH_AND_STATE] & 0xFF_FFFF }
   var measuredHeight: Int32 { self[HYDROID_VIEW_MEASURED_HEIGHT_AND_STATE] & 0xFF_FFFF }
 
+  /// Whether this view or one in it that is not gone may have another height for another width, as a
+  /// text that wraps its lines and a picture that keeps its proportions do. What the core measured
+  /// last does not tell: it knows the size of a group for a width it had before, and does not measure
+  /// what is in the group again then.
+  var mayChangeHeightWithWidth: Bool {
+    if self[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return false }
+    if hadOtherHeightForWidth { return true }
+    if let view = view, !(view is HView), HNode.hasLines(view) { return true }
+    return children.contains { $0.mayChangeHeightWithWidth }
+  }
+
+  /// Whether there is a text in the view that may have more than one line.
+  private static func hasLines(_ view: UIView) -> Bool {
+    if let label = view as? UILabel { return label.numberOfLines != 1 }
+    if view is UITextView { return true }
+    if view is UIControl && isOfUIKit(type(of: view)) { return false }
+    // One that is hidden in a layout still has its room there if it is not gone.
+    return view.subviews.contains {
+      (view is HView ? $0.visibility != .gone : !$0.isHidden) && hasLines($0)
+    }
+  }
+
+  /// Keeps in mind whether the view has the same height for each width, with no limit for it.
+  private func noteHeight(for heightSpec: HMeasureSpec) {
+    guard heightSpec.mode == .unspecified && measuredWidth > 0 else { return }
+    let size = (width: measuredWidth, height: measuredHeight)
+    // One pixel may come from rounding.
+    if let last = lastFreeSize, last.width != size.width, abs(last.height - size.height) > 1 {
+      hadOtherHeightForWidth = true
+    }
+    lastFreeSize = size
+  }
+
+  /// For after a change that may have the view measured again: its content is another then, and so is
+  /// that of the groups it is in. Without that, or in a layout, which takes no requests, the core
+  /// may not measure it for a width it had before, and nothing would tell of its height for that. So
+  /// it is with the groups around one that is gone, which has a request that they do not know of.
+  func forgetHeights() {
+    if let view = view, HNode.isLayingOut(view) { return }
+    var node: HNode? = self
+    while let current = node, current[HYDROID_VIEW_LAYOUT_REQUESTED] != 0 {
+      current.hadOtherHeightForWidth = false
+      current.lastFreeSize = nil
+      node = current.parent
+    }
+  }
+
   private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
     if let view = view as? HView {
       (view as? HViewGroup)?.matchSubviewsIfNeeded()
@@ -216,6 +274,7 @@ final class HNode {
     } else {
       hydroid_view_base_on_measure(handle, width.rawValue, height.rawValue)
     }
+    noteHeight(for: height)
   }
 
   private func onLayout(
@@ -323,7 +382,7 @@ final class HNode {
       if view.constraints.isEmpty { return ownSize() }
     }
 
-    orderLabels(HNode.labelsThatWrap(in: view))
+    orderResistance(of: HNode.viewsThatWrap(in: view))
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
     // than the width, and UIKit may never come to an end if that is required too. It has the width
@@ -349,19 +408,19 @@ final class HNode {
     return size == .zero ? originalSize : size
   }
 
-  /// Has no two of the labels resist just as much. Either could give way then, and as the lines of
+  /// Has no two of the views resist just as much. Either could give way then, and as the lines of
   /// both wrap for what they get, UIKit may go from one to the other forever as it lays them out. So
   /// the first of them resists the most, by so little that it is still the same to all others. None
   /// resists more than the width for which the view is measured, or it would keep to a single line.
-  /// Those that are not among the labels any more have what the app gave them again.
-  private func orderLabels(_ labels: [UILabel]) {
-    if labels.isEmpty && yielding.isEmpty { return }
+  /// Those that are not among the views any more have what the app gave them again.
+  private func orderResistance(of views: [UIView]) {
+    if views.isEmpty && yielding.isEmpty { return }
     var former = yielding
     yielding = []
     var others: [UILayoutPriority: Float] = [:]
-    for label in labels {
-      var own = label.contentCompressionResistancePriority(for: .horizontal)
-      if let index = former.firstIndex(where: { $0.label === label }) {
+    for view in views {
+      var own = view.contentCompressionResistancePriority(for: .horizontal)
+      if let index = former.firstIndex(where: { $0.view === view }) {
         // It is that of the app if the app has set it since.
         if own == former[index].given { own = former[index].own }
         former.remove(at: index)
@@ -369,17 +428,17 @@ final class HNode {
       let most = UILayoutPriority(min(own.rawValue, HNode.mostResistance.rawValue))
       let before = others[most, default: 0]
       others[most] = before + 1
-      let given = UILayoutPriority(max(most.rawValue - before * 0.01, 1))
-      if given != label.contentCompressionResistancePriority(for: .horizontal) {
-        label.setContentCompressionResistancePriority(given, for: .horizontal)
+      let given = UILayoutPriority(max(most.rawValue - before * HNode.resistanceStep, 1))
+      if given != view.contentCompressionResistancePriority(for: .horizontal) {
+        view.setContentCompressionResistancePriority(given, for: .horizontal)
       }
-      if given != own { yielding.append(Yielding(label: label, own: own, given: given)) }
+      if given != own { yielding.append(Yielding(view: view, own: own, given: given)) }
     }
     for last in former {
-      guard let label = last.label,
-        label.contentCompressionResistancePriority(for: .horizontal) == last.given
+      guard let view = last.view,
+        view.contentCompressionResistancePriority(for: .horizontal) == last.given
       else { continue }
-      label.setContentCompressionResistancePriority(last.own, for: .horizontal)
+      view.setContentCompressionResistancePriority(last.own, for: .horizontal)
     }
   }
 
@@ -414,11 +473,11 @@ final class HNode {
     let hugging = labels.map { $0.contentHuggingPriority(for: .horizontal) }
     for label in labels { label.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal) }
     // What is next to one, such as a switch, often resists just as much, and either could give way
-    // then. The label does, as its lines can wrap.
+    // then. The label does, as its lines can wrap, but not before the next one that can wrap too.
     let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
     for (label, priority) in zip(labels, resistance) {
       label.setContentCompressionResistancePriority(
-        UILayoutPriority(max(priority.rawValue - 0.01, 1)), for: .horizontal)
+        UILayoutPriority(max(priority.rawValue - HNode.resistanceStep / 2, 1)), for: .horizontal)
     }
     var rooms = labels.map { room(of: $0, width(of: $0, in: .greatestFiniteMagnitude)) }
     NSLayoutConstraint.activate(rooms)
@@ -498,6 +557,17 @@ final class HNode {
     }
   }
 
+  /// Those labels, and each `HView` that has a text in it which may have more than one line.
+  private static func viewsThatWrap(in view: UIView) -> [UIView] {
+    view.subviews.flatMap { subview -> [UIView] in
+      if subview is HCellSizer { return [] }
+      if let label = subview as? UILabel { return label.numberOfLines != 1 ? [label] : [] }
+      if subview is HView { return hasLines(subview) ? [subview] : [] }
+      if subview is UIControl && isOfUIKit(type(of: subview)) { return [] }
+      return viewsThatWrap(in: subview)
+    }
+  }
+
   /// The intrinsic size with its lines wrapped for `width`, as constraints have it, and that of
   /// `sizeThatFits(_:)` where there is none.
   private func intrinsicSize(of view: UIView, width: CGFloat?, fitting: CGSize) -> CGSize {
@@ -528,8 +598,11 @@ final class HNode {
   /// The priority of the width for which a view with constraints is asked for its size.
   private static let fittingWidth = UILayoutPriority(999.9)
 
-  /// The highest one that a label which wraps its lines may have against that.
+  /// The highest one that a view which wraps its lines may have against that.
   private static let mostResistance = UILayoutPriority(999.8)
+
+  /// How much less each of those has than the one before, if they have the same.
+  private static let resistanceStep: Float = 0.01
 
   /// What the core has room for in a measured size, in pixels.
   private static let maxMeasuredSize: Int32 = 0xFF_FFFF

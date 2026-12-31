@@ -75,10 +75,12 @@ open class HView: UIView {
 
   public func setPadding(_ left: Int32, _ top: Int32, _ right: Int32, _ bottom: Int32) {
     hydroid_view_set_padding(node.handle, left, top, right, bottom)
+    node.forgetHeights()
   }
 
   public func setPaddingRelative(_ start: Int32, _ top: Int32, _ end: Int32, _ bottom: Int32) {
     hydroid_view_set_padding_relative(node.handle, start, top, end, bottom)
+    node.forgetHeights()
   }
 
   /// With the values of `View.LAYOUT_DIRECTION_*`.
@@ -231,11 +233,15 @@ open class HView: UIView {
   /// Whether this view is a root that has others get their places now.
   var isPlacing: Bool { pass != nil }
 
-  /// The cell of a table or a collection view that this view is in.
+  /// The cell of a table or a collection view that this view is in, or its header or footer.
   private var enclosingCell: UIView? {
     var outer = superview
     while let view = outer {
-      if view is UITableViewCell || view is UICollectionViewCell { return view }
+      if view is UITableViewCell || view is UITableViewHeaderFooterView
+        || view is UICollectionReusableView
+      {
+        return view
+      }
       outer = view.superview
     }
     return nil
@@ -307,11 +313,11 @@ open class HView: UIView {
   private var hasSizer: Bool { sizer != nil && sizer?.superview === superview }
 
   /// Whether constraints place this view in a cell. That asks the views right in it for their size
-  /// without what is next to them.
+  /// without what is next to them, but a header or footer is asked itself.
   private var needsSizer: Bool {
     guard isLayoutRoot && !translatesAutoresizingMaskIntoConstraints, let cell = enclosingCell
     else { return false }
-    return superview !== cell
+    return superview !== cell || !(cell is UITableViewCell || cell is UICollectionViewCell)
   }
 
   private func updateSizer() {
@@ -619,19 +625,27 @@ open class HView: UIView {
       ? UIView.noIntrinsicMetric * pixelScale : CGFloat(pixels)
   }
 
+  /// The size the view needs where it is to be `size.width` wide, as that of a `UILabel`: as high as
+  /// that makes it, whatever `size.height` is. It is only wider if something in it may be cut then, and
+  /// nothing in it may have another height for another width.
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
     let scale = pixelScale
-    // As the views of UIKit, with no limit where there is no size.
-    func spec(_ side: CGFloat) -> HMeasureSpec {
-      let pixels = (side * scale).rounded(.down)
-      return pixels > 0 && pixels < 0x3FFF_FFFF
-        ? HMeasureSpec(size: Int32(pixels), mode: .atMost) : .unspecified
+    func measure(_ widthSpec: HMeasureSpec) -> CGSize {
+      node.whileLayingOut { node.measure(widthSpec, .unspecified) }
+      return CGSize(
+        width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
     }
-    node.whileLayingOut { node.measure(spec(size.width), spec(size.height)) }
-    return CGSize(
-      width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
+    let pixels = (size.width * scale).rounded(.down)
+    // As the views of UIKit, with no limit where there is no width.
+    guard pixels > 0 && pixels < 0x3FFF_FFFF else { return measure(.unspecified) }
+    let limited = measure(HMeasureSpec(size: Int32(pixels), mode: .atMost))
+    // Not all layouts say in their state that something in them has no room, and some say so where
+    // all of it has. But then they take all there is.
+    if node.measuredWidth < Int32(pixels) { return limited }
+    let natural = measure(.unspecified)
+    return natural.width > limited.width && !node.mayChangeHeightWithWidth ? natural : limited
   }
 
   open override func didMoveToSuperview() {
