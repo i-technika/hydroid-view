@@ -35,16 +35,23 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - A layout takes any `UIView`. What Android asks of a child is in an extension of `UIView`:
   `layoutParams`, `viewId` and `visibility`.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
-  Call `requestLayout()` on the view then. An `HView` does that by itself. A layout does see to it
-  when the text size or the scale of the screen changes.
-- To hide or show a view in a `UIStackView` in an animation, call `requestLayout()` in that
-  animation too, on the view that is right in the layout: the stack, or what that is in. In a
-  `UIView.performWithoutAnimation` in there the stack may keep the room of what is hidden. Call it
-  again after the animation then. Call it for every change, also for one outside of an animation:
-  one that takes no time, or is of SwiftUI, only has the stack look again if other views are hidden
-  than at the last call. The layout has to be in a window for this. As a label is shown in a
-  horizontal stack that is too narrow for all that is in it, the label or what is next to it may
-  jump as the animation starts. The stack has the right size in the end.
+  Call `requestLayout()` on the view then, also if it is in a card or a `UIStackView` in the layout.
+  An `HView` does that by itself. A layout does see to it when the text size or the scale of the
+  screen changes. In a `layoutSubviews()` only call it if something has changed, as a layout for each
+  layout never ends.
+- To have a change laid out at once, as in an animation, call `layoutIfNeeded()` on the outermost
+  layout, or on a view around it if that is in a window. On a layout or a view in that one it does
+  nothing, as the outermost one lays out all of them.
+- To hide or show a view in a `UIStackView`, set its `visibility`, or `isHidden` and call
+  `requestLayout()` on it or on the stack after that, in the same animation if there is one. Each of
+  the two asks all stacks for their size, so for many views at once set `isHidden` on all of them and
+  then call `requestLayout()` once on the stack. Do not leave it out for a change outside of an
+  animation: an animation that takes no time, or is of SwiftUI, only has the stack look again if
+  other views are hidden than at the last call. In a `UIView.performWithoutAnimation` in an animation
+  the stack may keep the room of what is hidden. Call it again after the animation then. The layout
+  has to be in a window for this. As a label is shown in a horizontal stack that is too narrow for
+  all that is in it, the label or what is next to it may jump as the animation starts. The stack has
+  the right size in the end.
 - As in Android, `requestLayout()` does nothing in `onMeasure`, nor in `onLayout` for a view that is
   still to get its place in that layout: the view itself, those it is in and those that come after
   it. Call it later from there, as with `DispatchQueue.main.async`. Only in a layout that a request
@@ -81,8 +88,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - A `layoutDirection` that is set on an `HViewGroup` goes for all of the `HView`s in it, but not for
   the views of UIKit. Set the `semanticContentAttribute` of those. To take one with an `HView` in it
   to a group with another direction, call `removeFromSuperview()` on it first.
-- `visibility` also sets `isHidden`. A view with only `isHidden` set still takes up its room, as an
-  invisible one does in Android.
+- `visibility` also sets `isHidden`. A view in a layout with only `isHidden` set still takes up its
+  room, as an invisible one does in Android.
 
 ## Building
 
