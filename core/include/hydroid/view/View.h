@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 
@@ -152,6 +153,14 @@ class View {
 
   static constexpr int32_t kUndefinedPadding = std::numeric_limits<int32_t>::min();
 
+  // Has the platform hear only once of all that `change` requests in the tree of this view, and
+  // only when it is done. One that lays out at once would else do so while some have their new
+  // direction and others do not, and nothing would ask for those again. Where `change` fails the
+  // platform still hears of what was requested before that.
+  void requestOnce(const std::function<void()>& change);
+  class OneRequest;
+  void tellPlatform();
+
   bool resolveLayoutDirection();
   void resolvePadding();
   void setResolvedPadding(Int left, Int top, Int right, Int bottom);
@@ -192,6 +201,8 @@ class View {
   // layout() is not, or the view has left its parent with it. The platform has to hear of it then
   // if this is a root, and any other view has to forget the sizes it was measured for since.
   bool onlyMeasured_ = false;
+  // The one that holds the requests of this root now, if any.
+  OneRequest* oneRequest_ = nullptr;
   // The last layout() of this root asked for the next one.
   bool askedByLayout_ = false;
   // The layout() that was running when this view was added, if it was not measured since, or 0.

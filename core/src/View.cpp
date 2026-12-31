@@ -32,8 +32,40 @@ void forceLayoutOfTree(View& view) {
 
 }  // namespace
 
+// Holds what is requested in the tree of a view for as long as requestOnce() makes its change.
+class View::OneRequest {
+ public:
+  explicit OneRequest(View& view) : root_(&view) {
+    while (root_->parent_) root_ = root_->parent_;
+    if (root_->oneRequest_) {
+      root_ = nullptr;
+    } else {
+      root_->oneRequest_ = this;
+    }
+  }
+  OneRequest(const OneRequest&) = delete;
+  OneRequest& operator=(const OneRequest&) = delete;
+
+  void add() { hasRequest_ = true; }
+  void forgetRoot() { root_ = nullptr; }
+
+  void done() {
+    View* root = std::exchange(root_, nullptr);
+    if (!root) return;
+    root->oneRequest_ = nullptr;
+    // The platform of a parent it got since has heard of it from addView().
+    if (hasRequest_ && !root->parent_) root->onRootLayoutRequested();
+  }
+
+ private:
+  // Null in another one, and once the root is gone.
+  View* root_;
+  bool hasRequest_ = false;
+};
+
 View::~View() {
   LayoutRequests::forget(*this);
+  if (oneRequest_) oneRequest_->forgetRoot();
   if (!parent_) return;
   ViewGroup* parent = parent_;
   parent->detach(static_cast<size_t>(parent->indexOfChild(this)));
@@ -127,9 +159,11 @@ void View::setResolvedPadding(Int left, Int top, Int right, Int bottom) {
 void View::setLayoutDirection(LayoutDirection direction) {
   if (direction == rawDirection_) return;
   rawDirection_ = direction;
-  resetRtlProperties();
-  resolveRtlPropertiesIfNeeded();
-  requestLayout();
+  requestOnce([this] {
+    resetRtlProperties();
+    resolveRtlPropertiesIfNeeded();
+    requestLayout();
+  });
 }
 
 void View::setInheritedLayoutDirection(LayoutDirection direction) {
@@ -137,12 +171,14 @@ void View::setInheritedLayoutDirection(LayoutDirection direction) {
   if (direction == rootDirection_ && direction == direction_) return;
   rootDirection_ = direction;
   if (parent_ || !isLayoutDirectionInherited()) return;
-  resetRtlProperties();
-  resolveRtlPropertiesIfNeeded();
-  // All of them, as Android does for a change that comes from the platform: a group may have its
-  // children elsewhere now and still be as large.
-  forceLayoutOfTree(*this);
-  requestLayout();
+  requestOnce([this] {
+    resetRtlProperties();
+    resolveRtlPropertiesIfNeeded();
+    // All of them, as Android does for a change that comes from the platform: a group may have its
+    // children elsewhere now and still be as large.
+    forceLayoutOfTree(*this);
+    requestLayout();
+  });
 }
 
 void View::setLocaleLayoutDirection(LayoutDirection direction) { localeDirection = direction; }
@@ -322,7 +358,7 @@ void View::requestLayout() {
   if (!parent_) {
     onlyMeasured_ = false;
     // The platform hears of it once the layout is done, if that has not seen to it.
-    if (!LayoutRequests::of(*this)) onRootLayoutRequested();
+    if (!LayoutRequests::of(*this)) tellPlatform();
   } else if (!parent_->isLayoutRequested()) {
     parent_->requestLayout();
   } else {
@@ -343,9 +379,28 @@ void View::requestLayout() {
     }
     if (std::exchange(root->onlyMeasured_, false)) {
       if (root->forceLayout_) root->clearMeasureCache();
-      root->onRootLayoutRequested();
+      root->tellPlatform();
     }
   }
+}
+
+void View::tellPlatform() {
+  if (oneRequest_) {
+    oneRequest_->add();
+  } else {
+    onRootLayoutRequested();
+  }
+}
+
+void View::requestOnce(const std::function<void()>& change) {
+  OneRequest request(*this);
+  try {
+    change();
+  } catch (...) {
+    request.done();
+    throw;
+  }
+  request.done();
 }
 
 void View::forceLayout() {

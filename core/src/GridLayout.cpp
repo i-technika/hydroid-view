@@ -584,8 +584,9 @@ void GridLayout::invalidateValues() {
 }
 
 void GridLayout::requestLayout() {
-  ViewGroup::requestLayout();
+  // Before the platform hears of it, as that may measure at once and only lay out later.
   invalidateValues();
+  ViewGroup::requestLayout();
 }
 
 void GridLayout::onViewAdded(View&) { invalidateStructure(); }

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -558,6 +559,148 @@ TYPED_TEST(ViewGroupThatIsMeasuredAtOnce, HasTheChildrenItGets) {
   measureAndLayout(later, any, any);
   EXPECT_EQ(frameOf(second), frameOf(secondLater));
   EXPECT_EQ(second.getWidth(), 50);
+}
+
+// Belongs to a platform that measures and lays out as it is asked, or to one that waits with that.
+class Direct : public FrameLayout {
+ public:
+  bool isDirect = false;
+  int requests = 0;
+
+ protected:
+  void onRootLayoutRequested() override {
+    ++requests;
+    if (isDirect) measureAndLayout(*this, 100, 50);
+  }
+};
+
+// A row as large as its params say, with a view that has a margin at its start.
+class RowWithMargin {
+ public:
+  LinearLayout row;
+  TestView view{10, 10};
+
+  RowWithMargin() {
+    const auto params = std::make_shared<LinearLayout::LayoutParams>(10, 10);
+    params->setMarginStart(20);
+    row.addView(&view, -1, params);
+  }
+
+  static std::shared_ptr<FrameLayout::LayoutParams> size() {
+    return std::make_shared<FrameLayout::LayoutParams>(60, 20);
+  }
+};
+
+TEST(View, IsLaidOutOnceWithItsNewDirectionInAll) {
+  for (const bool isInherited : {false, true}) {
+    for (const bool isDirect : {false, true}) {
+      Direct root;
+      RowWithMargin inner;
+      root.addView(&inner.row, -1, RowWithMargin::size());
+      measureAndLayout(root, 100, 50);
+      EXPECT_EQ(frameOf(inner.view), (Frame{20, 0, 30, 10}));
+      root.requests = 0;
+      root.isDirect = isDirect;
+      if (isInherited) {
+        root.setInheritedLayoutDirection(LayoutDirection::Rtl);
+      } else {
+        root.setLayoutDirection(LayoutDirection::Rtl);
+      }
+      EXPECT_EQ(root.requests, 1);
+      measureAndLayout(root, 100, 50);
+      EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+    }
+  }
+}
+
+TEST(ViewGroup, LaysOutAChildWithTheDirectionItGetsInAll) {
+  for (const bool isDirect : {false, true}) {
+    Direct root;
+    root.setLayoutDirection(LayoutDirection::Rtl);
+    LinearLayout group;
+    RowWithMargin inner;
+    group.addView(&inner.row, -1, std::make_shared<LinearLayout::LayoutParams>(60, 20));
+    measureAndLayout(group, 60, 20);
+    EXPECT_EQ(frameOf(inner.view), (Frame{20, 0, 30, 10}));
+    measureAndLayout(root, 100, 50);
+    root.isDirect = isDirect;
+    root.addView(&group, -1, RowWithMargin::size());
+    measureAndLayout(root, 100, 50);
+    EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+  }
+}
+
+// Does something once as it gets its direction.
+class Turning : public TestView {
+ public:
+  using TestView::TestView;
+  std::function<void()> action;
+
+ protected:
+  void onRtlPropertiesChanged(LayoutDirection) override {
+    if (action) std::exchange(action, nullptr)();
+  }
+};
+
+TEST(View, TellsThePlatformOfADirectionThatHasFailed) {
+  Direct root;
+  RowWithMargin inner;
+  Turning turning(10, 10);
+  root.addView(&inner.row, -1, RowWithMargin::size());
+  root.addView(&turning);
+  measureAndLayout(root, 100, 50);
+  root.requests = 0;
+  turning.action = [] { throw std::runtime_error("It fails"); };
+  EXPECT_THROW(root.setLayoutDirection(LayoutDirection::Rtl), std::runtime_error);
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 100, 50);
+  EXPECT_EQ(frameOf(inner.row), (Frame{40, 0, 100, 20}));
+  EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+  root.requestLayout();
+  EXPECT_EQ(root.requests, 2);
+}
+
+TEST(View, MayLeaveARootThatEndsAsItGetsItsDirection) {
+  auto root = std::make_unique<Direct>();
+  Turning turning(10, 10);
+  root->addView(&turning);
+  measureAndLayout(*root, 100, 50);
+  turning.action = [&] {
+    root->removeView(&turning);
+    root.reset();
+  };
+  turning.rootRequests = 0;
+  turning.setLayoutDirection(LayoutDirection::Rtl);
+  EXPECT_FALSE(root);
+  EXPECT_EQ(turning.getLayoutDirection(), LayoutDirection::Rtl);
+  EXPECT_GT(turning.rootRequests, 0);
+}
+
+TEST(View, IsNoRootThatAsksOnceItHasAParent) {
+  // Belongs to a platform that is only to hear of roots.
+  class Root : public Direct {
+   public:
+    bool hadParent = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      Direct::onRootLayoutRequested();
+      if (getParent()) hadParent = true;
+    }
+  };
+  Direct outer;
+  Root root;
+  Turning turning(10, 10);
+  root.setPaddingRelative(5, 0, 0, 0);
+  root.addView(&turning);
+  measureAndLayout(root, 100, 50);
+  measureAndLayout(outer, 100, 50);
+  outer.requests = 0;
+  turning.action = [&] { outer.addView(&root); };
+  root.setLayoutDirection(LayoutDirection::Rtl);
+  EXPECT_EQ(root.getParent(), &outer);
+  EXPECT_FALSE(root.hadParent);
+  EXPECT_GT(outer.requests, 0);
 }
 
 TEST(ViewGroup, FailsForNoParams) {
