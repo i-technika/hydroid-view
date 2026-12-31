@@ -250,7 +250,7 @@ TEST(GridLayout, IsLaidOutByAMeasureThatItsRequestLedTo) {
   };
   Measuring grid;
   TestView child(10, 10);
-  grid.addView(&child, -1, at(Spec(0, 1, Alignment::Undefined, 1), Spec(0, 1, Alignment::Leading)));
+  grid.addView(&child, -1, at(Spec(0, 1, Alignment::Undefined, 1), Spec(0, 1, Alignment::Fill)));
   measureAndLayout(grid, MeasureSpec::exactly(10), kAny);
   EXPECT_EQ(frameOf(child), (Frame{0, 0, 10, 10}));
   grid.isDirect = true;
