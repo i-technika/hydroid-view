@@ -2310,7 +2310,10 @@ final class HViewTests: XCTestCase {
           let message = "\(isByWindow), \(isAsked), \(name)"
           for (host, _, _) in made where !isByWindow { host.layoutIfNeeded() }
           window.layoutIfNeeded()
-          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+          for _ in 0..<2 {
+            runMainQueue()
+            window.layoutIfNeeded()
+          }
           let (label, column) = (made[0].1.frame, made[1].1.frame)
           XCTAssertEqual(column.width, label.width, accuracy: 0.6, message)
           XCTAssertEqual(column.height, label.height, accuracy: 0.6, message)
@@ -2375,7 +2378,10 @@ final class HViewTests: XCTestCase {
     _ = placeByItsHeight(stack, lines: 2.5, in: host)
     window.addSubview(host)
     host.layoutIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    for _ in 0..<2 {
+      runMainQueue()
+      window.layoutIfNeeded()
+    }
     let size = stack.frame.size
     XCTAssertEqual(size.width, size.height + line.width - 2.5 * line.height, accuracy: 0.6)
     XCTAssertGreaterThan(size.height, 3 * line.height - 0.6)
