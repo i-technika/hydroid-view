@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -627,6 +628,79 @@ TEST(ViewGroup, LaysOutAChildWithTheDirectionItGetsInAll) {
     measureAndLayout(root, 100, 50);
     EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
   }
+}
+
+// Does something once as it gets its direction.
+class Turning : public TestView {
+ public:
+  using TestView::TestView;
+  std::function<void()> action;
+
+ protected:
+  void onRtlPropertiesChanged(LayoutDirection) override {
+    if (action) std::exchange(action, nullptr)();
+  }
+};
+
+TEST(View, TellsThePlatformOfADirectionThatHasFailed) {
+  Direct root;
+  RowWithMargin inner;
+  Turning turning(10, 10);
+  root.addView(&inner.row, -1, RowWithMargin::size());
+  root.addView(&turning);
+  measureAndLayout(root, 100, 50);
+  root.requests = 0;
+  turning.action = [] { throw std::runtime_error("It fails"); };
+  EXPECT_THROW(root.setLayoutDirection(LayoutDirection::Rtl), std::runtime_error);
+  EXPECT_EQ(root.requests, 1);
+  measureAndLayout(root, 100, 50);
+  EXPECT_EQ(frameOf(inner.row), (Frame{40, 0, 100, 20}));
+  EXPECT_EQ(frameOf(inner.view), (Frame{30, 0, 40, 10}));
+  root.requestLayout();
+  EXPECT_EQ(root.requests, 2);
+}
+
+TEST(View, MayLeaveARootThatEndsAsItGetsItsDirection) {
+  auto root = std::make_unique<Direct>();
+  Turning turning(10, 10);
+  root->addView(&turning);
+  measureAndLayout(*root, 100, 50);
+  turning.action = [&] {
+    root->removeView(&turning);
+    root.reset();
+  };
+  turning.rootRequests = 0;
+  turning.setLayoutDirection(LayoutDirection::Rtl);
+  EXPECT_FALSE(root);
+  EXPECT_EQ(turning.getLayoutDirection(), LayoutDirection::Rtl);
+  EXPECT_GT(turning.rootRequests, 0);
+}
+
+TEST(View, IsNoRootThatAsksOnceItHasAParent) {
+  // Belongs to a platform that is only to hear of roots.
+  class Root : public Direct {
+   public:
+    bool hadParent = false;
+
+   protected:
+    void onRootLayoutRequested() override {
+      Direct::onRootLayoutRequested();
+      if (getParent()) hadParent = true;
+    }
+  };
+  Direct outer;
+  Root root;
+  Turning turning(10, 10);
+  root.setPaddingRelative(5, 0, 0, 0);
+  root.addView(&turning);
+  measureAndLayout(root, 100, 50);
+  measureAndLayout(outer, 100, 50);
+  outer.requests = 0;
+  turning.action = [&] { outer.addView(&root); };
+  root.setLayoutDirection(LayoutDirection::Rtl);
+  EXPECT_EQ(root.getParent(), &outer);
+  EXPECT_FALSE(root.hadParent);
+  EXPECT_GT(outer.requests, 0);
 }
 
 TEST(ViewGroup, FailsForNoParams) {
