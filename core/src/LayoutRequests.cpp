@@ -125,6 +125,8 @@ void LayoutRequests::requestAgain() {
       for (View* each = view->parent_; each && each != start && each != &root_;
            each = each->parent_) {
         each->forceLayout();
+        // It is in another tree now, whose platform does not hear of this.
+        if (!each->parent_) each->onlyMeasured_ = true;
       }
     }
     if (start != view || isAnswered) view = nullptr;
@@ -140,6 +142,11 @@ void LayoutRequests::requestAgain() {
       forgetRequestOfRows(*view);
       if (view == &root_) break;
     }
+  }
+  // The root has another direction since, and what has its place already is where the old one had
+  // it.
+  if (finished_ && root_.forceTree_ && !root_.parent_ && !hasRequestOf(root_)) {
+    views_.push_back(&root_);
   }
   // Before the requests, as the platform may lay out at once.
   if (finished_ && !isSecond_ && !root_.parent_) {

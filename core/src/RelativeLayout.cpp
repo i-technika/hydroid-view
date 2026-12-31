@@ -126,7 +126,7 @@ void RelativeLayout::requestLayout() {
   ViewGroup::requestLayout();
 }
 
-// The platform may have measured this layout since addView() had it requested.
+// What comes before the child is in, as making params of its own for it, may measure this layout.
 void RelativeLayout::onViewAdded(View&) { dirtyHierarchy_ = true; }
 
 void RelativeLayout::onViewRemoved(View& child) {
@@ -196,6 +196,9 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     dirtyHierarchy_ = false;
   }
 
+  const PlacedChildren horizontalChildren(*this, sortedHorizontalChildren_);
+  const PlacedChildren verticalChildren(*this, sortedVerticalChildren_);
+
   Int myWidth = widthSpec.mode() != MeasureSpec::Mode::Unspecified ? widthSpec.size() : -1;
   const Int myHeight = heightSpec.mode() != MeasureSpec::Mode::Unspecified ? heightSpec.size() : -1;
   const bool isWrapContentWidth = widthSpec.mode() != MeasureSpec::Mode::Exactly;
@@ -221,7 +224,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   // The children are placed from the right, and moved once the width is known.
   if (isLayoutRtl() && myWidth == -1) myWidth = kDefaultWidth;
 
-  for (View* child : sortedHorizontalChildren_) {
+  for (View* child : horizontalChildren) {
     if (!child || child->getVisibility() == Visibility::Gone) continue;
     LayoutParams& params = paramsOf(*child);
     applyHorizontalSizeRules(params, myWidth, params.getRules(direction));
@@ -231,7 +234,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     }
   }
 
-  for (View* const& entry : sortedVerticalChildren_) {
+  for (View* const& entry : verticalChildren) {
     View* const child = entry;
     if (!child || child->getVisibility() == Visibility::Gone) continue;
     LayoutParams& params = paramsOf(*child);
@@ -262,7 +265,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   // The baseline is that of the child nearest to the top, and of those to the left.
   baselineView_ = nullptr;
   const LayoutParams* baselineParams = nullptr;
-  for (View* child : sortedVerticalChildren_) {
+  for (View* child : verticalChildren) {
     if (!child || child->getVisibility() == Visibility::Gone) continue;
     const LayoutParams& params = paramsOf(*child);
     if (baselineParams) {
@@ -281,7 +284,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     width = resolveSizeAndState(width, widthSpec, 0) & kMeasuredSizeMask;
 
     if (offsetHorizontalAxis) {
-      for (View* child : sortedVerticalChildren_) {
+      for (View* child : verticalChildren) {
         if (!child || child->getVisibility() == Visibility::Gone) continue;
         LayoutParams& params = paramsOf(*child);
         const Rules& rules = params.getRules(direction);
@@ -304,7 +307,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
     height = resolveSizeAndState(height, heightSpec, 0) & kMeasuredSizeMask;
 
     if (offsetVerticalAxis) {
-      for (View* child : sortedVerticalChildren_) {
+      for (View* child : verticalChildren) {
         if (!child || child->getVisibility() == Visibility::Gone) continue;
         LayoutParams& params = paramsOf(*child);
         const Rules& rules = params.getRules(direction);
@@ -327,7 +330,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
         gravity::apply(gravity_, right - left, bottom - top, self, direction);
     const Int horizontalOffset = content.left - left;
     const Int verticalOffset = content.top - top;
-    for (View* child : sortedVerticalChildren_) {
+    for (View* child : verticalChildren) {
       if (!child || child->getVisibility() == Visibility::Gone || child == ignore) continue;
       LayoutParams& params = paramsOf(*child);
       if (horizontalGravity) {
@@ -343,7 +346,7 @@ void RelativeLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
 
   if (isLayoutRtl()) {
     const Int offsetWidth = myWidth - width;
-    for (View* child : sortedVerticalChildren_) {
+    for (View* child : verticalChildren) {
       if (!child || child->getVisibility() == Visibility::Gone) continue;
       LayoutParams& params = paramsOf(*child);
       params.left_ -= offsetWidth;
