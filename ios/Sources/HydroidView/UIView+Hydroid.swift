@@ -22,16 +22,23 @@ extension UIView {
   }
 
   /// This also sets `isHidden`. A view that only has `isHidden` set still takes up its room, as an
-  /// invisible one does.
+  /// invisible one does. In a `UIStackView` or a card in a layout it calls `requestLayout()` as well.
   public var visibility: HVisibility {
     get { HVisibility(rawValue: hydroidNode[HYDROID_VIEW_VISIBILITY]) ?? .visible }
     set {
       let stub = self as? HViewStub
       if let stub = stub, stub.passOn(newValue) { return }
+      let old = (visibility: visibility, isHidden: isHidden)
       hydroidNode[HYDROID_VIEW_VISIBILITY] = newValue.rawValue
       // The app may have set this one on its own, and an HGuideline is gone whatever is set.
       isHidden = visibility != .visible
       if let stub = stub, newValue != .gone { stub.inflate() }
+      // A stack in a layout has another size then. A group asks for it itself, and so does an `HView`,
+      // but only as it is gone or no longer is, where a stack has no room for one that is invisible.
+      if superview is HViewGroup { return }
+      if isHidden != old.isHidden || (visibility != old.visibility && !(self is HView)) {
+        requestLayout()
+      }
     }
   }
 
@@ -52,9 +59,18 @@ extension UIView {
   }
 
   /// Has the view measured and laid out again. An `HView` calls it by itself. For another view in an
-  /// `HViewGroup` it has to be called when the view wants another size, as with a new text, or
-  /// `setNeedsLayout()` on the group.
+  /// `HViewGroup`, or in a view of UIKit that is in one, it has to be called when the view wants
+  /// another size, as with a new text, or `setNeedsLayout()` on the group.
   public func requestLayout() {
+    // The group measures the view that is right in it, such as a card with this one.
+    if !(self is HView) && !(superview is HViewGroup) && requestLayoutOfEnclosingGroup() { return }
+    noteHiddenInStacks()
+    hydroid_view_request_layout(hydroidNode.handle)
+    hydroidNode.forgetHeights()
+  }
+
+  /// For a view that is asked for its size next.
+  func noteHiddenInStacks() {
     // This may be the only time that is in the animation something was hidden in. One that takes no
     // time or is of SwiftUI has no duration here. Only `action(for:forKey:)` tells of those, but
     // UIKit then waits for that action to run, and the animation never ends. An `HView` in the stack
@@ -62,8 +78,6 @@ extension UIView {
     if !HNode.isLayingOut(self) && !HNode.isBusy(in: self) {
       hydroidNode.noteHiddenInStacks(evenIfSame: UIView.inheritedAnimationDuration > 0)
     }
-    hydroid_view_request_layout(hydroidNode.handle)
-    hydroidNode.forgetHeights()
   }
 
   /// For an `HViewGroup` to call on its subviews in `onMeasure`.
