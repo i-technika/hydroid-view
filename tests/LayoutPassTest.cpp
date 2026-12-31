@@ -738,6 +738,68 @@ TEST(LayoutPass, AddsAViewBeforeALayoutThatChangesTheTree) {
   }
 }
 
+// It asks for another layout even if the measure that it was in the middle of fails.
+TEST(LayoutPass, MeasuresAConstraintLayoutThatMovedAndThrew) {
+  const auto size = [] {
+    return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+  };
+  for (size_t actor = 0; actor < 3; ++actor) {
+    SCOPED_TRACE(actor);
+    AtOnce from;
+    AtOnce to;
+    Tree<ConstraintLayout> tree({1, 2, 3});
+    from.isReady = false;
+    from.addView(&tree.root, -1, size());
+    tree.views[actor]->act(When::Measure, 1, [&] {
+      from.removeView(&tree.root);
+      to.addView(&tree.root, -1, size());
+      throw std::runtime_error("It fails");
+    });
+    EXPECT_THROW(from.run(), std::runtime_error);
+    Tree<ConstraintLayout> fresh({1, 2, 3});
+    fresh.run();
+    EXPECT_EQ(tree.frames(), fresh.frames());
+  }
+}
+
+TEST(LayoutPass, PlacesTheChildrenOfAGridThatIsLaidOutDuringItsLayout) {
+  Tree<GridLayout> tree({1, 2, 3});
+  tree.views[0]->act(When::Layout, 1, [&] {
+    tree.add(4, 0);
+    measureAndLayout(tree.root, 200, 300);
+  });
+  EXPECT_NO_THROW(measureAndLayout(tree.root, 200, 300));
+  EXPECT_EQ(tree.root.getChildCount(), 4);
+  Tree<GridLayout> fresh({4, 1, 2, 3});
+  measureAndLayout(fresh.root, 200, 300);
+  EXPECT_EQ(tree.frames(), fresh.frames());
+}
+
+// It has the direction already as it comes to the parent, which has the same one.
+TEST(LayoutPass, HasTheDirectionOfThePlatformOnceItIsInAParent) {
+  const auto size = [](int32_t side) { return std::make_shared<LayoutParams>(side, side); };
+  for (const bool isGone : {false, true}) {
+    SCOPED_TRACE(isGone);
+    ActingView view(1);
+    FrameLayout inner;
+    FrameLayout group;
+    FrameLayout parent;
+    inner.addView(&view, -1, size(LayoutParams::kWrapContent));
+    group.addView(&inner, -1, size(LayoutParams::kMatchParent));
+    measureAndLayout(group, 200, 100);
+    EXPECT_EQ(frameOf(view), (Frame{0, 0, 10, 5}));
+
+    group.setInheritedLayoutDirection(LayoutDirection::Rtl);
+    if (isGone) group.setVisibility(Visibility::Gone);
+    parent.setLayoutDirection(LayoutDirection::Rtl);
+    parent.addView(&group, -1, size(LayoutParams::kMatchParent));
+    measureAndLayout(parent, 200, 100);
+    group.setVisibility(Visibility::Visible);
+    measureAndLayout(parent, 200, 100);
+    EXPECT_EQ(frameOf(view), (Frame{190, 0, 200, 5}));
+  }
+}
+
 class Row : public LinearLayout {
  public:
   explicit Row(const std::vector<View*>& views) {
@@ -886,6 +948,29 @@ TEST(LayoutPass, HearsOfAViewAfterTheRootGetsItsDirectionMeanwhile) {
     measureAndLayout(root, 200, 100);
     EXPECT_EQ(frameOf(view), (Frame{130, 0, 180, 5}));
   }
+}
+
+TEST(LayoutPass, HearsOfAViewInTheTreeThatOneWentToWhileGone) {
+  const auto size = [] {
+    return std::make_shared<LayoutParams>(LayoutParams::kWrapContent, LayoutParams::kWrapContent);
+  };
+  AtOnce other;
+  ActingView asking(1);
+  other.addView(&asking, -1, size());
+  ActingView moving(2);
+  ActingView acting(3);
+  Row row({&acting, &moving});
+  row.layOutFirst();
+  acting.act(When::Layout, 1, [&] {
+    moving.setVisibility(Visibility::Gone);
+    row.removeView(&moving);
+    other.addView(&moving, -1, size());
+  });
+  measureAndLayout(row, 200, 100);
+  EXPECT_TRUE(acting.hasActed());
+  asking.wantedWidth = 50;
+  asking.requestLayout();
+  EXPECT_EQ(asking.getWidth(), 50);
 }
 
 TEST(LayoutPass, HearsOfAGroupThatThrowsAsItIsShown) {

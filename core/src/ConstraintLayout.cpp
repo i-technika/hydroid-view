@@ -718,7 +718,12 @@ void ConstraintLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) 
     return;
   }
   measuredMeanwhile_ = false;
-  solver_->solve(widthSpec, heightSpec);
+  try {
+    solver_->solve(widthSpec, heightSpec);
+  } catch (...) {
+    if (std::exchange(measuredMeanwhile_, false)) requestLayout();
+    throw;
+  }
   setMeasuredDimension(solver_->getMeasured(kHorizontal), solver_->getMeasured(kVertical));
   if (std::exchange(measuredMeanwhile_, false)) requestLayout();
 }

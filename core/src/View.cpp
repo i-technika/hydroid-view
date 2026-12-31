@@ -226,7 +226,8 @@ void View::measure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const uint64_t key = pack(widthSpec.bits(), heightSpec.bits());
   onlyMeasured_ = false;
   if (!LayoutRequests::isStillNew(*this)) addedInLayout_ = 0;
-  if (std::exchange(forceTree_, false) && !parent_) forceLayoutOfTree(*this);
+  // Also if it has got a parent since, which may have the same direction and not tell of it.
+  if (std::exchange(forceTree_, false)) forceLayoutOfTree(*this);
 
   // A view that already has the exact size asked for is not measured again.
   const bool specChanged = widthSpec != oldWidthSpec_ || heightSpec != oldHeightSpec_;

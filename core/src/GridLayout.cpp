@@ -788,6 +788,7 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
     columns = horizontal_.getLocations();
     rows = vertical_.getLocations();
   };
+  uint32_t layout = ++layouts_;
   place();
   const auto at = [](const std::vector<Int>& locations, Int index) {
     return locations.at(static_cast<size_t>(int32_t{index}));
@@ -796,7 +797,10 @@ void GridLayout::onLayout(bool, Int left, Int top, Int right, Int bottom) {
   const PlacedChildren children(*this);
   for (int32_t i = 0; i < children.size(); ++i) {
     // As in measureCells.
-    if (!placedSpecs_) place();
+    if (!placedSpecs_ || layout != layouts_) {
+      layout = layouts_;
+      place();
+    }
     // That may have taken this one out, too.
     if (!children[i] || isGone(*children[i])) continue;
     View& child = *children[i];

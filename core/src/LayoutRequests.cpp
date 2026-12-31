@@ -125,6 +125,8 @@ void LayoutRequests::requestAgain() {
       for (View* each = view->parent_; each && each != start && each != &root_;
            each = each->parent_) {
         each->forceLayout();
+        // It is in another tree now, whose platform does not hear of this.
+        if (!each->parent_) each->onlyMeasured_ = true;
       }
     }
     if (start != view || isAnswered) view = nullptr;
