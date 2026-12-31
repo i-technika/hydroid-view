@@ -61,6 +61,7 @@ class ViewGroup : public View {
  private:
   friend class View;
 
+  void addNewView(View& view, int32_t index, std::shared_ptr<LayoutParams> params);
   void detach(size_t index);
   static void keepDirection(View& view);
 
