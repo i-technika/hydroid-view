@@ -249,6 +249,8 @@ class GridLayout : public ViewGroup {
   // The rows and columns the children were placed by, in pairs. An app may change those of params
   // without setting them again. None where the children have to be placed.
   std::optional<std::vector<Spec>> placedSpecs_;
+  // How often onLayout() was called, as a child may have a platform lay this out again during it.
+  uint32_t layouts_ = 0;
   // Of the children that have one and are aligned by it.
   std::unordered_map<const View*, Int> baselines_;
 };

@@ -67,6 +67,34 @@ TEST(FrameLayout, IsAsLargeAsItsLargestChild) {
   EXPECT_EQ(frame.getMeasuredState(), 0x01000000);
 }
 
+// What Android gives, which has no padding below 0 here but for the size that it offers a child.
+TEST(FrameLayout, HasNoPaddingBelowZeroAroundItsChildren) {
+  FrameLayout frame;
+  TestView wide(10, 20);
+  TestView atEnd(10, 20);
+  frame.addView(&wide, -1, params(158, kWrap));
+  frame.addView(&atEnd, -1, params(kWrap, kWrap, gravity::kBottom | gravity::kEnd));
+  frame.setPadding(-6, 24, 14, 13);
+  measureAndLayout(frame, MeasureSpec::atMost(500), MeasureSpec::atMost(500));
+  EXPECT_EQ(frameOf(frame), (Frame{0, 0, 172, 57}));
+  EXPECT_EQ(frameOf(wide), (Frame{0, 24, 158, 44}));
+  frame.setPadding(9, -2, -21, -18);
+  measureAndLayout(frame, MeasureSpec::atMost(500), MeasureSpec::atMost(500));
+  EXPECT_EQ(frameOf(frame), (Frame{0, 0, 167, 20}));
+  EXPECT_EQ(frameOf(wide), (Frame{9, 0, 167, 20}));
+  EXPECT_EQ(frameOf(atEnd), (Frame{157, 0, 167, 20}));
+
+  wide.setLayoutParams(params(kMatch, kMatch));
+  measureAndLayout(frame, 100, 50);
+  EXPECT_EQ(frameOf(wide), (Frame{9, 0, 121, 70}));
+  // Those that are measured again have the size of the frame without it.
+  wide.wantedWidth = wide.wantedHeight = 300;
+  atEnd.setLayoutParams(params(kMatch, kWrap));
+  measureAndLayout(frame, MeasureSpec::atMost(100), MeasureSpec::atMost(50));
+  EXPECT_EQ(frameOf(frame), (Frame{0, 0, 100, 50}));
+  EXPECT_EQ(frameOf(wide), (Frame{9, 0, 100, 50}));
+}
+
 TEST(FrameLayout, GivesItsSizeToThoseThatMatchIt) {
   FrameLayout frame;
   TestView content(50, 30);

@@ -148,6 +148,7 @@ class ConstraintLayout::Solver final : public constraint::Measurer {
   void layoutChildren();
   // With the padding, and kMeasuredStateTooSmall.
   Int getMeasured(size_t orientation) const;
+  bool isSolving() const { return solving_; }
 
   void measure(ConstraintWidget& widget, Measure& measure) override;
   void didMeasures() override;
@@ -226,6 +227,7 @@ class ConstraintLayout::Solver final : public constraint::Measurer {
   // Those that have left since the solver started. Nodes, as it has references to them.
   std::vector<Children::node_type> removed_;
   int running_ = 0;
+  bool solving_ = false;
   std::unordered_map<int32_t, View*> ids_;
   // A child was added or removed since the constraints were made.
   bool changed_ = false;
@@ -282,6 +284,11 @@ void ConstraintLayout::Solver::remove(View& view) {
 
 void ConstraintLayout::Solver::solve(MeasureSpec widthSpec, MeasureSpec heightSpec) {
   const Running running(*this);
+  struct Solving {
+    bool& solving;
+    explicit Solving(bool& flag) : solving(flag) { solving = true; }
+    ~Solving() { solving = false; }
+  } const solving(solving_);
   forEach([](View&, Child& child) {
     if (std::exchange(child.attached, true)) return;
     if (child.helper) child.helper->onAttached();
@@ -702,13 +709,29 @@ void ConstraintLayout::onViewAdded(View& child) { solver_->add(child); }
 void ConstraintLayout::onViewRemoved(View& child) { solver_->remove(child); }
 
 void ConstraintLayout::onMeasure(MeasureSpec widthSpec, MeasureSpec heightSpec) {
-  solver_->solve(widthSpec, heightSpec);
+  // A child that is being measured has had a platform measure this layout again, as by taking it to
+  // another tree. The solver still needs what it has for the first one, so this has to wait.
+  if (solver_->isSolving()) {
+    measuredMeanwhile_ = true;
+    setMeasuredDimension(resolveSizeAndState(0, widthSpec, 0),
+                         resolveSizeAndState(0, heightSpec, 0));
+    return;
+  }
+  measuredMeanwhile_ = false;
+  try {
+    solver_->solve(widthSpec, heightSpec);
+  } catch (...) {
+    if (std::exchange(measuredMeanwhile_, false)) requestLayout();
+    throw;
+  }
   setMeasuredDimension(solver_->getMeasured(kHorizontal), solver_->getMeasured(kVertical));
+  if (std::exchange(measuredMeanwhile_, false)) requestLayout();
 }
 
 void ConstraintLayout::onLayout(bool /*changed*/, Int /*left*/, Int /*top*/, Int /*right*/,
                                 Int /*bottom*/) {
-  solver_->layoutChildren();
+  // They get their places once this layout is measured again.
+  if (!solver_->isSolving()) solver_->layoutChildren();
 }
 
 }  // namespace hydroid::view

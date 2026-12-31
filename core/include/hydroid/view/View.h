@@ -32,7 +32,9 @@ enum class Visibility : int32_t { Visible = 0, Invisible = 4, Gone = 8 };
 // Only one that is itself being measured or laid out, as the parent of one that is, or a Flow while
 // one that it is about is measured, must not be destroyed, nor one from its own
 // onVisibilityChanged() or getBaseline(), nor one that is being told something, as a Placeholder in
-// setContentId(), or is above such a one.
+// setContentId() or any in onRtlPropertiesChanged(), or is above such a one. All of this also holds
+// for one that was so as the outermost measure(), layout() or change that is still running began,
+// even if it or what was in it has left since.
 //
 // What Android throws an exception for throws one here: std::logic_error or a subclass.
 class View {
@@ -138,6 +140,8 @@ class View {
   // gave may be an old one now. During layout() it only comes at the end, for the requests that are
   // not lost, as requestLayout() has it. As Android, the platform can call both at once then, but
   // has to wait with it for its next frame if that happens again, as a view may ask every time.
+  // A view that is destroyed in a parent asks as well, and C++ ends the program if this throws
+  // then.
   virtual void onRootLayoutRequested() {}
 
   virtual View* findViewTraversal(int32_t id) { return id == id_ ? this : nullptr; }
@@ -197,6 +201,8 @@ class View {
   // The same for measure(), but nothing has requested it, so a request in the view still goes on to
   // its parent.
   bool forceMeasure_ = false;
+  // The next measure() of this root is to measure all that is in it.
+  bool forceTree_ = false;
   // The next request matters even if this view has one already: measure() is done or has failed and
   // layout() is not, or the view has left its parent with it. The platform has to hear of it then
   // if this is a root, and any other view has to forget the sizes it was measured for since.
