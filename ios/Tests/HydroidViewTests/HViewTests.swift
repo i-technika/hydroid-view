@@ -943,10 +943,10 @@ final class HViewTests: XCTestCase {
     // The app may give one another at any time.
     labels[1].setContentCompressionResistancePriority(.required, for: .horizontal)
     layOut()
-    XCTAssertEqual(resistance(), [750, 1000, 749.99])
+    XCTAssertEqual(resistance(), [750, 999.8, 749.99])
     labels[0].removeFromSuperview()
     layOut()
-    XCTAssertEqual(resistance(), [750, 1000, 750])
+    XCTAssertEqual(resistance(), [750, 999.8, 750])
     labels[1].setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     layOut()
     XCTAssertEqual(resistance(), [750, 750, 749.99])
