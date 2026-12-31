@@ -108,10 +108,10 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this
   library too. Neither comes up with an `HLinearLayout` in place of the stacks.
-- Give two that wrap their lines different ones yourself in a stack that is in no layout, but has one next to them,
-  if a view of yours measures the stack with `systemLayoutSizeFitting` in its `layoutSubviews()` and
-  sets its frame. UIKit may never come to an end there, as with any view that has a subview in place
-  of the layout. In a cell that sizes itself this did not come up.
+- Give labels that wrap their lines different resistances yourself in a stack that is in no layout,
+  but has one next to them, if a view of yours measures the stack with `systemLayoutSizeFitting` in
+  its `layoutSubviews()` and sets its frame. UIKit may never come to an end there, as with any view
+  that has a subview in place of the layout. In a cell that sizes itself this did not come up.
 - Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
   nothing but its size in the layout. If it has other constraints, or is in a card, a `UIStackView`
   or another effect view, as one for vibrancy is, UIKit asks a label in it for the height it had at
