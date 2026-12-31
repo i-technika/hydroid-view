@@ -15,8 +15,20 @@ open class HView: UIView {
 
   private(set) lazy var node = HNode(view: self, kind: type(of: self).kind)
 
-  /// The pixels the last `intrinsicContentSize` was for, and what it was.
-  private var intrinsic: (forWidth: Int32, height: Int32)?
+  /// The height UIKit has for this view, and the width in pixels that was for. An app may read the
+  /// `intrinsicContentSize` for another width in between, as may a stack of UIKit, and what they
+  /// get is not what the constraints go by.
+  ///
+  /// It may not be this where an app gives a view with constraints another frame, right after the
+  /// first `intrinsicContentSize` since a request. UIKit then asks with the width of that frame. If
+  /// the width from the constraints needs the height that was read, UIKit is not told, and keeps the
+  /// one for that frame until the next request.
+  private var told: (forWidth: Int32, height: Int32)?
+
+  /// Whether UIKit is to ask for the size again. It only does so after it is told that the one it
+  /// has is invalid, so this is for the first `intrinsicContentSize` after that. It also asks once
+  /// in the layout after constraints are to place a view that had a frame.
+  private var isToldNext = true
 
   public override init(frame: CGRect) {
     super.init(frame: frame)
@@ -320,6 +332,7 @@ open class HView: UIView {
     sizer?.removeFromSuperview()
     sizer = needsSizer ? HCellSizer(for: self) : nil
     hasNewSizer = needsSizer && hasWidth && bounds.width > 0
+    isToldNext = true
     super.invalidateIntrinsicContentSize()
   }
 
@@ -336,8 +349,14 @@ open class HView: UIView {
   }
 
   open override func invalidateIntrinsicContentSize() {
+    isToldNext = true
     super.invalidateIntrinsicContentSize()
     sizer?.invalidateIntrinsicContentSize()
+  }
+
+  open override var translatesAutoresizingMaskIntoConstraints: Bool {
+    // UIKit asks for the size in the next layout then, without being told that it is invalid.
+    willSet { if newValue != translatesAutoresizingMaskIntoConstraints { isToldNext = true } }
   }
 
   open override func setContentHuggingPriority(
@@ -461,10 +480,10 @@ open class HView: UIView {
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
-    if let last = intrinsic, last.forWidth != width, !hasSizer {
+    if let last = told, last.forWidth != width, !hasSizer {
       measureForLayout(widthSpec, .unspecified)
       let height = heightToTell(node.measuredHeight, for: width)
-      intrinsic = (width, height)
+      told = (width, height)
       if height != last.height {
         invalidateIntrinsicContentSize()
         // For the layout that this one is in, which may be the only one in an animation. Without it
@@ -521,8 +540,11 @@ open class HView: UIView {
   /// height. After 1000 it has no other height at all, which may then be too small as well. No width
   /// may be right for one that gets higher as it gets wider, and it would grow up to the limit of
   /// UIKit.
+  ///
+  /// A view around this one may try a narrow width in each of its layouts, and then give it a wider
+  /// one. That does not end by itself either, and this view keeps the height for the narrow one.
   private func heightToTell(_ height: Int32, for width: Int32) -> Int32 {
-    guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = intrinsic
+    guard !translatesAutoresizingMaskIntoConstraints, !hasSizer, let last = told
     else { return height }
     if width != last.forWidth {
       widthChanges += 1
@@ -585,8 +607,17 @@ open class HView: UIView {
     // known, and still have the height for less.
     let exactWidth = HMeasureSpec(size: forWidth, mode: .exactly)
     node.whileLayingOut { node.measure(exactWidth, .unspecified) }
-    let height = heightToTell(node.measuredHeight, for: forWidth)
-    intrinsic = (forWidth, height)
+    var height = node.measuredHeight
+    // UIKit has no height for a view with a frame, so there this is the last one that was read.
+    if isToldNext || translatesAutoresizingMaskIntoConstraints {
+      // The width of one that is only asked for its size is that of its content. That is not one
+      // the constraints came to, however often it changes.
+      if bounds.width > 0 { height = heightToTell(height, for: forWidth) }
+      told = (forWidth, height)
+      isToldNext = false
+    } else if let last = told, forWidth == keptWidth {
+      height = last.height
+    }
     return CGSize(
       width: intrinsicSide(width) / scale,
       height: hasSizer && !isFittingAlone
