@@ -477,6 +477,7 @@ open class HView: UIView {
     let width = bounds.width.nearestPixels(scale)
     let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
+    node.makeRoomInNewViews(width: bounds.width)
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.

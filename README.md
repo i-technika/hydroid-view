@@ -72,6 +72,14 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.
+- Where a view in a layout has more than one `UILabel` that wraps its lines in it, the layout gives
+  each of them a horizontal compression resistance a hundredth lower than the one before, if they
+  have the same. UIKit may never come to an end with labels that resist just as much. They have
+  their own again once the view leaves the layout.
+- Give such labels different ones yourself in a stack that is in no layout, but has one next to them,
+  if a view of yours measures the stack with `systemLayoutSizeFitting` in its `layoutSubviews()` and
+  sets its frame. UIKit may never come to an end there, as with any view that has a subview in place
+  of the layout. In a cell that sizes itself this did not come up.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.

@@ -21,6 +21,16 @@ final class HNode {
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
 
+  /// The labels in the view that have another resistance than the app gave them.
+  private var yielding: [Yielding] = []
+
+  private struct Yielding {
+    weak var label: UILabel?
+    /// Of the app.
+    let own: UILayoutPriority
+    let given: UILayoutPriority
+  }
+
   /// The views that are being measured, those whose stacks are asked for their size, which may
   /// measure what is in them, and those that get or lose a child. No stack around one is to be asked
   /// for its size, as that would measure it again, and in between have it take its subviews once more.
@@ -177,6 +187,7 @@ final class HNode {
     guard let index = children.firstIndex(where: { $0 === child }) else { return }
     children.remove(at: index)
     child.parent = nil
+    child.orderLabels([])
     // The view may still be among the subviews.
     HNode.whileBusy(view) { hydroid_view_group_remove(handle, child.handle) }
   }
@@ -247,6 +258,27 @@ final class HNode {
 
   // MARK: - Native views
 
+  /// Gives the views of UIKit with constraints in them that have not got a place yet as much room as
+  /// there may be. What is required in those, as the padding of a card, does not fit in no size. In
+  /// a window UIKit then drops one of the constraints, and may never come to an end as another view
+  /// is measured. Not in an animation, which would begin with that size. Not for a stack, which
+  /// needs no room if it is empty, and with that much may never come to an end itself.
+  func makeRoomInNewViews(width: CGFloat) {
+    if width <= 0 || UIView.inheritedAnimationDuration > 0 { return }
+    for child in children where child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue {
+      child.makeRoomInNewViews(width: width)
+      guard child.isNew, let view = child.view, !(view is HView), !(view is UIStackView),
+        view.bounds.size == .zero, !view.subviews.isEmpty,
+        HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
+      else { continue }
+      view.updateConstraintsIfNeeded()
+      if view.constraints.isEmpty { continue }
+      view.bounds.size = CGSize(width: width, height: 10_000)
+      // This is not a size of its own.
+      child.placedSize = view.bounds.size
+    }
+  }
+
   private func measureNative(
     _ view: UIView, _ width: HMeasureSpec, _ height: HMeasureSpec
   ) -> (width: Int32, height: Int32) {
@@ -291,11 +323,14 @@ final class HNode {
       if view.constraints.isEmpty { return ownSize() }
     }
 
-    // One laid out by constraints, or with an intrinsic size.
+    orderLabels(HNode.labelsThatWrap(in: view))
+
+    // One laid out by constraints, or with an intrinsic size. What is required in it may need more
+    // than the width, and UIKit may never come to an end if that is required too.
     func solve(width: CGFloat?) -> CGSize {
       view.systemLayoutSizeFitting(
         CGSize(width: width ?? 0, height: 0),
-        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
+        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : HNode.fittingWidth,
         verticalFittingPriority: .fittingSizeLevel)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
@@ -312,16 +347,48 @@ final class HNode {
     return size == .zero ? originalSize : size
   }
 
+  /// Has no two of the labels resist just as much. Either could give way then, and as the lines of
+  /// both wrap for what they get, UIKit may go from one to the other forever as it lays them out. So
+  /// the first of them resists the most, by so little that it is still the same to all others. Those
+  /// that are not among the labels any more have what the app gave them again.
+  private func orderLabels(_ labels: [UILabel]) {
+    if labels.count < 2 && yielding.isEmpty { return }
+    var former = yielding
+    yielding = []
+    var others: [UILayoutPriority: Float] = [:]
+    for label in labels {
+      var own = label.contentCompressionResistancePriority(for: .horizontal)
+      if let index = former.firstIndex(where: { $0.label === label }) {
+        // It is that of the app if the app has set it since.
+        if own == former[index].given { own = former[index].own }
+        former.remove(at: index)
+      }
+      let before = others[own, default: 0]
+      others[own] = before + 1
+      let given = UILayoutPriority(max(own.rawValue - before * 0.01, 1))
+      if given != label.contentCompressionResistancePriority(for: .horizontal) {
+        label.setContentCompressionResistancePriority(given, for: .horizontal)
+      }
+      if given != own { yielding.append(Yielding(label: label, own: own, given: given)) }
+    }
+    for last in former {
+      guard let label = last.label,
+        label.contentCompressionResistancePriority(for: .horizontal) == last.given
+      else { continue }
+      label.setContentCompressionResistancePriority(last.own, for: .horizontal)
+    }
+  }
+
   /// The size of a view that has labels in it with more text than they had room for, or nil if it has
   /// none. A label that was measured or laid out has the size of its lines as they were wrapped for
   /// the width of then, so it is given that of its text here.
   private func sizeForWrappedLabels(
     of view: UIView, width most: CGFloat?, isExact: Bool, solve: (CGFloat?) -> CGSize
   ) -> CGSize? {
-    /// With the priority of the size of a label, which is never as strong as a required constraint
-    /// of the app, but stronger than all others if it is required.
+    /// With the priority of the size of a label, which is never as strong as the width or a required
+    /// constraint of the app, but stronger than all others if it is required.
     func like(_ priority: UILayoutPriority, _ limit: NSLayoutConstraint) -> NSLayoutConstraint {
-      let most = UILayoutPriority.required.rawValue.nextDown
+      let most = HNode.fittingWidth.rawValue - 0.1
       limit.priority = UILayoutPriority(min(priority.rawValue, most))
       return limit
     }
@@ -454,6 +521,9 @@ final class HNode {
       width: size.width < 0 ? fitting.width : size.width,
       height: hasNoHeight ? fitting.height : size.height)
   }
+
+  /// The priority of the width for which a view with constraints is asked for its size.
+  private static let fittingWidth = UILayoutPriority(999.9)
 
   /// What the core has room for in a measured size, in pixels.
   private static let maxMeasuredSize: Int32 = 0xFF_FFFF

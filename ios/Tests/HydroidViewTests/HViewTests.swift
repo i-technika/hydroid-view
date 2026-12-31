@@ -554,6 +554,17 @@ private class RoomyButton: UIButton {
   }
 }
 
+private class CountedLabel: UILabel {
+  static var asks = 0
+  /// Ends a layout that would go on forever.
+  static let most = 10_000
+
+  override var intrinsicContentSize: CGSize {
+    CountedLabel.asks += 1
+    return CountedLabel.asks > CountedLabel.most ? .zero : super.intrinsicContentSize
+  }
+}
+
 // These only have a height of their own.
 
 private class TallLabel: UILabel {
@@ -793,6 +804,155 @@ final class HViewTests: XCTestCase {
     Card(name: "ends before", fills: false),
     Card(name: "control", inControl: true),
   ]
+
+  /// UIKit went from one label to the other, as both could give way and wrap their lines.
+  func testEndsTheLayoutOfAStackWithTwoLabelsThatWrap() {
+    func makeLabels() -> [UILabel] {
+      (0..<2).map { _ in
+        let label = CountedLabel()
+        label.text = "words words words"
+        label.font = .systemFont(ofSize: 17)
+        label.numberOfLines = 0
+        return label
+      }
+    }
+    func makeButton() -> UIButton {
+      let button = UIButton(type: .system)
+      button.setTitle("words", for: .normal)
+      return button
+    }
+    func makeStack() -> UIView {
+      let stack = UIStackView(arrangedSubviews: [makeButton()])
+      stack.axis = .vertical
+      stack.alignment = .leading
+      return stack
+    }
+    func makeColumn() -> UIView {
+      let column = HLinearLayout(.vertical)
+      column.addView(makeButton(), HLinearLayout.LayoutParams(width: wrap, height: wrap))
+      return column
+    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    // Where it did so on an iPhone or an iPad.
+    let kinds: [(String, () -> UIView, [ClosedRange<CGFloat>])] = [
+      ("stack", makeStack, [206...211]), ("column", makeColumn, [141...155, 233...250]),
+    ]
+    for (kind, make, ranges) in kinds {
+      let widths = ranges.flatMap { stride(from: $0.lowerBound, through: $0.upperBound, by: 0.5) }
+      for width in widths {
+        let small = Box(40, 40)
+        let labels = makeLabels()
+        let row = UIStackView(arrangedSubviews: [small] + labels + [make()])
+        row.spacing = 4
+        let native = UIStackView(arrangedSubviews: [row])
+        native.axis = .vertical
+        let group = HLinearLayout(.vertical)
+        group.addView(native, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+        group.translatesAutoresizingMaskIntoConstraints = false
+        window.addSubview(group)
+        NSLayoutConstraint.activate([
+          group.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+          group.topAnchor.constraint(equalTo: window.topAnchor),
+          group.widthAnchor.constraint(equalToConstant: width),
+        ])
+        CountedLabel.asks = 0
+        window.layoutIfNeeded()
+        runMainQueue()
+        window.layoutIfNeeded()
+        XCTAssertLessThan(CountedLabel.asks, CountedLabel.most, "\(kind), \(width)")
+        group.removeFromSuperview()
+      }
+    }
+  }
+
+  /// What is required in a view does not fit in no size, which UIKit may not come to an end with.
+  func testHasRoomInNewViewsAsTheyAreMeasured() {
+    final class Watched: UIView {
+      var widths: [CGFloat] = []
+
+      override func systemLayoutSizeFitting(
+        _ size: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
+        verticalFittingPriority vertical: UILayoutPriority
+      ) -> CGSize {
+        widths.append(bounds.width)
+        return super.systemLayoutSizeFitting(
+          size, withHorizontalFittingPriority: horizontal, verticalFittingPriority: vertical)
+      }
+    }
+    func makeCard(_ label: UILabel) -> Watched {
+      let card = Watched()
+      label.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(label)
+      NSLayoutConstraint.activate([
+        label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+        label.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+        label.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+        label.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+      ])
+      return card
+    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let group = HLinearLayout(.vertical)
+    group.frame = CGRect(x: 0, y: 0, width: 200, height: 800)
+    let label = makeLabel("words")
+    let card = makeCard(label)
+    group.addView(card, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    // These have nothing that says how large they are.
+    let plain = UIView()
+    plain.addSubview(UIView())
+    group.addView(plain, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    let hidden = makeCard(makeLabel("words"))
+    group.addView(hidden, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    hidden.visibility = .gone
+    window.addSubview(group)
+    window.layoutIfNeeded()
+    XCTAssertFalse(card.widths.isEmpty)
+    XCTAssertFalse(card.widths.contains(0), "\(card.widths)")
+    XCTAssertEqual(card.bounds.width, label.intrinsicContentSize.width + 20, accuracy: 1)
+    XCTAssertEqual(card.bounds.height, label.intrinsicContentSize.height + 20, accuracy: 1)
+    XCTAssertEqual(plain.bounds.size, .zero)
+    XCTAssertEqual(hidden.bounds.size, .zero)
+    // The room was no size of the card itself.
+    NSLayoutConstraint.deactivate(card.constraints)
+    card.removeFromSuperview()
+    card.bounds.size = .zero
+    group.addView(card, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    group.layoutIfNeeded()
+    XCTAssertEqual(card.bounds.size, .zero)
+  }
+
+  func testHasTheLabelsInAViewResistInTheirOrder() {
+    let labels = (0..<3).map { _ in makeLabel("many words") }
+    func resistance() -> [Float] {
+      labels.map { $0.contentCompressionResistancePriority(for: .horizontal).rawValue }
+    }
+    let stack = UIStackView(arrangedSubviews: labels)
+    let group = HLinearLayout(.vertical)
+    group.frame = CGRect(x: 0, y: 0, width: 200, height: 800)
+    group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    func layOut() {
+      stack.requestLayout()
+      group.layoutIfNeeded()
+    }
+    for _ in 0..<3 {
+      layOut()
+      XCTAssertEqual(resistance(), [750, 749.99, 749.98])
+    }
+    // The app may give one another at any time.
+    labels[1].setContentCompressionResistancePriority(.required, for: .horizontal)
+    layOut()
+    XCTAssertEqual(resistance(), [750, 1000, 749.99])
+    labels[0].removeFromSuperview()
+    layOut()
+    XCTAssertEqual(resistance(), [750, 1000, 750])
+    labels[1].setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    layOut()
+    XCTAssertEqual(resistance(), [750, 750, 749.99])
+    stack.removeFromSuperview()
+    XCTAssertEqual(resistance(), [750, 750, 750])
+  }
 
   /// It resists just as much as the label, which could take its room when it is measured again.
   func testLeavesItsWidthToWhatIsNextToALabelThatWraps() {
