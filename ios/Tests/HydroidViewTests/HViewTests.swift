@@ -3712,7 +3712,7 @@ final class HViewTests: XCTestCase {
     let constraint = HConstraintLayout()
     add("constraint", constraint) { labels in
       typealias Params = HConstraintLayout.LayoutParams
-      labels.forEach { $0.viewId = HView.generateViewId() }
+      for label in labels { label.viewId = HView.generateViewId() }
       let first = Params(width: wrap, height: wrap)
       first.startToStart = Params.parentId
       first.topToTop = Params.parentId
