@@ -270,8 +270,10 @@ private class Picture: HView {
 /// Does something each time it lays out what is in it.
 private class ActingHost: UIView {
   var action: (() -> Void)?
+  var actionBefore: (() -> Void)?
 
   override func layoutSubviews() {
+    actionBefore?()
     super.layoutSubviews()
     action?()
   }
@@ -2504,6 +2506,106 @@ final class HViewTests: XCTestCase {
     runMainQueue()
     window.layoutIfNeeded()
     XCTAssertEqual(column.frame.height, height(), accuracy: 0.6)
+  }
+
+  /// What the constraints go by is not what the app got last.
+  func testHasTheHeightForItsWidthWhereItsSizeIsReadInALayout() {
+    enum Way: CaseIterable { case after, before, both, twice }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let text = String(repeating: "many words ", count: 5)
+    for way in Way.allCases {
+      for isStacked in [false, true] {
+        let column = makeColumn(text)
+        let view = isStacked ? UIStackView(arrangedSubviews: [column]) : column
+        let host = ActingHost(frame: CGRect(x: 0, y: 0, width: 390, height: 900))
+        host.addSubview(view)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+          view.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+          view.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+        let read = { [unowned column] in _ = column.intrinsicContentSize }
+        if way != .before { host.action = read }
+        if way == .before || way == .both { host.actionBefore = read }
+        if way == .twice {
+          host.action = {
+            read()
+            read()
+          }
+        }
+        window.addSubview(host)
+        for (index, width) in [390, 130, 390, 200, 100, 390].enumerated() {
+          host.frame.size.width = CGFloat(width)
+          window.layoutIfNeeded()
+          let height = makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
+          let message = "\(way), \(isStacked), \(index)"
+          XCTAssertEqual(column.frame.width, CGFloat(width), accuracy: 0.6, message)
+          XCTAssertEqual(column.frame.height, height, accuracy: 0.6, message)
+        }
+        host.removeFromSuperview()
+      }
+    }
+  }
+
+  /// A stack that fills by the sizes of its views reads those for itself.
+  func testHasTheHeightForItsWidthInAStackThatFillsInProportion() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let texts = [5, 3].map { String(repeating: "many words ", count: $0) }
+    for spacing in [0, 8] as [CGFloat] {
+      let columns = texts.map { makeColumn($0) }
+      let stack = UIStackView(arrangedSubviews: columns)
+      stack.distribution = .fillProportionally
+      stack.alignment = .top
+      stack.spacing = spacing
+      let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 900))
+      host.addSubview(stack)
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        stack.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        stack.topAnchor.constraint(equalTo: host.topAnchor),
+      ])
+      window.addSubview(host)
+      for (index, width) in [390, 130, 390, 200, 100, 390].enumerated() {
+        host.frame.size.width = CGFloat(width)
+        window.layoutIfNeeded()
+        for (column, text) in zip(columns, texts) {
+          let size = CGSize(width: column.frame.width, height: 0)
+          XCTAssertEqual(
+            column.frame.height, makeLabel(text).sizeThatFits(size).height, accuracy: 0.6,
+            "\(spacing), \(index), \(width), \(column.frame.width)")
+        }
+      }
+      host.removeFromSuperview()
+    }
+  }
+
+  /// As the card an app has only to find out how high others are to be.
+  func testHasTheHeightOfACardThatIsOnlyMeasuredForManyTexts() {
+    let card = UIView()
+    let label = makeLabel("")
+    let column = HLinearLayout(.vertical)
+    column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+    fill(card, with: column)
+    var wrong: [Int] = []
+    for number in 0..<1300 {
+      label.text = String(repeating: "many words ", count: 1 + number % 7)
+      label.requestLayout()
+      let height = card.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
+      let expected = label.sizeThatFits(CGSize(width: 10_000, height: 0)).height
+      if abs(height - expected) > 0.6 { wrong.append(number) }
+      // Two lines, so that the heights are not all the same.
+      label.text = "many\nwords" + String(repeating: " many", count: number % 5)
+      label.requestLayout()
+      let two = card.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
+      if abs(two - label.sizeThatFits(CGSize(width: 10_000, height: 0)).height) > 0.6 {
+        wrong.append(number)
+      }
+    }
+    XCTAssertEqual(wrong.count, 0, "\(wrong.prefix(5))")
   }
 
   func testIsLaidOutOnceByAViewThatGivesItAFrameForItsHeight() {
