@@ -1,3 +1,7 @@
+// Copyright (C) 2006 The Android Open Source Project
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+// Changed for hydroid-view: ported from Java, View of AOSP's android17-qpr2-release.
+
 #include "hydroid/view/MeasureSpec.h"
 
 namespace hydroid::view {
