@@ -2,6 +2,7 @@ import CHydroidView
 import UIKit
 
 /// Where a view has what it had to yield to others.
+@MainActor var dbgOn = false
 @MainActor private var yieldingKey: UInt8 = 0
 
 /// The view of the core behind a view of UIKit, which owns it: an `HView`, or the view that is in an
@@ -524,6 +525,7 @@ final class HNode {
     let first = insetsAsFirstMeasured ?? last
     insetsAsFirstMeasured = nil
     let old = first == new ? last : first
+    if dbgOn && (new != old || hasExcess) { print("DBG   note \((view.subviews.first as? UILabel)?.text ?? "") first \(first.map(\.bottom)) last \(last.map(\.bottom)) new \(new.map(\.bottom)) excess \(String(describing: excess)) at \(view.superview!.frame)") }
     if new == old && !hasExcess { return nil }
     insetsAsMeasured = new
     view.requestHydroidLayout()

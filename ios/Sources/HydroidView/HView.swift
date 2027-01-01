@@ -517,6 +517,7 @@ open class HView: UIView {
   /// UIKit may only give one the margins of the layout after the layout, and nothing has it measured
   /// again then.
   func noteNewInsets() {
+    if dbgOn { print("DBG hook in \(isInLayoutSubviews) nodes \(newViews.nodes.count)") }
     if !isInLayoutSubviews && !newViews.nodes.isEmpty { super.setNeedsLayout() }
   }
 
@@ -526,6 +527,7 @@ open class HView: UIView {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
     isInLayoutSubviews = true
+    if dbgOn { print("DBG layoutSubviews \(bounds.size) new \(node.newViews.count)") }
     defer { isInLayoutSubviews = false }
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
@@ -687,6 +689,7 @@ open class HView: UIView {
     } else if let last = told, forWidth == keptWidth {
       height = last.height
     }
+    if dbgOn { print("DBG intrinsic \(height) forWidth \(forWidth)") }
     return CGSize(
       width: intrinsicSide(width, .horizontal) / scale,
       height: hasSizer && !isFittingAlone
