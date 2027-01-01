@@ -1514,6 +1514,161 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top, accuracy: 0.5)
   }
 
+  /// A list has no height of its own in UIKit, so what is next to it has the height it wants.
+  func testLeavesItsHeightToWhatIsNextToALayoutWithAList() {
+    final class Rows: NSObject, UITableViewDataSource, UICollectionViewDataSource {
+      func tableView(_ view: UITableView, numberOfRowsInSection section: Int) -> Int { 40 }
+
+      func tableView(_ view: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+        UITableViewCell()
+      }
+
+      func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        40
+      }
+
+      func collectionView(_ view: UICollectionView, cellForItemAt path: IndexPath)
+        -> UICollectionViewCell
+      {
+        view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+      }
+    }
+    let rows = Rows()
+    func makeTable() -> UIView {
+      let table = UITableView()
+      table.dataSource = rows
+      return table
+    }
+    func makeCollection() -> UIView {
+      let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = rows
+      return view
+    }
+    func makeText() -> UIView {
+      let text = UITextView()
+      text.text = String(repeating: "many words ", count: 1000)
+      return text
+    }
+    func makeButton() -> UIView {
+      let button = UIButton(type: .system)
+      button.setTitle("words", for: .normal)
+      return button
+    }
+    func makeField() -> UIView {
+      let field = UITextField()
+      field.borderStyle = .roundedRect
+      return field
+    }
+    let lists: [(String, () -> UIView)] = [
+      ("table", makeTable), ("collection", makeCollection), ("text", makeText),
+    ]
+    let others: [(String, () -> UIView)] = [
+      ("lines", { self.makeLabel(String(repeating: "many words ", count: 12)) }),
+      ("line", { self.makeLabel("words") }), ("button", makeButton), ("field", makeField),
+    ]
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for (list, makeList) in lists {
+      for (kind, makeOther) in others {
+        for isAbove in [true, false] {
+          for isInStack in [true, false] {
+            let other = makeOther()
+            let content = makeList()
+            let group = HLinearLayout(.vertical)
+            group.addView(makeLabel("title"))
+            let params = HLinearLayout.LayoutParams(width: match, height: 0)
+            params.weight = 1
+            group.addView(content, params)
+            let views = isAbove ? [other, group] : [group, other]
+            let outer: UIView
+            if isInStack {
+              let stack = UIStackView(arrangedSubviews: views)
+              stack.axis = .vertical
+              outer = stack
+            } else {
+              outer = UIView()
+              for view in views {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                outer.addSubview(view)
+                NSLayoutConstraint.activate([
+                  view.leadingAnchor.constraint(equalTo: outer.leadingAnchor),
+                  view.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
+                ])
+              }
+              NSLayoutConstraint.activate([
+                views[0].topAnchor.constraint(equalTo: outer.topAnchor),
+                views[1].topAnchor.constraint(equalTo: views[0].bottomAnchor),
+                views[1].bottomAnchor.constraint(equalTo: outer.bottomAnchor),
+              ])
+            }
+            outer.frame = window.bounds
+            window.addSubview(outer)
+            for time in 0..<2 {
+              window.layoutIfNeeded()
+              let name = "\(list), \(kind), \(isAbove), \(isInStack), \(time)"
+              let height = other.sizeThatFits(CGSize(width: 400, height: 0)).height
+              XCTAssertEqual(other.bounds.height, height, accuracy: 1, name)
+              XCTAssertGreaterThan(content.bounds.height, 600, name)
+              group.requestLayout()
+            }
+            outer.removeFromSuperview()
+          }
+        }
+      }
+    }
+  }
+
+  func testOnlyYieldsItsHeightForAListOfAnyHeight() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let group = HLinearLayout(.vertical)
+    let stack = UIStackView(arrangedSubviews: [group])
+    stack.axis = .vertical
+    stack.frame = window.bounds
+    window.addSubview(stack)
+    func priorities() -> [Float] {
+      window.layoutIfNeeded()
+      return [
+        group.contentHuggingPriority(for: .vertical).rawValue,
+        group.contentCompressionResistancePriority(for: .vertical).rawValue,
+      ]
+    }
+    group.addView(makeLabel("words"))
+    XCTAssertEqual(priorities(), [250, 750])
+    // Also one further down.
+    let inner = HFrameLayout()
+    let scroll = UIScrollView()
+    inner.addView(scroll, HFrameLayout.LayoutParams(width: match, height: match))
+    group.addView(inner, HLinearLayout.LayoutParams(width: match, height: match))
+    XCTAssertEqual(priorities(), [1, 250])
+    inner.visibility = .gone
+    XCTAssertEqual(priorities(), [250, 750])
+    inner.visibility = .visible
+    XCTAssertEqual(priorities(), [1, 250])
+    scroll.wrapper.layoutParams = HFrameLayout.LayoutParams(width: match, height: 100)
+    XCTAssertEqual(priorities(), [250, 750])
+    scroll.wrapper.layoutParams = HFrameLayout.LayoutParams(width: match, height: wrap)
+    XCTAssertEqual(priorities(), [1, 250])
+    let height = scroll.heightAnchor.constraint(equalToConstant: 100)
+    height.isActive = true
+    scroll.requestLayoutAround()
+    XCTAssertEqual(priorities(), [250, 750])
+    height.isActive = false
+    scroll.requestLayoutAround()
+    XCTAssertEqual(priorities(), [1, 250])
+    // Those of the app stay, even if they are as they were.
+    group.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+    XCTAssertEqual(priorities(), [1, 750])
+    inner.removeFromSuperview()
+    XCTAssertEqual(priorities(), [250, 750])
+    group.setContentHuggingPriority(.defaultLow, for: .vertical)
+    group.addView(inner, HLinearLayout.LayoutParams(width: match, height: match))
+    XCTAssertEqual(priorities(), [250, 750])
+    // One in another layout is measured by that.
+    XCTAssertEqual(inner.contentHuggingPriority(for: .vertical), .defaultLow)
+  }
+
   /// UIKit has one whose content fits in it, or has no size yet, begin at the inset.
   func testStartsANewScrollViewWhereUIKitDoes() {
     final class Items: NSObject, UICollectionViewDataSource {

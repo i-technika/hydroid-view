@@ -691,6 +691,21 @@ final class HNode {
     return (size, most, 0)
   }
 
+  /// Whether there is a view in it that scrolls, and has no height that is fixed.
+  var hasList: Bool {
+    children.contains { child in
+      if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return false }
+      if let params = child.layoutParams, params.height > 0 { return false }
+      guard let view = child.view, !(view is HView) else { return child.hasList }
+      guard let scroll = view as? UIScrollView, !(view is UITextView) || scroll.isScrollEnabled
+      else { return false }
+      return !scroll.constraints.contains {
+        $0.isActive && $0.firstItem === scroll && $0.secondItem == nil
+          && $0.firstAttribute == .height && $0.relation == .equal
+      }
+    }
+  }
+
   private func measureNative(
     _ view: UIView, _ width: HMeasureSpec, _ height: HMeasureSpec
   ) -> (width: Int32, height: Int32) {
