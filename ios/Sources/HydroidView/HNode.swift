@@ -605,9 +605,11 @@ final class HNode {
     of view: UIView, width most: CGFloat?, isExact: Bool, solve: (CGFloat?) -> CGSize
   ) -> CGSize? {
     /// With the priority of the size of a label, which is never as strong as the width or a required
-    /// constraint of the app, but stronger than all others if it is required.
+    /// constraint of the app, but stronger than all others if it is required. A label may have 0,
+    /// which a constraint cannot.
     func like(_ priority: UILayoutPriority, _ limit: NSLayoutConstraint) -> NSLayoutConstraint {
-      limit.priority = UILayoutPriority(min(priority.rawValue, HNode.mostResistance.rawValue))
+      limit.priority = UILayoutPriority(
+        max(min(priority.rawValue, HNode.mostResistance.rawValue), 1))
       return limit
     }
     func room(of label: UILabel, _ width: CGFloat) -> NSLayoutConstraint {

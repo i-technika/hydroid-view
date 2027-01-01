@@ -1647,6 +1647,27 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(title.contentCompressionResistancePriority(for: .horizontal), .required)
   }
 
+  /// UIKit takes 0 for a label, but not for a constraint.
+  func testMeasuresALabelThatDoesNotResistAtAll() {
+    for value in [Float(0), 0.5, 1] {
+      let label = makeLabel(String(repeating: "many words ", count: 12))
+      label.setContentCompressionResistancePriority(UILayoutPriority(value), for: .horizontal)
+      let stack = UIStackView(arrangedSubviews: [label])
+      let group = HLinearLayout(.vertical)
+      group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+      for width in [300, 200, 400] as [CGFloat] {
+        group.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+        stack.requestLayoutAround()
+        group.layoutIfNeeded()
+        let height = label.sizeThatFits(CGSize(width: width, height: 0)).height
+        XCTAssertEqual(stack.bounds.height, height, accuracy: 1, "\(value), \(width)")
+      }
+      stack.removeFromSuperview()
+      XCTAssertEqual(
+        label.contentCompressionResistancePriority(for: .horizontal).rawValue, value)
+    }
+  }
+
   /// The app may have given another view one less, which is to give way before all of them.
   func testHasManyLabelsResistWithinOne() {
     let labels = (0..<150).map { _ in makeLabel("many words") }
