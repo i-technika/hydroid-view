@@ -498,18 +498,9 @@ final class HNativeViewTests: XCTestCase {
       for hasSafeArea in [true, false] {
         for top in [0, 200, 500, edge - 60, edge - 100] {
           func makeCard() -> UIView {
-            let (card, label) = (UIView(), makeLabel("many words in a text of a few lines, or so"))
-            card.preservesSuperviewLayoutMargins = true
+            let text = "many words in a text of a few lines, or so"
+            let card = makeMarginCard(text, preserves: true)
             card.insetsLayoutMarginsFromSafeArea = hasSafeArea
-            label.translatesAutoresizingMaskIntoConstraints = false
-            card.addSubview(label)
-            let guide = card.layoutMarginsGuide
-            NSLayoutConstraint.activate([
-              label.topAnchor.constraint(equalTo: guide.topAnchor),
-              label.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-              label.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-              label.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            ])
             return card
           }
           let (group, plain) = (HLinearLayout(.vertical), UIView())
@@ -538,6 +529,111 @@ final class HNativeViewTests: XCTestCase {
           group.removeFromSuperview()
           plain.removeFromSuperview()
         }
+      }
+    }
+  }
+
+  /// A text with the margins of a card around it, which may be those of the layout as well.
+  private func makeMarginCard(_ text: String, preserves: Bool) -> UIView {
+    let (card, label) = (UIView(), makeLabel(text))
+    card.preservesSuperviewLayoutMargins = preserves
+    label.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(label)
+    let guide = card.layoutMarginsGuide
+    NSLayoutConstraint.activate([
+      label.topAnchor.constraint(equalTo: guide.topAnchor),
+      label.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+      label.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+      label.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+    ])
+    return card
+  }
+
+  /// Puts the view below what is in the other one, or as far from its top.
+  private func add(
+    _ view: UIView, to outer: UIView, below top: NSLayoutYAxisAnchor, by y: CGFloat = 0
+  ) {
+    view.translatesAutoresizingMaskIntoConstraints = false
+    outer.addSubview(view)
+    NSLayoutConstraint.activate([
+      view.topAnchor.constraint(equalTo: top, constant: y),
+      view.leadingAnchor.constraint(equalTo: outer.leadingAnchor),
+      view.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
+    ])
+  }
+
+  /// UIKit asks for the height before the bar is in its place, and gives it the safe area after that.
+  func testHasTheHeightForTheSafeAreaInABarAsHighAsItsContent() {
+    for preserves in [false, true] {
+      for text in ["words", "many words in a text of a few lines, or so, in a bar at the bottom"] {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+        let controller = UIViewController()
+        window.rootViewController = controller
+        window.isHidden = false
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
+        window.layoutIfNeeded()
+        let (bar, plain) = (HLinearLayout(.vertical), UIView())
+        for outer in [bar, plain] {
+          outer.translatesAutoresizingMaskIntoConstraints = false
+          controller.view.addSubview(outer)
+          NSLayoutConstraint.activate([
+            outer.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
+            outer.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
+            outer.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor),
+          ])
+        }
+        var (cards, same): ([UIView], [UIView]) = ([], [])
+        var end: NSLayoutConstraint?
+        for count in 1...2 {
+          let (card, other) = (
+            makeMarginCard(text, preserves: preserves), makeMarginCard(text, preserves: preserves)
+          )
+          bar.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+          end?.isActive = false
+          add(other, to: plain, below: same.last?.bottomAnchor ?? plain.topAnchor)
+          end = other.bottomAnchor.constraint(equalTo: plain.bottomAnchor)
+          end?.isActive = true
+          cards.append(card)
+          same.append(other)
+          window.layoutIfNeeded()
+          let name = "\(preserves), \(text), \(count)"
+          XCTAssertEqual(bar.frame.height, plain.frame.height, accuracy: 1, name)
+          for (card, other) in zip(cards, same) {
+            XCTAssertEqual(card.frameInLayout.height, other.frame.height, accuracy: 0.5, name)
+          }
+        }
+      }
+    }
+  }
+
+  func testHasTheHeightForTheSafeAreaInAnAnimation() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let edge = 900 - controller.view.safeAreaInsets.bottom
+    for preserves in [false, true] {
+      for top in [0, 400, edge - 30] {
+        let (group, plain) = (HLinearLayout(.vertical), UIView())
+        for outer in [group, plain] {
+          outer.frame = controller.view.bounds
+          controller.view.addSubview(outer)
+        }
+        window.layoutIfNeeded()
+        let card = makeMarginCard("words", preserves: preserves)
+        let same = makeMarginCard("words", preserves: preserves)
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(top)
+        group.addView(card, params)
+        add(same, to: plain, below: plain.topAnchor, by: top)
+        UIView.animate(withDuration: 0.05) { window.layoutIfNeeded() }
+        XCTAssertEqual(
+          card.frameInLayout.height, min(same.frame.height, 900 - top), accuracy: 0.5,
+          "\(preserves), at \(top)")
+        group.removeFromSuperview()
+        plain.removeFromSuperview()
       }
     }
   }

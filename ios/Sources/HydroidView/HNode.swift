@@ -29,6 +29,9 @@ final class HNode {
   /// The safe area it was last measured with, and the margins if it has those of the layout, for one
   /// that was new then.
   private var insetsAsMeasured: [UIEdgeInsets]?
+  /// The same for the first measure since they were compared with those of its place. The layout may
+  /// have been asked for its height with these.
+  private var insetsAsFirstMeasured: [UIEdgeInsets]?
   /// How often those only grew since it was new.
   private var growths = 0
   /// How much further it is to reach as it is measured next, to have all of the safe area there.
@@ -230,6 +233,7 @@ final class HNode {
     isNew = true
     growths = 0
     reach = nil
+    insetsAsFirstMeasured = nil
     noteOriginalSize()
     // The app may have given that of one another size on the way.
     if view is HNativeView { for child in children { child.didArrive() } }
@@ -329,6 +333,7 @@ final class HNode {
       // Before it or the view around it is in its place.
       if former != nil || insetsAsMeasured != nil {
         insetsAsMeasured = HNode.insetsOfPlace(of: view)
+        if insetsAsFirstMeasured == nil { insetsAsFirstMeasured = insetsAsMeasured }
       }
       let size = measureNative(view, width, height)
       hydroid_view_set_measured_dimension(handle, size.width, size.height)
@@ -442,7 +447,12 @@ final class HNode {
   /// more, as does the `HNativeView` it is in.
   func giveRoom() {
     let reach = reachOfContent
-    guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
+    guard let view = view else { return }
+    if UIView.inheritedAnimationDuration > 0 {
+      // It is to be measured again all the same if it has others in its place.
+      insetsAsMeasured = HNode.insetsOfPlace(of: view)
+      return
+    }
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
     former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
@@ -457,7 +467,11 @@ final class HNode {
       } else if !isAround {
         view.bounds.size = HNode.room
       } else if let outer = view.superview {
-        view.center = CGPoint(x: outer.bounds.midX, y: outer.bounds.midY)
+        // One with no size yet has it beside itself, or the margins of its corner would count.
+        let size = outer.bounds.size
+        view.center = CGPoint(
+          x: size.width > 0 ? outer.bounds.midX : HNode.room.width,
+          y: size.height > 0 ? outer.bounds.midY : HNode.room.height)
       }
     }
     originWithRoom = view.bounds.origin
@@ -512,6 +526,15 @@ final class HNode {
     (view as? UIScrollView)?.adjustedContentInset ?? .zero
   }
 
+  /// Those in this view that have been new and may have another height for the safe area in their place.
+  var viewsWithInsets: [HNode] {
+    children.flatMap { child -> [HNode] in
+      if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
+      if child.view is HView { return child.viewsWithInsets }
+      return child.insetsAsMeasured == nil ? [] : [child]
+    }
+  }
+
   /// What UIKit gives the view for the place it has. Its other margins are its own.
   private static func insetsOfPlace(of view: UIView) -> [UIEdgeInsets] {
     view.preservesSuperviewLayoutMargins
@@ -522,8 +545,11 @@ final class HNode {
   /// than it was measured with, and returns whether that is only more than before, or nil if it is the
   /// same.
   func noteSafeArea() -> Bool? {
-    guard let old = insetsAsMeasured, let view = view, parent != nil else { return nil }
+    guard let last = insetsAsMeasured, let view = view, parent != nil else { return nil }
     let new = HNode.insetsOfPlace(of: view)
+    let first = insetsAsFirstMeasured ?? last
+    insetsAsFirstMeasured = nil
+    let old = first == new ? last : first
     if new == old { return nil }
     insetsAsMeasured = new
     view.requestHydroidLayout()

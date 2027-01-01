@@ -487,8 +487,8 @@ open class HView: UIView {
     viewsWithRoom = []
   }
 
-  /// Those that were new in the last layout that was not for their safe area, and how often they were
-  /// measured again for that since, other than for only more of it.
+  /// Those that go by their safe area, after a layout with a new one of them that was not for that,
+  /// and how often they were measured again for it since, other than for only more of it.
   private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
 
   /// Whether none of them has another safe area than it was measured with.
@@ -580,8 +580,8 @@ open class HView: UIView {
     for view in viewsWithRoom {
       view.endReach(asksAgain: !translatesAutoresizingMaskIntoConstraints)
     }
-    let placed = viewsWithRoom.filter { !($0.view is HView) }
-    if !placed.isEmpty { newViews = (newViews.nodes + placed, 0) }
+    // A new one may have moved the others.
+    if !viewsWithRoom.isEmpty { newViews = (node.viewsWithInsets, 0) }
     takeRoom()
     noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {
