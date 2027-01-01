@@ -488,7 +488,7 @@ open class HView: UIView {
   }
 
   /// Those that go by their safe area, after a layout with a new one of them that was not for that,
-  /// and how often they were measured again for it since, other than for only more of it.
+  /// and how often they were measured again for it since.
   private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
 
   /// Whether none of them has another safe area than it was measured with.
@@ -496,7 +496,7 @@ open class HView: UIView {
 
   /// One that is measured again for the safe area in its place may have those below it move, and they
   /// may have another one then. That may not end where the height of one has it go from one to the
-  /// other. Where one only gets more of it each time, it ends with all of it.
+  /// other, or where the app moves it after each layout.
   ///
   /// They may still get another one in the same event, as this view may only have the height for what
   /// they need in the next layout, in a scroll view.
@@ -505,8 +505,8 @@ open class HView: UIView {
     // 18 does so after this layout, and then nothing has it measured again.
     for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
     let changes = newViews.nodes.filter { newViews.rounds < 10 || $0.hasExcess }
-      .compactMap { $0.noteSafeArea() }
-    if changes.contains(false) { newViews.rounds += 1 }
+      .filter { $0.noteSafeArea() }
+    if !changes.isEmpty { newViews.rounds += 1 }
     hasSettled = changes.isEmpty
     if !hasSettled || newViews.nodes.isEmpty { return }
     DispatchQueue.main.async { [weak self] in

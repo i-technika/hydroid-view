@@ -516,15 +516,14 @@ final class HNode {
   }
 
   /// Measures the view again if it has another safe area or other margins of the layout in its place
-  /// than it was measured with, and returns whether that is only more than before, or nil if it is the
-  /// same.
-  func noteSafeArea() -> Bool? {
-    guard let last = insetsAsMeasured, let view = view, parent != nil else { return nil }
+  /// than it was measured with, and returns whether it does.
+  func noteSafeArea() -> Bool {
+    guard let last = insetsAsMeasured, let view = view, parent != nil else { return false }
     let new = HNode.insetsOfPlace(of: view)
     let first = insetsAsFirstMeasured ?? last
     insetsAsFirstMeasured = nil
     let old = first == new ? last : first
-    if new == old && !hasExcess { return nil }
+    if new == old && !hasExcess { return false }
     insetsAsMeasured = new
     view.requestHydroidLayout()
     if let excess = excess {
@@ -533,8 +532,7 @@ final class HNode {
       self.excess = isOver ? nil : (excess.size, excess.insets, excess.layouts + 1)
       return true
     }
-    let isMore = HNode.isAsMuch(new, as: old)
-    if isMore {
+    if HNode.isAsMuch(new, as: old) {
       growths += 1
       // One that ends a pixel below the edge would get a pixel more each time.
       if growths == 2 {
@@ -542,7 +540,7 @@ final class HNode {
         if more.size != .zero { excess = more }
       }
     }
-    return isMore
+    return true
   }
 
   private static func isAsMuch(_ insets: [UIEdgeInsets], as others: [UIEdgeInsets]) -> Bool {

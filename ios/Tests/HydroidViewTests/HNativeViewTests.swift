@@ -21,6 +21,17 @@ private class WideButton: UIButton {
   }
 }
 
+/// Has its child elsewhere after each layout, as an app may.
+private class MovingLayout: HLinearLayout {
+  var top: CGFloat = 0
+  var layouts = 0
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    layouts += 1
+    if layouts < 500 { subviews.first?.frame.origin.y = top }
+  }
+}
+
 @MainActor
 final class HNativeViewTests: XCTestCase {
   private let scale = UIView().pixelScale
@@ -602,6 +613,29 @@ final class HNativeViewTests: XCTestCase {
             XCTAssertEqual(card.frameInLayout.height, other.frame.height, accuracy: 0.5, name)
           }
         }
+      }
+    }
+  }
+
+  func testComesToAnEndWhereAnAppMovesANewView() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    for (from, to) in [(0, 200), (300, 0), (0, 800), (700, 790)] as [(CGFloat, CGFloat)] {
+      for preserves in [false, true] {
+        let group = MovingLayout(.vertical)
+        group.top = to
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(from)
+        group.addView(makeMarginCard("words", preserves: preserves), params)
+        group.frame = controller.view.bounds
+        controller.view.addSubview(group)
+        window.layoutIfNeeded()
+        XCTAssertLessThan(group.layouts, 100, "\(from) to \(to), \(preserves)")
+        group.removeFromSuperview()
       }
     }
   }
