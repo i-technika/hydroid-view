@@ -469,15 +469,8 @@ open class HView: UIView {
   /// out.
   private var viewsWithRoom: [HNode] = []
 
-  /// Whether this view was asked for its size with all of the safe area for those that are to have it.
-  private var wasAskedWithAllRoom = false
-
-  /// In how many layouts they had to wait for that.
-  private var waits = 0
-
-  private func giveRoomToNewViews() -> Bool {
-    let newViews = node.newViews
-    if newViews.contains(where: { $0.wantsAllRoom }) { wasAskedWithAllRoom = true }
+  private func giveRoomToNewViews(inLayout: Bool = false) -> Bool {
+    let newViews = node.newViews.filter { inLayout || !$0.wantsAllRoom }
     for new in newViews { new.giveRoom() }
     viewsWithRoom += newViews
     return !newViews.isEmpty
@@ -487,30 +480,6 @@ open class HView: UIView {
   /// after that and they get their place, or are as they were.
   private func giveRoomBeforeLayout() {
     if window != nil && giveRoomToNewViews() { super.setNeedsLayout() }
-  }
-
-  /// The same for the layout for `height`. Constraints only give this view the height for all of the
-  /// safe area after it was asked for its size with that, and iOS 26 may lay it out once more for the
-  /// one from before. Those that have it would only get the height that is left then. Where the height
-  /// does not go by that size it never is the same, so they do not wait for long.
-  private func giveRoomForLayout(height: Int32) {
-    let newViews = node.newViews
-    let hasHeight =
-      translatesAutoresizingMaskIntoConstraints
-      || (wasAskedWithAllRoom && told?.height == height)
-    guard newViews.contains(where: { $0.wantsAllRoom }), !hasHeight, waits < 2 else {
-      waits = 0
-      wasAskedWithAllRoom = false
-      _ = giveRoomToNewViews()
-      return
-    }
-    waits += 1
-    for view in viewsWithRoom where view.wantsAllRoom { view.takeRoom() }
-    viewsWithRoom.removeAll { $0.wantsAllRoom }
-    let others = newViews.filter { !$0.wantsAllRoom }
-    for new in others { new.giveRoom() }
-    viewsWithRoom += others
-    super.setNeedsLayout()
   }
 
   private func takeRoom() {
@@ -570,7 +539,7 @@ open class HView: UIView {
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
     // An animation is to begin with the size they had.
     if UIView.inheritedAnimationDuration > 0 { takeRoom() }
-    if width > 0 { giveRoomForLayout(height: height) }
+    if width > 0 { _ = giveRoomToNewViews(inLayout: true) }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
@@ -609,7 +578,6 @@ open class HView: UIView {
       }
     }
     for view in viewsWithRoom { view.endReach() }
-    wasAskedWithAllRoom = false
     let placed = viewsWithRoom.filter { !($0.view is HView) }
     if !placed.isEmpty { newViews = (newViews.nodes + placed, 0) }
     takeRoom()

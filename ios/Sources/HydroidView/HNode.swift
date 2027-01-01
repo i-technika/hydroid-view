@@ -437,18 +437,7 @@ final class HNode {
   /// more, as does the `HNativeView` it is in.
   func giveRoom() {
     let reach = reachOfContent
-    guard let view = view, UIView.inheritedAnimationDuration == 0, reach == nil || former == nil
-    else { return }
-    if reach != nil {
-      // It was measured for the same width before.
-      var node: HNode? = self
-      while let current = node {
-        hydroid_view_force_layout(current.handle)
-        current.hadOtherHeightForWidth = false
-        current.lastFreeSize = nil
-        node = current.parent
-      }
-    }
+    guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
     former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
@@ -541,7 +530,8 @@ final class HNode {
       }
     if isMore {
       growths += 1
-      // One that ends a pixel below the edge would get a pixel more each time.
+      // One that ends a pixel below the edge would get a pixel more each time. It still does in a
+      // layout that gets higher with it, as UIKit gives it no more than that has.
       if growths == 2 {
         func length(_ side: KeyPath<UIEdgeInsets, CGFloat>) -> CGFloat {
           zip(new, old).contains { $0[keyPath: side] > $1[keyPath: side] } ? HNode.room.height : 0

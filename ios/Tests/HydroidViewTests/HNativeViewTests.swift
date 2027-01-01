@@ -531,8 +531,9 @@ final class HNativeViewTests: XCTestCase {
             controller.view.addSubview(parent)
           }
           window.layoutIfNeeded()
+          // It has no more than what is left of the layout.
           XCTAssertEqual(
-            card.frameInLayout.height, same.frame.height, accuracy: 0.5,
+            card.frameInLayout.height, min(same.frame.height, 900 - top), accuracy: 0.5,
             "\(own), \(hasSafeArea), at \(top)")
           group.removeFromSuperview()
           plain.removeFromSuperview()
