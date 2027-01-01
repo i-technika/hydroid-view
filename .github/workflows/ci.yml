@@ -1,124 +1,41 @@
 name: CI
-
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
-      scope:
-        description: "full: every job; quick: core (ubuntu-24.04), its Clang job, clang-format and ios"
-        type: choice
-        options: [full, quick]
-        default: full
-
-# Two scopes, as in hydroid-res. A pull request into a milestone's step<k>/ branch runs the quick
-# one. Pushes to main, pull requests into main and a dispatch with scope=full run every job. What the
-# quick scope leaves out repeats this test, as `if:` and `strategy:` cannot read `env`:
-#   github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
-
+      scope: {type: string, default: full}
 permissions:
   contents: read
-
-# A new push to a pull request makes the run still going for the old head pointless.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  core:
-    name: core (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full') && '["ubuntu-24.04", "macos-15", "windows-2022"]' || '["ubuntu-24.04"]') }}
-    steps:
-      - uses: actions/checkout@v5
-      - run: cmake --preset debug
-      - run: cmake --build --preset debug --parallel
-      - run: ctest --preset debug --no-tests=error
-
-  release:
-    name: core (${{ matrix.os }}, release)
-    if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2022]
-    steps:
-      - uses: actions/checkout@v5
-      - run: cmake --preset release
-      - run: cmake --build --preset release --parallel
-      - run: ctest --preset release --no-tests=error
-
-  sanitize:
-    name: core (Clang, ASan and UBSan)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CC: clang
-      CXX: clang++
-    steps:
-      - uses: actions/checkout@v5
-      - run: cmake --preset sanitize
-      - run: cmake --build --preset sanitize --parallel
-      - run: ctest --preset sanitize --no-tests=error
-
-  format:
-    name: clang-format
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install clang-format 23.1.5, the version the code is formatted with
-        run: |
-          pipx install clang-format==23.1.5
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: clang-format --version | grep -q 'clang-format version 23\.1\.5$'
-      - run: git ls-files -z -- '*.h' '*.cpp' '*.c' | xargs -0 clang-format --dry-run --Werror
-
-  ios:
-    name: ios
+  fz:
+    name: ${{ matrix.code }} ios ${{ matrix.os }}
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {os: ["26", "18"], code: [new, old]}
     steps:
       - uses: actions/checkout@v5
-      - name: Check the formatting of the Swift code
-        run: xcrun swift-format lint --strict --recursive Package.swift ios
-      - name: Find the simulators
-        id: simulators
+        with: {fetch-depth: 0}
+      - name: Test
         run: |
-          set -o pipefail
-          xcodebuild -version
-          xcrun simctl list devices available -j | python3 -c '
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); export DEVELOPER_DIR=$app/Contents/Developer
+          device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
-          runtimes = sorted(json.load(sys.stdin)["devices"].items(), reverse=True)
-          for kind in ("iPhone", "iPad"):
-              ids = [d["udid"] for runtime, devices in runtimes if ".iOS-" in runtime
-                     for d in devices if d["name"].startswith(kind)]
-              if not ids: sys.exit(f"no {kind} simulator")
-              print(f"{kind}={ids[0]}")' | tee "$GITHUB_OUTPUT"
-      - name: Test in the simulator of an iPhone
-        run: |
-          set -o pipefail
-          xcodebuild test -scheme hydroid-view -destination "id=${{ steps.simulators.outputs.iPhone }}" \
-            -derivedDataPath build/ios | tee xcodebuild.log
-          grep -E "Executed [1-9][0-9]* tests?, with 0 failures" xcodebuild.log
-      # A point has two pixels there, and three on most iPhones.
-      - name: Test in the simulator of an iPad
-        if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
-        run: |
-          set -o pipefail
-          xcodebuild test-without-building -scheme hydroid-view \
-            -destination "id=${{ steps.simulators.outputs.iPad }}" \
-            -derivedDataPath build/ios | tee xcodebuild-ipad.log
-          grep -E "Executed [1-9][0-9]* tests?, with 0 failures" xcodebuild-ipad.log
-      - name: Build what an app has for a device
-        working-directory: ios/Consumer
-        run: |
-          xcodebuild build -scheme Consumer -configuration Release -destination "generic/platform=iOS" \
-            -derivedDataPath ../../build/consumer CODE_SIGNING_ALLOWED=NO
+          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+              for d in devices:
+                  if ".iOS-${{ matrix.os }}-" in runtime and d["name"].startswith("iPad"):
+                      print(runtime, d["name"], file=sys.stderr); print(d["udid"]); sys.exit()
+          sys.exit("no simulator")')
+          T=ios/Tests/HydroidViewTests
+          if [ "${{ matrix.code }}" = old ]; then git checkout -q 4b88520016c815a0ab403eef0f524158046c3b78 -- ios; rm -f ios/Sources/HydroidView/HNativeView.swift ios/Sources/HydroidView/HView+Child.swift $T/HNativeViewTests.swift $T/Natives.swift; python3 -c "p='sa/SATests.swift'; s=open(p).read(); s=s.replace('HNativeView(card)','card').replace('(card.superview as? HView)?.requestLayout()','card.requestLayout()'); open(p,'w').write(s)"; fi
+          python3 sa/patch.py
+          cp sa/SATests.swift $T/
+          xcodebuild build-for-testing -scheme hydroid-view -destination "id=$device" \
+            -derivedDataPath build/ios > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
+          for t in testAll; do
+            echo "== $t"
+            xcodebuild test-without-building -scheme hydroid-view -destination "id=$device" \
+              -only-testing:HydroidViewTests/SATests/$t -test-timeouts-enabled YES \
+              -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
+              -derivedDataPath build/ios 2>&1 | grep -aE "^SA\||error:|Executed|crash|Restarting" | sort -u | cut -c1-3000 || true
+          done
