@@ -36,9 +36,6 @@ final class HNode {
   /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
 
-  /// How much less each that wraps its lines has than the one before, if they have the same.
-  private var resistanceStep: Float = 0.01
-
   /// The view has this itself, so that it is known if the view goes from one node to another.
   @MainActor
   private final class Yielding {
@@ -542,19 +539,6 @@ final class HNode {
         label.invalidateIntrinsicContentSize()
       }
     }
-    // What is next to one, such as a switch, often resists just as much, and either could give way
-    // then. The label does, as its lines can wrap, but not before the next one that can wrap too.
-    let labels = HNode.labelsThatWrap(in: view)
-    let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
-    for (label, priority) in zip(labels, resistance) {
-      label.setContentCompressionResistancePriority(
-        UILayoutPriority(max(priority.rawValue - resistanceStep / 2, 1)), for: .horizontal)
-    }
-    defer {
-      for (label, priority) in zip(labels, resistance) {
-        label.setContentCompressionResistancePriority(priority, for: .horizontal)
-      }
-    }
     let forLabels = sizeForWrappedLabels(of: view, width: width, isExact: isWidthExact) {
       solve(width: $0)
     }
@@ -567,9 +551,12 @@ final class HNode {
   /// Has no two of the views that wrap their lines resist just as much. Either could give way then,
   /// and as the lines of both wrap for what they get, UIKit may go from one to the other forever as
   /// it lays them out. So the first of them resists the most, by so little that it is still the same
-  /// to all others. None of the views resists more than the width for which the one they are in is
-  /// measured. That would be as wide as they need then, and the lines in it have the height for that.
-  /// Those that are not among the views any more have what the app gave them again.
+  /// to all others. What is next to them, such as a switch, often resists just as much as well, and
+  /// UIKit may have that give way as it lays them out, but not as it measures them. So the first of
+  /// them has half of that less, as its lines can wrap. None of the views resists more than the width
+  /// for which the one they are in is measured. That would be as wide as they need then, and the
+  /// lines in it have the height for that. Those that are not among the views any more have what the
+  /// app gave them again.
   private func orderResistance(of views: [(view: UIView, wraps: Bool)]) {
     if views.isEmpty && yielding.isEmpty { return }
     let former = yielding
@@ -579,7 +566,6 @@ final class HNode {
     // Less than one in all, as the app may have given another view that much less.
     let count = views.filter { $0.wraps }.count
     let steps = Float(max(100, count + 1))
-    resistanceStep = 1 / steps
     for (view, wraps) in views {
       let now = view.contentCompressionResistancePriority(for: .horizontal)
       let last = Yielding.of(view)
@@ -593,7 +579,7 @@ final class HNode {
         while let next = below[place], Float(place) > steps { place = next }
         below[place] = place - 1
         below[first] = place - 1
-        if place != first { given = UILayoutPriority(Float(place) / steps) }
+        given = UILayoutPriority(min(given.rawValue, max((Float(place) - 0.5) / steps, 1)))
       }
       if given != now { view.setContentCompressionResistancePriority(given, for: .horizontal) }
       let next = given == own ? nil : Yielding(view: view, own: own, given: given)
@@ -695,6 +681,8 @@ final class HNode {
     if view is HView || (view is UIControl && isOfUIKit(type(of: view))) { return [] }
     return view.subviews.flatMap { stacks(in: $0) } + [view].compactMap { $0 as? UIStackView }
   }
+
+  static func hasStacks(_ view: UIView) -> Bool { !stacks(in: view).isEmpty }
 
   /// Whether there is a stack around the label, up to this view.
   private static func isInStack(_ label: UILabel, in view: UIView) -> Bool {

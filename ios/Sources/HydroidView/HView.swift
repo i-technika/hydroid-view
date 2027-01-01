@@ -734,7 +734,13 @@ open class HView: UIView {
 
   /// Has the view measured and laid out again. It calls this itself where it knows of a change, which
   /// it does not for what a class of the app has in it.
-  public func requestLayout() { requestHydroidLayout() }
+  public func requestLayout() {
+    // One that is no group may have stacks in it all the same, of which it does not know.
+    if !isGroup && !HNode.isLayingOut(self) {
+      for subview in subviews where HNode.hasStacks(subview) { subview.noteHiddenInStacks() }
+    }
+    requestHydroidLayout()
+  }
 
   /// What is in this view may want another size, and not tell of it.
   func requestLayoutOfContent() { requestLayout() }

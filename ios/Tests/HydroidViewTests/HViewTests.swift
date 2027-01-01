@@ -1186,7 +1186,7 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(
         row.arrangedSubviews.map {
           $0.contentCompressionResistancePriority(for: .horizontal).rawValue
-        }, [750, 750, 749.99, 750])
+        }, [750, 749.995, 749.985, 750])
       group.removeFromSuperview()
     }
   }
@@ -1615,25 +1615,25 @@ final class HViewTests: XCTestCase {
     }
     for _ in 0..<3 {
       layOut()
-      XCTAssertEqual(resistance(), [750, 749.99, 749.98])
+      XCTAssertEqual(resistance(), [749.995, 749.985, 749.975])
     }
     // The app may give one another at any time.
     labels[1].setContentCompressionResistancePriority(.required, for: .horizontal)
     layOut()
-    XCTAssertEqual(resistance(), [750, 999.8, 749.99])
+    XCTAssertEqual(resistance(), [749.995, 999.795, 749.985])
     labels[0].removeFromSuperview()
     layOut()
-    XCTAssertEqual(resistance(), [750, 999.8, 750])
+    XCTAssertEqual(resistance(), [750, 999.795, 749.995])
     labels[1].setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
     layOut()
-    XCTAssertEqual(resistance(), [750, 750, 749.99])
+    XCTAssertEqual(resistance(), [750, 749.995, 749.985])
     // One that the app has given it is not to be that of another.
     let last = makeLabel("many words")
     last.setContentCompressionResistancePriority(UILayoutPriority(749.99), for: .horizontal)
     stack.addArrangedSubview(last)
     layOut()
-    XCTAssertEqual(resistance(), [750, 750, 749.99])
-    XCTAssertEqual(last.contentCompressionResistancePriority(for: .horizontal).rawValue, 749.98)
+    XCTAssertEqual(resistance(), [750, 749.995, 749.985])
+    XCTAssertEqual(last.contentCompressionResistancePriority(for: .horizontal).rawValue, 749.975)
     // One of a single line keeps it next to those, but gives way to the width as well.
     let title = makeLabel("words")
     title.numberOfLines = 1
@@ -1659,7 +1659,7 @@ final class HViewTests: XCTestCase {
       stack.requestLayoutAround()
       group.layoutIfNeeded()
       let all = labels.map { $0.contentCompressionResistancePriority(for: .horizontal).rawValue }
-      XCTAssertEqual(all.first, 750)
+      XCTAssertGreaterThan(all.first ?? 0, 749.99)
       XCTAssertGreaterThan(all.last ?? 0, 749)
       XCTAssertEqual(all, all.sorted(by: >))
       XCTAssertEqual(Set(all).count, 150)
@@ -1683,17 +1683,17 @@ final class HViewTests: XCTestCase {
       group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
     }
     group.layoutIfNeeded()
-    XCTAssertEqual(resistance(), [750, 749.99, 750, 749.99])
+    XCTAssertEqual(resistance(), [749.995, 749.985, 749.995, 749.985])
     func layOut() {
       for stack in [first, second] { stack.requestLayoutAround() }
       group.layoutIfNeeded()
     }
     first.addArrangedSubview(labels[3])
     layOut()
-    XCTAssertEqual(resistance(), [750, 749.99, 750, 749.98])
+    XCTAssertEqual(resistance(), [749.995, 749.985, 749.995, 749.975])
     second.addArrangedSubview(labels[0])
     layOut()
-    XCTAssertEqual(resistance(), [749.99, 750, 750, 749.99])
+    XCTAssertEqual(resistance(), [749.985, 749.995, 749.995, 749.985])
     first.removeFromSuperview()
     second.removeFromSuperview()
     XCTAssertEqual(resistance(), [750, 750, 750, 750])
@@ -1723,12 +1723,12 @@ final class HViewTests: XCTestCase {
     for _ in 0..<3 {
       stack.requestLayoutAround()
       group.layoutIfNeeded()
-      XCTAssertEqual(resistance(), [750, 749.99, 750, 750, 749.98])
+      XCTAssertEqual(resistance(), [749.995, 749.985, 750, 750, 749.975])
     }
     // It has none then.
     text.wrapper.visibility = .gone
     group.layoutIfNeeded()
-    XCTAssertEqual(resistance(), [750, 750, 750, 750, 749.99])
+    XCTAssertEqual(resistance(), [749.995, 750, 750, 750, 749.985])
     stack.removeFromSuperview()
     XCTAssertEqual(resistance(), [750, 750, 750, 750, 750])
   }
@@ -1784,6 +1784,8 @@ final class HViewTests: XCTestCase {
               let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
               XCTAssertEqual(native.bounds.height, height, accuracy: 1, "\(name), \(index)")
             }
+            // The label gives way in the layout as well as when it is measured.
+            native.removeFromSuperview()
             let resistance = label.contentCompressionResistancePriority(for: .horizontal)
             XCTAssertEqual(resistance, .defaultHigh, name)
           }
@@ -5674,8 +5676,10 @@ final class HViewTests: XCTestCase {
           XCTAssertEqual(group.node.children.map(\.view), group.subviews, "\(isNative), \(step)")
         }
         for wrapper in wrappers where isNative {
-          XCTAssertEqual(wrapper.node.children.map(\.view), wrapper.subviews, "\(step)")
-          XCTAssertEqual(wrapper.subviews.first, wrapper.nativeView, "\(step)")
+          // UIKit itself may have it in both.
+          let views = wrapper.subviews.filter { $0.superview === wrapper }
+          XCTAssertEqual(wrapper.node.children.map(\.view), views, "\(step)")
+          XCTAssertEqual(wrapper.nativeView, views.first, "\(step)")
         }
         XCTAssertTrue(places.contains { $0 === view.superview })
         assertFrame(view, 0, 0, 90, 60)

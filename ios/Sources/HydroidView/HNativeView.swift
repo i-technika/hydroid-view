@@ -9,13 +9,16 @@ import UIKit
 public class HNativeView: HView {
   override class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_GROUP }
   override var isGroup: Bool { true }
-  override func places(_ subview: UIView) -> Bool { subview === held }
+  override func places(_ subview: UIView) -> Bool { subview === node.children.first?.view }
 
-  /// It may have left already, as UIKit does not tell of one that does on its way in.
-  private weak var held: UIView?
-  private var native: UIView? { held?.superview === self ? held : nil }
+  /// The view the core has for this one. It may have left already, as UIKit does not tell of one that
+  /// does on its way in, and another `HView` may have taken it from the core.
+  private var native: UIView? {
+    guard let view = node.children.first?.view, view.superview === self else { return nil }
+    return view
+  }
 
-  /// The one that is being added in place of `held`.
+  /// The one that is being added in place of the one this view has.
   private weak var incoming: UIView?
 
   /// Those that are being removed, and are still among the subviews.
@@ -77,7 +80,7 @@ public class HNativeView: HView {
       DispatchQueue.main.async { [node] in (node.view as? HNativeView)?.finishLeaving() }
     }
     leaving.append(subview.hydroidNode)
-    if subview === held { held = nil }
+    node.remove(subview.hydroidNode)
     matchSubviewsIfNeeded()
     HView.requestLayoutOfRoots(in: subview)
     if subview is HView { subview.setNeedsLayout() }
@@ -100,7 +103,6 @@ public class HNativeView: HView {
   }
 
   private func take(_ view: UIView?) {
-    held = view
     for child in node.children where view == nil || child.view !== view { node.remove(child) }
     guard let view = view, node.children.isEmpty else { return }
     let child = view.hydroidNode
@@ -108,9 +110,9 @@ public class HNativeView: HView {
       child.layoutParams = HViewGroup.LayoutParams(
         width: HViewGroup.LayoutParams.matchParent, height: HViewGroup.LayoutParams.matchParent)
     }
+    node.insert(child, at: 0)
     // This view places it, and not constraints.
     view.translatesAutoresizingMaskIntoConstraints = true
-    node.insert(child, at: 0)
   }
 
   // MARK: - Layout
@@ -151,7 +153,12 @@ public class HNativeView: HView {
   }
 
   public override func requestLayout() {
-    if let native = native { native.requestHydroidLayout() } else { super.requestLayout() }
+    guard let native = native else { return super.requestLayout() }
+    let isRequested = node[HYDROID_VIEW_LAYOUT_REQUESTED] != 0
+    if let view = native as? HView { view.requestLayout() } else { native.requestHydroidLayout() }
+    // That one does not go on to what this view is in then, which may not know yet, as that of a new
+    // view.
+    if isRequested { super.requestLayout() }
   }
 
   /// Also measures the view again, which does not tell when it wants another size.

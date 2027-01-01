@@ -388,7 +388,15 @@ final class HNativeViewTests: XCTestCase {
     // And out of this view.
     XCTAssertTrue(hit(105, 245) === button)
     XCTAssertTrue(hit(115, 245) === back)
+    // As in a view of UIKit, which has what is behind it take them.
     button.isEnabled = false
+    let (plain, other, disabled) = (UIView(frame: group.frame), UIButton(), WideButton())
+    (other.frame, disabled.frame) = (plain.bounds, button.convert(button.bounds, to: group))
+    disabled.isEnabled = false
+    for view in [other, disabled] { plain.addSubview(view) }
+    let isHit = plain.hitTest(CGPoint(x: 45, y: 245), with: nil) === disabled
+    XCTAssertTrue(hit(45, 245) === (isHit ? button : back))
+    button.isEnabled = true
     XCTAssertTrue(hit(45, 245) === button)
     wrapper.isUserInteractionEnabled = false
     XCTAssertTrue(hit(45, 245) === back)
