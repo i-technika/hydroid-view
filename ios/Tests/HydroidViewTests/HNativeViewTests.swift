@@ -107,6 +107,72 @@ final class HNativeViewTests: XCTestCase {
     XCTAssertFalse(badge.translatesAutoresizingMaskIntoConstraints)
   }
 
+  /// The layout places it all the same, as if it was so before.
+  func testPlacesAViewThatIsLeftToConstraintsAfterItWasAdded() {
+    func constrain(_ view: UIView, _ width: CGFloat, _ height: CGFloat) {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        view.widthAnchor.constraint(equalToConstant: width),
+        view.heightAnchor.constraint(equalToConstant: height),
+      ])
+    }
+    func makeCard() -> UIView {
+      let card = UIView()
+      let label = makeLabel("words")
+      label.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(label)
+      NSLayoutConstraint.activate([
+        label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 5),
+        label.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -5),
+        label.topAnchor.constraint(equalTo: card.topAnchor, constant: 5),
+        label.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -5),
+      ])
+      return card
+    }
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).image { _ in }
+    let kinds: [(String, () -> UIView, (UIView) -> Void)] = [
+      ("view", { UIView() }, { constrain($0, 50, 50) }),
+      ("image", { UIImageView(image: image) }, { constrain($0, 50, 50) }),
+      ("card", makeCard, { $0.translatesAutoresizingMaskIntoConstraints = false }),
+      ("layout", { Box() }, { [scale] in constrain($0, 30 / scale, 20 / scale) }),
+    ]
+    let window = makeWindow()
+    for (name, make, change) in kinds {
+      // Before it is added, after that, and after it was laid out, with a request and with none.
+      let frames = ["before", "after", "later", "unasked"].map { time -> [CGRect] in
+        let inner = HLinearLayout(.vertical)
+        let outer = HLinearLayout(.vertical)
+        outer.frame = window.bounds
+        outer.addView(makeLabel("words"))
+        outer.addView(inner)
+        window.addSubview(outer)
+        let view = make()
+        let params = HLinearLayout.LayoutParams(width: wrap, height: wrap)
+        params.leftMargin = pixels(10)
+        params.topMargin = pixels(20)
+        if time == "before" { change(view) }
+        inner.addView(view, params)
+        (view.superview as? HNativeView)?.setPadding(pixels(3), pixels(4), 0, 0)
+        let next = Box()
+        inner.addView(next)
+        if time == "after" { change(view) }
+        window.layoutIfNeeded()
+        if time == "later" || time == "unasked" {
+          change(view)
+          if time == "later" { view.requestLayoutAround() }
+          window.layoutIfNeeded()
+        }
+        outer.removeFromSuperview()
+        return [view.frameInLayout, next.frame]
+      }
+      let padding = name == "layout" ? CGPoint.zero : CGPoint(x: 3, y: 4)
+      XCTAssertEqual(frames[0][0].minX, 10 + padding.x, accuracy: 0.01, name)
+      XCTAssertEqual(frames[0][0].minY, 20 + padding.y, accuracy: 0.01, name)
+      XCTAssertEqual(frames[0][1].minY, frames[0][0].maxY, accuracy: 0.01, name)
+      for other in frames.dropFirst() { XCTAssertEqual(other, frames[0], name) }
+    }
+  }
+
   /// What is in one of those is in no layout, and is laid out by itself.
   func testLaysOutALayoutInAViewThatIsNoChild() {
     let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
