@@ -21,8 +21,10 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
   /// What it had before `giveRoom()`, until it gets its place.
-  private var formerBounds: CGRect?
-  /// The safe area of one that was measured before it had a place.
+  private var former: (bounds: CGRect, insets: UIEdgeInsets)?
+  /// Where its content began as it got that room.
+  private var originWithRoom = CGPoint.zero
+  /// The safe area it was last measured with, for one that was new then.
   private var insetsAsMeasured: UIEdgeInsets?
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
@@ -33,6 +35,9 @@ final class HNode {
 
   /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
+
+  /// How much less each that wraps its lines has than the one before, if they have the same.
+  private var resistanceStep: Float = 0.01
 
   /// The view has this itself, so that it is known if the view goes from one node to another.
   @MainActor
@@ -332,15 +337,15 @@ final class HNode {
     let center = CGPoint(
       x: left / scale + size.width * anchor.x, y: top / scale + size.height * anchor.y)
     // Not the frame, which is not to be set on a view with a transform.
-    if let former = formerBounds {
-      formerBounds = nil
+    if let start = formerStart(of: view) {
+      former = nil
       insetsAsMeasured = view.safeAreaInsets
       // Right from all that room, not by way of no size, which is what that is there to avoid. So an
       // animation of SwiftUI, which nothing tells of, does not begin with it but with the place.
       UIView.performWithoutAnimation {
-        // A scroll view has lost its offset.
-        view.bounds = CGRect(origin: former.origin, size: size)
+        view.bounds = CGRect(origin: start.origin, size: size)
         view.center = center
+        HNode.begin(view, at: start)
       }
     } else {
       if view.bounds.size != size { view.bounds.size = size }
@@ -373,29 +378,63 @@ final class HNode {
   /// animation, which is to begin with the size it had.
   func giveRoom() {
     guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
-    formerBounds = view.bounds
+    former = (view.bounds, HNode.contentInsets(of: view))
     UIView.performWithoutAnimation {
       view.bounds.size = CGSize(width: 10_000, height: 10_000)
     }
+    originWithRoom = view.bounds.origin
     // This is not a size of its own.
     placedSize = view.bounds.size
   }
 
   /// Has it as it was, if it got no place, so that it does not cover the others.
   func takeRoom() {
-    guard let former = formerBounds, let view = view else { return }
-    formerBounds = nil
+    guard let size = former?.bounds.size, let view = view, let start = formerStart(of: view)
+    else { return }
+    former = nil
     // The app may have given it another one since.
     if view.bounds.size != placedSize { return }
-    UIView.performWithoutAnimation { view.bounds = former }
+    UIView.performWithoutAnimation {
+      view.bounds = CGRect(origin: start.origin, size: size)
+      HNode.begin(view, at: start)
+    }
     placedSize = view.bounds.size
   }
 
-  /// Measures the view again if it has another safe area in its place than with all that room.
-  func noteSafeArea() {
-    guard let insets = insetsAsMeasured else { return }
-    insetsAsMeasured = nil
-    if let view = view, parent != nil, view.safeAreaInsets != insets { view.requestLayout() }
+  /// Where the content of one with all that room began without it, and the insets that was for. A
+  /// scroll view loses its offset with that room. It is that of the app if the app has set it since.
+  private func formerStart(of view: UIView) -> (origin: CGPoint, insets: UIEdgeInsets)? {
+    guard let former = former else { return nil }
+    let isSame = view.bounds.origin == originWithRoom
+    return (isSame ? former.bounds.origin : view.bounds.origin, former.insets)
+  }
+
+  /// Has the content as far from the insets of now as it was from those of then. UIKit does so as
+  /// they change, but not for what came with all that room.
+  private static func begin(
+    _ view: UIView, at start: (origin: CGPoint, insets: UIEdgeInsets)
+  ) {
+    guard view is UIScrollView else { return }
+    let insets = contentInsets(of: view)
+    let origin = CGPoint(
+      x: start.origin.x + start.insets.left - insets.left,
+      y: start.origin.y + start.insets.top - insets.top)
+    if view.bounds.origin != origin { view.bounds.origin = origin }
+  }
+
+  private static func contentInsets(of view: UIView) -> UIEdgeInsets {
+    (view as? UIScrollView)?.adjustedContentInset ?? .zero
+  }
+
+  /// Measures the view again if it has another safe area in its place than it was measured with, and
+  /// returns whether it did.
+  func noteSafeArea() -> Bool {
+    guard let insets = insetsAsMeasured, let view = view, parent != nil,
+      view.safeAreaInsets != insets
+    else { return false }
+    insetsAsMeasured = view.safeAreaInsets
+    view.requestLayout()
+    return true
   }
 
   private func measureNative(
@@ -472,19 +511,13 @@ final class HNode {
     orderResistance(of: HNode.viewsWithResistance(in: view))
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
-    // than the width, and UIKit may never come to an end if that is required too. It has the width
-    // it is given all the same. So only where it does need more, as with a required constraint for a
-    // width, it is asked with a required one, for the height that its lines have in that.
+    // than the width. It has the height that its lines have in that width all the same.
     func solve(width: CGFloat?) -> CGSize {
-      func size(_ priority: UILayoutPriority) -> CGSize {
-        view.systemLayoutSizeFitting(
-          CGSize(width: width ?? 0, height: 0), withHorizontalFittingPriority: priority,
-          verticalFittingPriority: .fittingSizeLevel)
-      }
-      guard let width = width else { return size(.fittingSizeLevel) }
-      var fitting = size(HNode.fittingWidth)
-      if fitting.width > width + 0.5 { fitting = size(.required) }
-      return CGSize(width: width, height: fitting.height)
+      let size = view.systemLayoutSizeFitting(
+        CGSize(width: width ?? 0, height: 0),
+        withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
+        verticalFittingPriority: .fittingSizeLevel)
+      return CGSize(width: width ?? size.width, height: size.height)
     }
     // One that is shown again in a stack may still have the height of a single line there. Nothing
     // says which were, so this is for all in a stack. Not each time, as UIKit may crash later, as a
@@ -514,8 +547,12 @@ final class HNode {
     if views.isEmpty && yielding.isEmpty { return }
     let former = yielding
     yielding = []
-    // In hundredths, and for each the first one below that may be free.
+    // In steps, and for each the first one below that may be free.
     var below: [Int: Int] = [:]
+    // Less than one in all, as the app may have given another view that much less.
+    let count = views.filter { $0.wraps }.count
+    let steps = Float(max(100, count + 1))
+    resistanceStep = 1 / steps
     for (view, wraps) in views {
       let now = view.contentCompressionResistancePriority(for: .horizontal)
       let last = Yielding.of(view)
@@ -524,12 +561,12 @@ final class HNode {
       let limit = wraps ? HNode.mostResistance : HNode.mostResistanceOfOthers
       var given = UILayoutPriority(min(own.rawValue, limit.rawValue))
       if wraps {
-        let first = Int((given.rawValue * 100).rounded())
+        let first = Int((given.rawValue * steps).rounded())
         var place = first
-        while let next = below[place], place > 100 { place = next }
+        while let next = below[place], Float(place) > steps { place = next }
         below[place] = place - 1
         below[first] = place - 1
-        if place != first { given = UILayoutPriority(Float(place) / 100) }
+        if place != first { given = UILayoutPriority(Float(place) / steps) }
       }
       if given != now { view.setContentCompressionResistancePriority(given, for: .horizontal) }
       let next = given == own ? nil : Yielding(view: view, own: own, given: given)
@@ -583,7 +620,7 @@ final class HNode {
     let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
     for (label, priority) in zip(labels, resistance) {
       label.setContentCompressionResistancePriority(
-        UILayoutPriority(max(priority.rawValue - HNode.resistanceStep / 2, 1)), for: .horizontal)
+        UILayoutPriority(max(priority.rawValue - resistanceStep / 2, 1)), for: .horizontal)
     }
     var rooms = labels.map { room(of: $0, width(of: $0, in: .greatestFiniteMagnitude)) }
     NSLayoutConstraint.activate(rooms)
@@ -705,17 +742,12 @@ final class HNode {
       height: hasNoHeight ? fitting.height : size.height)
   }
 
-  /// The priority of the width for which a view with constraints is asked for its size.
-  private static let fittingWidth = UILayoutPriority(999.9)
-
-  /// The highest one that a view which wraps its lines may have against that.
+  /// The highest priority that a view which wraps its lines may have against the width for which a
+  /// view with constraints is asked for its size, which is required.
   private static let mostResistance = UILayoutPriority(999.8)
 
   /// That of one which does not, and is to keep its size next to one that does.
   private static let mostResistanceOfOthers = UILayoutPriority(999.85)
-
-  /// How much less each of those has than the one before, if they have the same.
-  private static let resistanceStep: Float = 0.01
 
   /// What the core has room for in a measured size, in pixels.
   private static let maxMeasuredSize: Int32 = 0xFF_FFFF

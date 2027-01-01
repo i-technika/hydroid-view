@@ -1044,6 +1044,38 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// It was measured for a width that the buttons did not give way to, and had a line too few.
+  func testHasTheLinesOfACardBetweenButtonsAfterARequest() {
+    let words = "many words in a text of a few lines that wrap here and there as they come along"
+    func makeButton() -> UIButton {
+      let button = UIButton(type: .system)
+      button.setTitle("words", for: .normal)
+      return button
+    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for count in [19, 44, 79] {
+      for width in stride(from: 150, through: 390, by: 5) {
+        let label = makeLabel(String(words.prefix(count)))
+        let stack = UIStackView(arrangedSubviews: [makeButton(), makeCard(label), makeButton()])
+        let group = HLinearLayout(.vertical)
+        group.frame = CGRect(x: 0, y: 0, width: width, height: 900)
+        group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+        window.addSubview(group)
+        window.layoutIfNeeded()
+        for time in 0..<3 {
+          stack.requestLayout()
+          window.layoutIfNeeded()
+          // A word may not fit in less.
+          if label.bounds.width < 40 { continue }
+          let lines = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
+          XCTAssertGreaterThan(label.bounds.height, lines - 1, "\(count) in \(width), \(time)")
+        }
+        group.removeFromSuperview()
+      }
+    }
+  }
+
   /// Two layouts next to each other resist just as much as well. On iOS 18 UIKit went from one to the
   /// other thousands of times.
   func testEndsTheLayoutOfAStackWithTwoLayoutsThatWrap() {
@@ -1262,6 +1294,26 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// An app may ask for the height that an animation is to come to first.
+  func testAnimatesANewViewFromTheSizeItHadAfterItWasMeasured() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    for isAsked in [false, true] {
+      let group = HLinearLayout(.vertical)
+      group.frame = CGRect(x: 0, y: 100, width: 200, height: 700)
+      window.addSubview(group)
+      window.layoutIfNeeded()
+      let card = makeCard(makeLabel("words"))
+      group.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      if isAsked { _ = group.sizeThatFits(CGSize(width: 200, height: 700)) }
+      UIView.animate(withDuration: 0.5) { group.layoutIfNeeded() }
+      XCTAssertEqual(card.bounds.width, 200)
+      XCTAssertTrue(
+        card.layer.animationKeys()?.contains("bounds.size") == true, "asked: \(isAsked)")
+      group.removeFromSuperview()
+    }
+  }
+
   /// A group may not lay out all that it measures, and one may be hidden or leave as it does.
   func testHasNewViewsAsTheyWereAfterTheyWereMeasured() {
     final class Measures: HFrameLayout {
@@ -1291,6 +1343,49 @@ final class HViewTests: XCTestCase {
     window.layoutIfNeeded()
     XCTAssertNil(group.onMeasured)
     for card in cards { XCTAssertEqual(card.bounds.size, .zero) }
+    // No layout was requested for this.
+    _ = group.sizeThatFits(CGSize(width: 200, height: 800))
+    window.layoutIfNeeded()
+    XCTAssertEqual(cards[0].bounds.size, .zero)
+    _ = group.sizeThatFits(CGSize(width: 200, height: 800))
+    group.removeFromSuperview()
+    XCTAssertEqual(cards[0].bounds.size, .zero)
+  }
+
+  /// UIKit has it as far from the safe area as it was.
+  func testKeepsTheOffsetOfANewScrollViewInTheSafeArea() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 70, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let inset = controller.view.safeAreaInsets.top
+    for offset in [CGPoint.zero, CGPoint(x: 300, y: 250)] {
+      for time in ["without", "before", "after"] {
+        for top in [CGFloat(0), 30, 200] {
+          let scroll = UIScrollView()
+          scroll.contentSize = CGSize(width: 1000, height: 2000)
+          scroll.heightAnchor.constraint(equalToConstant: 100).isActive = true
+          let group = HLinearLayout(.vertical)
+          let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+          params.topMargin = Int32(top * window.screen.scale)
+          group.addView(scroll, params)
+          group.frame = controller.view.bounds
+          if time != "after" { scroll.contentOffset = offset }
+          controller.view.addSubview(group)
+          if time != "without" { _ = group.sizeThatFits(group.bounds.size) }
+          if time == "after" { scroll.contentOffset = offset }
+          window.layoutIfNeeded()
+          let name = "\(offset), \(time) it is asked, at \(top)"
+          XCTAssertEqual(scroll.bounds.size, CGSize(width: 400, height: 100), name)
+          XCTAssertEqual(scroll.contentOffset.x, offset.x, name)
+          XCTAssertEqual(
+            scroll.contentOffset.y, offset.y - max(inset - top, 0), accuracy: 0.5, name)
+          group.removeFromSuperview()
+        }
+      }
+    }
   }
 
   func testKeepsTheOffsetOfANewScrollView() {
@@ -1365,6 +1460,24 @@ final class HViewTests: XCTestCase {
         later.requestLayout()
         window.layoutIfNeeded()
         XCTAssertEqual(place, later.frame, "\(name) after one at \(top)")
+        group.removeFromSuperview()
+      }
+      // Those at the end are in the safe area as long as the others are too high.
+      for count in [3, 8, 10, 16, 24] {
+        let cards = (0..<count).map { _ in make() }
+        let group = HLinearLayout(.vertical)
+        for card in cards {
+          group.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+        }
+        group.frame = controller.view.bounds
+        controller.view.addSubview(group)
+        window.layoutIfNeeded()
+        let first = cards.map { $0.frame }
+        for _ in 0..<4 {
+          for card in cards { card.requestLayout() }
+          window.layoutIfNeeded()
+        }
+        XCTAssertEqual(first, cards.map { $0.frame }, "\(count) with \(name)")
         group.removeFromSuperview()
       }
     }
@@ -1482,6 +1595,29 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(resistance(), [750, 750, 750])
     XCTAssertEqual(last.contentCompressionResistancePriority(for: .horizontal).rawValue, 749.99)
     XCTAssertEqual(title.contentCompressionResistancePriority(for: .horizontal), .required)
+  }
+
+  /// The app may have given another view one less, which is to give way before all of them.
+  func testHasManyLabelsResistWithinOne() {
+    let labels = (0..<150).map { _ in makeLabel("many words") }
+    let stack = UIStackView(arrangedSubviews: labels)
+    stack.axis = .vertical
+    let group = HLinearLayout(.vertical)
+    group.frame = CGRect(x: 0, y: 0, width: 200, height: 8000)
+    group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    for _ in 0..<2 {
+      stack.requestLayout()
+      group.layoutIfNeeded()
+      let all = labels.map { $0.contentCompressionResistancePriority(for: .horizontal).rawValue }
+      XCTAssertEqual(all.first, 750)
+      XCTAssertGreaterThan(all.last ?? 0, 749)
+      XCTAssertEqual(all, all.sorted(by: >))
+      XCTAssertEqual(Set(all).count, 150)
+    }
+    stack.removeFromSuperview()
+    for label in labels {
+      XCTAssertEqual(label.contentCompressionResistancePriority(for: .horizontal), .defaultHigh)
+    }
   }
 
   func testHasALabelResistInTheOrderOfTheViewItGoesTo() {
