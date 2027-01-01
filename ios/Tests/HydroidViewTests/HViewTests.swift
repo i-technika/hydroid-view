@@ -1586,6 +1586,9 @@ final class HViewTests: XCTestCase {
     for pixels in [-3, -1, 0] as [CGFloat] {
       let card = place(at: edge - height + pixels / scale)
       XCTAssertEqual(card.height, height, accuracy: 0.01, "\(pixels) pixels below the edge")
+      let free = place(at: edge - height + pixels / scale, inScrollView: true)
+      XCTAssertEqual(
+        free.height, height, accuracy: 0.01, "\(pixels) pixels below in a scroll view")
     }
     for pixels in [1, 2, 3, 10, 50] as [CGFloat] {
       let top = edge - height + pixels / scale

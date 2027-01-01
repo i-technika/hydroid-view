@@ -491,19 +491,25 @@ open class HView: UIView {
   /// measured again for that since, other than for only more of it.
   private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
 
+  /// Whether none of them has another safe area than it was measured with.
+  private var hasSettled = false
+
   /// One that is measured again for the safe area in its place may have those below it move, and they
   /// may have another one then. That may not end where the height of one has it go from one to the
-  /// other. Where one only gets more of it each time, it ends with all of it. One that ends a pixel
-  /// below the edge gets a pixel more each time, as it is as much higher then.
+  /// other. Where one only gets more of it each time, it ends with all of it.
+  ///
+  /// They may still get another one in the same event, as this view may only have the height for what
+  /// they need in the next layout, in a scroll view.
   private func noteSafeAreas() {
     // UIKit only gives one the safe area of where the view around it now is as that is laid out. iOS
     // 18 does so after this layout, and then nothing has it measured again.
     for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
     let changes = newViews.rounds < 10 ? newViews.nodes.compactMap { $0.noteSafeArea() } : []
-    if changes.isEmpty {
-      newViews = ([], 0)
-    } else if changes.contains(false) {
-      newViews.rounds += 1
+    if changes.contains(false) { newViews.rounds += 1 }
+    hasSettled = changes.isEmpty
+    if !hasSettled || newViews.nodes.isEmpty { return }
+    DispatchQueue.main.async { [weak self] in
+      if let self = self, self.hasSettled { self.newViews = ([], 0) }
     }
   }
 
