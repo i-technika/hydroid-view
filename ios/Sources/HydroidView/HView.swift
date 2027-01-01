@@ -394,6 +394,7 @@ open class HView: UIView {
     let widthSpec =
       width < 100_000
       ? HMeasureSpec(size: width.nearestPixels(scale), mode: .exactly) : .unspecified
+    giveRoomBeforeLayout()
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     var size = CGSize(
       width: CGFloat(node.measuredWidth) / scale, height: CGFloat(node.measuredHeight) / scale)
@@ -457,6 +458,43 @@ open class HView: UIView {
     }
   }
 
+  /// Those that were new as this view was measured, and have more room than they want until it is laid
+  /// out.
+  private var viewsWithRoom: [HNode] = []
+
+  private func giveRoomToNewViews() -> Bool {
+    let newViews = node.newViews
+    for new in newViews { new.giveRoom() }
+    viewsWithRoom += newViews
+    return !newViews.isEmpty
+  }
+
+  /// For one that is asked for its size before it is laid out. Only in a window, where a layout comes
+  /// after that and they get their place, or are as they were.
+  private func giveRoomBeforeLayout() {
+    if window != nil && giveRoomToNewViews() { super.setNeedsLayout() }
+  }
+
+  private func takeRoom() {
+    for view in viewsWithRoom { view.takeRoom() }
+    viewsWithRoom = []
+  }
+
+  /// Those that were new in the last layout that was not for their safe area, and how often they were
+  /// measured again for that since.
+  private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
+
+  /// One that is measured again for the safe area in its place may have those below it move, and they
+  /// may have another one then. That may not end where the height of one has it go from one to the
+  /// other.
+  private func noteSafeAreas() {
+    if newViews.rounds < 10 && newViews.nodes.filter({ $0.noteSafeArea() }).count > 0 {
+      newViews.rounds += 1
+    } else {
+      newViews = ([], 0)
+    }
+  }
+
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
@@ -471,6 +509,9 @@ open class HView: UIView {
     let width = bounds.width.nearestPixels(scale)
     let height = bounds.height.nearestPixels(scale)
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
+    // An animation is to begin with the size they had.
+    if UIView.inheritedAnimationDuration > 0 { takeRoom() }
+    if width > 0 { _ = giveRoomToNewViews() }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
@@ -508,6 +549,9 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
+    if !viewsWithRoom.isEmpty { newViews = (newViews.nodes + viewsWithRoom, 0) }
+    takeRoom()
+    noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {
       wasLaidOutRtl = isLayoutRtl
       HView.requestLayoutOfRoots(in: self)
@@ -589,6 +633,7 @@ open class HView: UIView {
     let most = preferredMaxLayoutWidth.pixels(scale)
     let widthSpec =
       most > 0 ? HMeasureSpec(size: most, mode: .atMost) : HMeasureSpec.unspecified
+    giveRoomBeforeLayout()
     node.whileLayingOut { node.measure(widthSpec, .unspecified) }
     let width = node.measuredWidth
     var forWidth = width
@@ -630,6 +675,7 @@ open class HView: UIView {
   open override func sizeThatFits(_ size: CGSize) -> CGSize {
     guard isLayoutRoot else { return super.sizeThatFits(size) }
     updateInheritedDirection()
+    giveRoomBeforeLayout()
     let scale = pixelScale
     func measure(_ widthSpec: HMeasureSpec) -> CGSize {
       node.whileLayingOut { node.measure(widthSpec, .unspecified) }
@@ -658,6 +704,8 @@ open class HView: UIView {
   /// of it where that goes from one to the other in the same window without leaving the first.
   open override func didMoveToWindow() {
     super.didMoveToWindow()
+    // No layout is to come.
+    if window == nil { takeRoom() }
     updateSizerLater()
     if isLayoutRoot && layoutDirection == .inherit && inheritsRtl != isLayoutRtl { requestLayout() }
   }

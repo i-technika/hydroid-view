@@ -99,6 +99,28 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
   resistance than the label. With the same one UIKit may take the room from either, and there may be
   room left under the label.
+- Where a view in a layout has views in it that wrap their lines, a `UILabel`, a `UITextView` that
+  does not scroll or an `HView` with such a text in it, the layout has no two of them resist
+  horizontal compression just as much, as UIKit may never come to an end with that. In the order of
+  `subviews`, each has a hundredth less than the one before it if they have the same, or even less
+  than that where there are more than 100 of them. None of them, even if it is the only one, has
+  more than 999.8, and no other view there more than 999.85, so that a required one gives way to the
+  width as well. They have their own again once the view leaves the layout.
+- Do not have two texts that wrap their lines share the width of a horizontal `UIStackView` in a
+  layout if one of them is in a view of its own, as in a card. The last lines of one may be cut, as
+  the layout gives it another width than UIKit has measured it for. Use an `HLinearLayout` in place
+  of the stack, with a width of 0 and a weight for each, or `.fillEqually` for the stack.
+- A view of UIKit in a layout that is at the edge of the screen may have too little height at first,
+  if a view in it has its own content within its `layoutMarginsGuide` or its safe area. Call
+  `requestLayout()` on the one in the layout once more after it was laid out.
+- With many views in `UIStackView`s in each other, and labels among them, a change may still take
+  UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
+  layout and got no width, as next to a label that takes it all. It does so in a view without this
+  library too. Neither comes up with an `HLinearLayout` in place of the stacks.
+- Give labels that wrap their lines different resistances yourself in a stack that is in no layout,
+  but has one next to them, if a view of yours measures the stack with `systemLayoutSizeFitting` in
+  its `layoutSubviews()` and sets its frame. UIKit may never come to an end there, as with any view
+  that has a subview in place of the layout. In a cell that sizes itself this did not come up.
 - Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
   nothing but its size in the layout. If it has other constraints, or is in a card, a `UIStackView`
   or another effect view, as one for vibrancy is, UIKit asks a label in it for the height it had at
