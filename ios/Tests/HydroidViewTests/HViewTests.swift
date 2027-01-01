@@ -1514,6 +1514,172 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top, accuracy: 0.5)
   }
 
+  /// UIKit has one whose content fits in it, or has no size yet, begin at the inset.
+  func testStartsANewScrollViewWhereUIKitDoes() {
+    final class Items: NSObject, UICollectionViewDataSource {
+      let count: Int
+      init(_ count: Int) { self.count = count }
+
+      func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        count
+      }
+
+      func collectionView(_ view: UICollectionView, cellForItemAt path: IndexPath)
+        -> UICollectionViewCell
+      {
+        view.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+      }
+    }
+    let items = [Items(2), Items(30)]
+    func makeCollection(_ items: Items) -> UIScrollView {
+      let flow = UICollectionViewFlowLayout()
+      flow.scrollDirection = .horizontal
+      flow.itemSize = CGSize(width: 60, height: 40)
+      let view = UICollectionView(frame: .zero, collectionViewLayout: flow)
+      view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+      view.dataSource = items
+      view.contentInset.left = 16
+      return view
+    }
+    func makeConstrained(_ axis: NSLayoutConstraint.Axis) -> UIScrollView {
+      let scroll = UIScrollView()
+      let stack = UIStackView(arrangedSubviews: (0..<30).map { makeLabel("chip \($0)") })
+      stack.axis = axis
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      scroll.addSubview(stack)
+      let content = scroll.contentLayoutGuide
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+        stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        stack.topAnchor.constraint(equalTo: content.topAnchor),
+        stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+      ])
+      if axis == .horizontal { scroll.contentInset.left = 16 } else { scroll.contentInset.top = 20 }
+      return scroll
+    }
+    func makeSmall() -> UIScrollView {
+      let scroll = UIScrollView()
+      scroll.contentSize = CGSize(width: 100, height: 50)
+      scroll.contentInset = UIEdgeInsets(top: 20, left: 16, bottom: 0, right: 0)
+      return scroll
+    }
+    let kinds: [(String, () -> UIScrollView)] = [
+      ("2 items", { makeCollection(items[0]) }), ("30 items", { makeCollection(items[1]) }),
+      ("chips", { makeConstrained(.horizontal) }), ("page", { makeConstrained(.vertical) }),
+      ("small", makeSmall),
+    ]
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 70, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let view: UIView = controller.view
+    for (name, make) in kinds {
+      for top in [CGFloat(0), 200] {
+        for isAsked in [false, true] {
+          let twin = make()
+          twin.translatesAutoresizingMaskIntoConstraints = false
+          view.addSubview(twin)
+          NSLayoutConstraint.activate([
+            twin.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            twin.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            twin.topAnchor.constraint(equalTo: view.topAnchor, constant: top),
+            twin.heightAnchor.constraint(equalToConstant: 100),
+          ])
+          window.layoutIfNeeded()
+
+          let scroll = make()
+          scroll.heightAnchor.constraint(equalToConstant: 100).isActive = true
+          let group = HLinearLayout(.vertical)
+          let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+          params.topMargin = Int32(top * window.screen.scale)
+          group.addView(scroll, params)
+          group.frame = view.bounds
+          view.addSubview(group)
+          if isAsked { _ = group.sizeThatFits(group.bounds.size) }
+          window.layoutIfNeeded()
+          let what = "\(name) at \(top), \(isAsked)"
+          XCTAssertEqual(scroll.bounds.size, twin.bounds.size, what)
+          XCTAssertEqual(scroll.contentOffset.x, twin.contentOffset.x, accuracy: 0.5, what)
+          XCTAssertEqual(scroll.contentOffset.y, twin.contentOffset.y, accuracy: 0.5, what)
+          group.removeFromSuperview()
+          twin.removeFromSuperview()
+        }
+      }
+    }
+  }
+
+  /// The first lines were below the bars.
+  func testStartsANewTextBelowTheSafeArea() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    for hasBar in [false, true] {
+      for hasLabel in [false, true] {
+        for count in [5, 60, 300] {
+          let text = UITextView()
+          text.font = .systemFont(ofSize: 17)
+          text.text = (0..<count).map { "line \($0)" }.joined(separator: "\n")
+          let group = HLinearLayout(.vertical)
+          if hasLabel { group.addView(makeLabel("title")) }
+          let params = HLinearLayout.LayoutParams(width: match, height: 0)
+          params.weight = 1
+          group.addView(text, params)
+          let controller = UIViewController()
+          let view: UIView = controller.view
+          group.translatesAutoresizingMaskIntoConstraints = false
+          view.addSubview(group)
+          NSLayoutConstraint.activate([
+            group.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            group.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            group.topAnchor.constraint(equalTo: view.topAnchor),
+            group.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+          ])
+          controller.additionalSafeAreaInsets.top = 70
+          window.rootViewController =
+            hasBar ? UINavigationController(rootViewController: controller) : controller
+          window.isHidden = false
+          window.layoutIfNeeded()
+          runMainQueue()
+          window.layoutIfNeeded()
+          let name = "\(hasBar), \(hasLabel), \(count)"
+          XCTAssertEqual(
+            text.contentOffset.y, -text.adjustedContentInset.top, accuracy: 0.5, name)
+          if count > 5 { XCTAssertGreaterThan(text.adjustedContentInset.top, 30, name) }
+        }
+      }
+    }
+  }
+
+  /// UIKit moves a new scroll view to its inset as that changes, if all of the content fits in it.
+  func testKeepsTheOffsetOfANewScrollViewThatGetsAnInsetAfterItWasMeasured() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    /// The offset, what is added to the insets at the top and the left, and the offset after that.
+    let changes: [(offset: CGPoint, top: CGFloat, left: CGFloat, expected: CGPoint)] = [
+      (CGPoint(x: 0, y: 500), 24, 0, CGPoint(x: 0, y: 476)),
+      (CGPoint(x: 0, y: 500), 0, 16, CGPoint(x: -16, y: 500)),
+      (CGPoint(x: 300, y: 0), 24, 0, CGPoint(x: 300, y: -24)),
+    ]
+    for (offset, top, left, expected) in changes {
+      let name = "\(offset), \(top), \(left)"
+      let scroll = UIScrollView()
+      scroll.contentInsetAdjustmentBehavior = .never
+      scroll.contentSize = CGSize(width: 1000, height: 2000)
+      scroll.heightAnchor.constraint(equalToConstant: 100).isActive = true
+      scroll.contentOffset = offset
+      let group = HLinearLayout(.vertical)
+      group.addView(scroll, HLinearLayout.LayoutParams(width: match, height: wrap))
+      group.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
+      window.addSubview(group)
+      _ = group.sizeThatFits(group.bounds.size)
+      scroll.contentInset = UIEdgeInsets(top: top, left: left, bottom: 0, right: 0)
+      window.layoutIfNeeded()
+      XCTAssertEqual(scroll.contentOffset.x, expected.x, accuracy: 0.5, name)
+      XCTAssertEqual(scroll.contentOffset.y, expected.y, accuracy: 0.5, name)
+      group.removeFromSuperview()
+    }
+  }
+
   func testKeepsTheOffsetOfANewScrollView() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false

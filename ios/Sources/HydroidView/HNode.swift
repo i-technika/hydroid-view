@@ -401,6 +401,7 @@ final class HNode {
       width: max(0, CGFloat(self[HYDROID_VIEW_RIGHT]) - left) / scale,
       height: max(0, CGFloat(self[HYDROID_VIEW_BOTTOM]) - top) / scale)
     noteOriginalSize()
+    let hadNoPlace = isNew && view.bounds.size == .zero
     isNew = false
     let anchor = view.layer.anchorPoint
     let center = CGPoint(
@@ -416,8 +417,12 @@ final class HNode {
         HNode.begin(view, at: start)
       }
     } else {
+      let start = (origin: view.bounds.origin, insets: HNode.contentInsets(of: view))
       if view.bounds.size != size { view.bounds.size = size }
       if view.center != center { view.center = center }
+      // A text that was measured knows its content already, and UIKit does not have it begin below the
+      // safe area then, which comes with the size.
+      if hadNoPlace && size != .zero { HNode.begin(view, at: start) }
     }
     // Some views do not take all of it.
     placedSize = view.bounds.size
@@ -525,26 +530,42 @@ final class HNode {
   /// scroll view loses its offset with that room. It is that of the app if the app has set it since.
   private func formerStart(of view: UIView) -> (origin: CGPoint, insets: UIEdgeInsets)? {
     guard let former = former else { return nil }
-    if view.bounds.origin == originWithRoom { return (former.bounds.origin, former.insets) }
-    // UIKit has moved it by what the app has added to its own insets since.
-    var insets = former.insets
-    if let scroll = view as? UIScrollView {
-      insets.left += scroll.contentInset.left - former.ofApp.left
-      insets.top += scroll.contentInset.top - former.ofApp.top
+    let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
+    /// Each way by itself, as the app may only have set the other.
+    func start(
+      _ now: CGFloat, _ withRoom: CGFloat, _ before: CGFloat, _ inset: CGFloat, added: CGFloat
+    ) -> (origin: CGFloat, inset: CGFloat) {
+      // UIKit moves it by what the app has added to its own insets since.
+      if now == withRoom || abs(now - (withRoom - added)) < 0.01 { return (before, inset) }
+      return (now, inset + added)
     }
-    return (view.bounds.origin, insets)
+    let now = view.bounds.origin
+    let x = start(
+      now.x, originWithRoom.x, former.bounds.minX, former.insets.left,
+      added: ofApp.left - former.ofApp.left)
+    let y = start(
+      now.y, originWithRoom.y, former.bounds.minY, former.insets.top,
+      added: ofApp.top - former.ofApp.top)
+    var insets = former.insets
+    insets.left = x.inset
+    insets.top = y.inset
+    return (CGPoint(x: x.origin, y: y.origin), insets)
   }
 
-  /// Has the content as far from the insets of now as it was from those of then. UIKit does so as
-  /// they change, but not for what came with all that room.
+  /// Has the content as far from the insets of now as it was from those of then, but no further than
+  /// to its end. UIKit does so as they or the size change, but not for what came with all that room.
   private static func begin(
     _ view: UIView, at start: (origin: CGPoint, insets: UIEdgeInsets)
   ) {
-    guard view is UIScrollView else { return }
+    guard let scroll = view as? UIScrollView else { return }
     let insets = contentInsets(of: view)
+    let content = scroll.contentSize
+    let last = CGPoint(
+      x: max(content.width + insets.right - view.bounds.width, -insets.left),
+      y: max(content.height + insets.bottom - view.bounds.height, -insets.top))
     let origin = CGPoint(
-      x: start.origin.x + start.insets.left - insets.left,
-      y: start.origin.y + start.insets.top - insets.top)
+      x: min(start.origin.x + start.insets.left - insets.left, last.x),
+      y: min(start.origin.y + start.insets.top - insets.top, last.y))
     if view.bounds.origin != origin { view.bounds.origin = origin }
   }
 
