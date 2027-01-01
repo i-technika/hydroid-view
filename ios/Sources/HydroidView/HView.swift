@@ -234,6 +234,8 @@ open class HView: UIView {
     }
     super.setNeedsLayout()
     invalidateIntrinsicContentSize()
+    // There may be a list in it now.
+    updateYieldsHeightLater()
     requestLayoutOfEnclosingGroup()
   }
 
@@ -344,7 +346,44 @@ open class HView: UIView {
     if isLayoutRoot && enclosingCell != nil { setNeedsUpdateConstraints() }
   }
 
+  /// Whether the app has set the priorities of the height of this view itself.
+  private var isOfApp = (hugging: false, resistance: false)
+
+  /// Whether this view gives way to what is above or below it in a view of UIKit.
+  private var yieldsHeight = false
+
+  /// A list, as a table, takes what is left of the height. In UIKit it has no height of its own, but
+  /// this view has that of all its content, or none. What is next to this view would give way to
+  /// that as well, or take the room of the list.
+  private func updateYieldsHeight() {
+    let yields = isLayoutRoot && node.hasList
+    if yields == yieldsHeight { return }
+    yieldsHeight = yields
+    let hugging = (own: UILayoutPriority.defaultLow, yielding: UILayoutPriority(1))
+    let resistance = (own: UILayoutPriority.defaultHigh, yielding: UILayoutPriority.defaultLow)
+    // A storyboard may have given it another one, without this view being told.
+    if !isOfApp.hugging
+      && contentHuggingPriority(for: .vertical) == (yields ? hugging.own : hugging.yielding)
+    {
+      super.setContentHuggingPriority(yields ? hugging.yielding : hugging.own, for: .vertical)
+    }
+    if !isOfApp.resistance
+      && contentCompressionResistancePriority(for: .vertical)
+        == (yields ? resistance.own : resistance.yielding)
+    {
+      super.setContentCompressionResistancePriority(
+        yields ? resistance.yielding : resistance.own, for: .vertical)
+    }
+    sizer?.takePriorities()
+  }
+
+  /// Only one that constraints place, as UIKit has all in this view go by them otherwise.
+  private func updateYieldsHeightLater() {
+    if isLayoutRoot && !translatesAutoresizingMaskIntoConstraints { setNeedsUpdateConstraints() }
+  }
+
   open override func updateConstraints() {
+    updateYieldsHeight()
     updateSizer()
     super.updateConstraints()
   }
@@ -358,11 +397,13 @@ open class HView: UIView {
   open override var translatesAutoresizingMaskIntoConstraints: Bool {
     // UIKit asks for the size in the next layout then, without being told that it is invalid.
     willSet { if newValue != translatesAutoresizingMaskIntoConstraints { isToldNext = true } }
+    didSet { updateYieldsHeightLater() }
   }
 
   open override func setContentHuggingPriority(
     _ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis
   ) {
+    if axis == .vertical { isOfApp.hugging = true }
     super.setContentHuggingPriority(priority, for: axis)
     sizer?.takePriorities()
   }
@@ -370,6 +411,7 @@ open class HView: UIView {
   open override func setContentCompressionResistancePriority(
     _ priority: UILayoutPriority, for axis: NSLayoutConstraint.Axis
   ) {
+    if axis == .vertical { isOfApp.resistance = true }
     super.setContentCompressionResistancePriority(priority, for: axis)
     sizer?.takePriorities()
   }
@@ -730,6 +772,7 @@ open class HView: UIView {
     super.didMoveToSuperview()
     node.leaveFormerGroup()
     updateSizerLater()
+    updateYieldsHeightLater()
     if superview != nil && isLayoutRoot { requestLayout() }
   }
 

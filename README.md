@@ -86,6 +86,13 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   `HTableLayout` with a column that may shrink: as in Android, that has no room for it where there is
   no limit. Call `sizeToFit()` on a layout there after a change of its content, as the bar does not
   ask for its size again.
+- A layout with a list in it, as a `UITableView`, a `UICollectionView` or a `UITextView` that scrolls,
+  takes the height that is left next to views of UIKit, in constraints or in a vertical
+  `UIStackView`. It has a vertical hugging priority of 1 and a compression resistance of 250 for that,
+  unless you set them, or the list has a height that is fixed. Where something else is to take what
+  is left, as a map or a picture, set those two on the layout yourself. With the priorities that all
+  views have UIKit may take the height from either, and have a label above the layout fill the screen
+  or not show it at all.
 - UIKit does not know of the baselines in a layout. A `UIStackView` goes by its top for
   `.firstBaseline` and by its bottom for `.lastBaseline`.
 - An `HView` with no size of its own takes all there is with `wrapContent`, as in Android, if there is
