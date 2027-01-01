@@ -7,18 +7,18 @@ open class HViewStub: HView {
   override class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_VIEW_STUB }
 
   /// Makes the view.
-  public var makeView: (() -> UIView)?
+  public var makeView: (() -> HView)?
 
   /// The `viewId` for the view, or `HView.noId` for the one it has.
   public var inflatedId: Int32 = HView.noId
 
   /// Called with the view once it is in its place.
-  public var onInflate: ((HViewStub, UIView) -> Void)?
+  public var onInflate: ((HViewStub, HView) -> Void)?
 
-  private weak var inflated: UIView?
+  private weak var inflated: HView?
   private var isInflated = false
 
-  public convenience init(_ makeView: @escaping () -> UIView) {
+  public convenience init(_ makeView: @escaping () -> HView) {
     self.init(frame: .zero)
     self.makeView = makeView
   }
@@ -37,7 +37,7 @@ open class HViewStub: HView {
   /// The view gets the layout params of this one, where it has any. Constraints to this one are not
   /// passed on.
   @discardableResult
-  public func inflate() -> UIView {
+  public func inflate() -> HView {
     guard let parent = superview else {
       preconditionFailure("An HViewStub has to be in a view, which it leaves once it is inflated")
     }
@@ -49,6 +49,7 @@ open class HViewStub: HView {
     let index = parent.subviews.firstIndex(of: self) ?? parent.subviews.count
     let params = node.layoutParams
     if let group = parent as? HViewGroup {
+      let index = group.indexOfChild(self)
       removeFromSuperview()
       group.insertView(view, at: index, params)
     } else if let stack = parent as? UIStackView,

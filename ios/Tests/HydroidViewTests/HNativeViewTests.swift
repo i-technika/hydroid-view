@@ -1,0 +1,413 @@
+import UIKit
+import XCTest
+
+@testable import HydroidView
+
+private let match = HViewGroup.LayoutParams.matchParent
+private let wrap = HViewGroup.LayoutParams.wrapContent
+
+/// Wants a size in pixels.
+private class Box: HView {
+  override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
+    setMeasuredDimension(HView.resolveSize(30, widthSpec), HView.resolveSize(20, heightSpec))
+  }
+}
+
+/// A small button that takes touches up to 20 points around it.
+private class WideButton: UIButton {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    bounds.insetBy(dx: -20, dy: -20).contains(point)
+  }
+}
+
+@MainActor
+final class HNativeViewTests: XCTestCase {
+  private let scale = UIView().pixelScale
+
+  private func pixels(_ points: CGFloat) -> Int32 { Int32((points * scale).rounded()) }
+
+  private func makeLabel(_ text: String) -> UILabel {
+    let label = UILabel()
+    label.text = text
+    label.numberOfLines = 0
+    return label
+  }
+
+  private func makeWindow() -> UIWindow {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 800))
+    window.isHidden = false
+    return window
+  }
+
+  // MARK: - What is no child of a group
+
+  /// An app may still do that, and UIKit or a library too. Nothing that is laid out is to change.
+  func testLeavesAViewOfUIKitInAGroupWhereItIs() {
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+    let boxes = [Box(), Box()]
+    let banner = UIView(frame: CGRect(x: 7, y: 9, width: 50, height: 60))
+    column.addSubview(boxes[0])
+    column.addSubview(banner)
+    column.addSubview(boxes[1])
+    for _ in 0..<2 {
+      column.layoutIfNeeded()
+      XCTAssertEqual(banner.frame, CGRect(x: 7, y: 9, width: 50, height: 60))
+      XCTAssertEqual(boxes[1].frame.minY, 20 / scale, accuracy: 0.01)
+      XCTAssertEqual(column.intrinsicContentSize.height, 40 / scale, accuracy: 0.01)
+      column.requestLayout()
+    }
+    XCTAssertEqual(column.childCount, 2)
+    XCTAssertTrue(column.getChildAt(1) === boxes[1])
+    XCTAssertEqual(column.indexOfChild(boxes[1]), 1)
+    XCTAssertEqual(column.subviews, [boxes[0], banner, boxes[1]])
+
+    // An index is that of a child.
+    let new = Box()
+    column.insertView(new, at: 1)
+    XCTAssertEqual(column.subviews, [boxes[0], banner, new, boxes[1]])
+    XCTAssertEqual(column.indexOfChild(new), 1)
+    column.insertView(new, at: 7)
+    XCTAssertEqual(column.indexOfChild(new), 2)
+    column.bringSubviewToFront(banner)
+    column.sendSubviewToBack(boxes[1])
+    XCTAssertEqual(column.node.children.map(\.view), [boxes[1], boxes[0], new])
+    banner.removeFromSuperview()
+    XCTAssertEqual(column.childCount, 3)
+    XCTAssertNil(column.getChildAt(3))
+    XCTAssertNil(column.getChildAt(-1))
+    XCTAssertEqual(column.indexOfChild(Box()), -1)
+  }
+
+  func testLeavesAViewOfUIKitInAGroupToItsConstraints() {
+    let window = makeWindow()
+    let column = HLinearLayout(.vertical)
+    column.addView(Box(), HLinearLayout.LayoutParams(width: match, height: wrap))
+    let badge = makeLabel("3")
+    badge.translatesAutoresizingMaskIntoConstraints = false
+    column.addSubview(badge)
+    column.translatesAutoresizingMaskIntoConstraints = false
+    window.addSubview(column)
+    NSLayoutConstraint.activate([
+      column.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+      column.topAnchor.constraint(equalTo: window.topAnchor),
+      column.widthAnchor.constraint(equalToConstant: 200),
+      badge.trailingAnchor.constraint(equalTo: column.trailingAnchor, constant: -5),
+      badge.topAnchor.constraint(equalTo: column.topAnchor, constant: 3),
+    ])
+    for text in ["3", "300"] {
+      badge.text = text
+      column.requestLayout()
+      window.layoutIfNeeded()
+      XCTAssertEqual(column.frame.height, 20 / scale, accuracy: 0.01)
+      XCTAssertEqual(badge.frame.maxX, 195, accuracy: 0.5)
+      XCTAssertEqual(badge.frame.minY, 3, accuracy: 0.5)
+      XCTAssertEqual(badge.bounds.width, badge.intrinsicContentSize.width, accuracy: 0.5)
+    }
+    XCTAssertFalse(badge.translatesAutoresizingMaskIntoConstraints)
+  }
+
+  /// What is in one of those is in no layout, and is laid out by itself.
+  func testLaysOutALayoutInAViewThatIsNoChild() {
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    group.addView(Box())
+    let banner = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let row = HLinearLayout(.horizontal)
+    row.frame = banner.bounds
+    let label = makeLabel("a")
+    row.addView(label)
+    banner.addSubview(row)
+    group.addSubview(banner)
+    group.layoutIfNeeded()
+    let width = label.bounds.width
+    XCTAssertGreaterThan(width, 0)
+    label.text = "a longer text"
+    label.wrapper.requestLayout()
+    group.layoutIfNeeded()
+    XCTAssertGreaterThan(label.bounds.width, width)
+  }
+
+  // MARK: - The view in it
+
+  func testHasTheFirstSubviewAsItsView() {
+    let label = makeLabel("text")
+    let wrapper = HNativeView(label)
+    XCTAssertTrue(wrapper.nativeView === label)
+    let size = label.intrinsicContentSize
+    XCTAssertEqual(wrapper.intrinsicContentSize.width, size.width, accuracy: 1)
+    let badge = UIView(frame: CGRect(x: 1, y: 2, width: 3, height: 4))
+    wrapper.addSubview(badge)
+    let back = UIView(frame: CGRect(x: 5, y: 6, width: 7, height: 8))
+    wrapper.insertSubview(back, at: 0)
+    wrapper.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+    wrapper.layoutIfNeeded()
+    XCTAssertTrue(wrapper.nativeView === label)
+    XCTAssertEqual(label.frame, wrapper.bounds)
+    XCTAssertEqual(badge.frame, CGRect(x: 1, y: 2, width: 3, height: 4))
+    XCTAssertEqual(back.frame, CGRect(x: 5, y: 6, width: 7, height: 8))
+
+    // Another one takes its place, also in the order.
+    let other = makeLabel("another text")
+    wrapper.nativeView = other
+    wrapper.layoutIfNeeded()
+    XCTAssertEqual(wrapper.subviews, [back, other, badge])
+    XCTAssertNil(label.superview)
+    XCTAssertTrue(wrapper.nativeView === other)
+    XCTAssertEqual(other.frame, wrapper.bounds)
+    XCTAssertEqual(badge.frame, CGRect(x: 1, y: 2, width: 3, height: 4))
+    XCTAssertGreaterThan(wrapper.intrinsicContentSize.width, size.width)
+  }
+
+  func testHasNoRoomForAViewThatLeft() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    let label = makeLabel("text")
+    let box = Box()
+    row.addView(label)
+    row.addView(box)
+    row.layoutIfNeeded()
+    let wrapper = label.wrapper
+    let place = box.frame.minX
+    XCTAssertGreaterThan(place, 0)
+    // To another view, where its frame is its own.
+    let host = UIView()
+    host.addSubview(label)
+    label.frame = CGRect(x: 1, y: 2, width: 3, height: 4)
+    XCTAssertNil(wrapper.nativeView)
+    row.layoutIfNeeded()
+    XCTAssertEqual(box.frame.minX, 0)
+    XCTAssertEqual(label.frame, CGRect(x: 1, y: 2, width: 3, height: 4))
+    wrapper.nativeView = label
+    row.layoutIfNeeded()
+    XCTAssertEqual(box.frame.minX, place)
+    // To another layout.
+    let other = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    other.addView(HNativeView(label))
+    row.layoutIfNeeded()
+    other.layoutIfNeeded()
+    XCTAssertEqual(box.frame.minX, 0)
+    XCTAssertEqual(label.bounds.size, other.bounds.size)
+    wrapper.nativeView = nil
+    XCTAssertNil(wrapper.nativeView)
+  }
+
+  /// UIKit adds the new one to the view the first is in, which only leaves once it is over.
+  func testLaysOutTheViewThatATransitionGoesTo() {
+    let window = makeWindow()
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+    window.addSubview(column)
+    let (first, last) = (makeLabel("text"), makeLabel("two\nlines"))
+    column.addView(first, HLinearLayout.LayoutParams(width: match, height: wrap))
+    let wrapper = first.wrapper
+    window.layoutIfNeeded()
+    let ended = expectation(description: "end")
+    UIView.transition(
+      from: first, to: last, duration: 0.05, options: .transitionCrossDissolve
+    ) { _ in ended.fulfill() }
+    wait(for: [ended], timeout: 10)
+    window.layoutIfNeeded()
+    XCTAssertTrue(wrapper.nativeView === last)
+    XCTAssertEqual(last.frame, wrapper.bounds)
+    XCTAssertEqual(last.bounds.width, 300)
+    XCTAssertEqual(last.bounds.height, last.intrinsicContentSize.height, accuracy: 1)
+  }
+
+  func testLetsGoOfItsView() {
+    weak var label: UILabel?
+    weak var wrapper: HNativeView?
+    weak var node: HNode?
+    autoreleasepool {
+      let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      let view = makeLabel("text")
+      group.addView(view)
+      group.layoutIfNeeded()
+      (label, wrapper, node) = (view, view.wrapper, view.hydroidNode)
+      XCTAssertNotNil(node)
+    }
+    XCTAssertNil(label)
+    XCTAssertNil(wrapper)
+    XCTAssertNil(node)
+  }
+
+  /// As those of a storyboard come.
+  func testTakesTheViewItIsDecodedWith() throws {
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    group.addView(makeLabel("text"))
+    let data = try NSKeyedArchiver.archivedData(withRootObject: group, requiringSecureCoding: false)
+    let coder = try NSKeyedUnarchiver(forReadingFrom: data)
+    coder.requiresSecureCoding = false
+    let decoded = try XCTUnwrap(
+      coder.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? HFrameLayout)
+    decoded.setNeedsLayout()
+    decoded.layoutIfNeeded()
+    let wrapper = try XCTUnwrap(decoded.getChildAt(0) as? HNativeView)
+    let label = try XCTUnwrap(wrapper.nativeView as? UILabel)
+    XCTAssertEqual(label.text, "text")
+    XCTAssertEqual(wrapper.frame, decoded.bounds)
+    XCTAssertEqual(label.frame, wrapper.bounds)
+  }
+
+  // MARK: - Its size
+
+  func testHasItsPaddingAroundTheView() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    let label = makeLabel("text")
+    let other = makeLabel("text")
+    let wrapper = HNativeView(label)
+    wrapper.setPadding(pixels(10), pixels(20), pixels(30), pixels(40))
+    row.addView(wrapper, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.addView(other, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.layoutIfNeeded()
+    let size = other.bounds.size
+    XCTAssertEqual(wrapper.bounds.width, size.width + 40, accuracy: 0.5)
+    XCTAssertEqual(wrapper.bounds.height, size.height + 60, accuracy: 0.5)
+    XCTAssertEqual(label.frame.minX, 10, accuracy: 0.01)
+    XCTAssertEqual(label.frame.minY, 20, accuracy: 0.01)
+    XCTAssertEqual(label.bounds.size, size)
+    // The texts are on one line.
+    XCTAssertEqual(other.frameInLayout.minY, 20, accuracy: 0.5)
+
+    // Less than the padding.
+    wrapper.layoutParams = HLinearLayout.LayoutParams(width: pixels(5), height: pixels(5))
+    row.layoutIfNeeded()
+    XCTAssertEqual(wrapper.bounds.size, CGSize(width: 5, height: 5))
+    XCTAssertEqual(label.bounds.size, .zero)
+
+    wrapper.layoutParams = HLinearLayout.LayoutParams(width: wrap, height: wrap)
+    wrapper.setPaddingRelative(pixels(10), 0, 0, 0)
+    row.layoutDirection = .rtl
+    row.layoutIfNeeded()
+    XCTAssertEqual(wrapper.frame.maxX, 300, accuracy: 0.01)
+    XCTAssertEqual(label.frame.minX, 0, accuracy: 0.01)
+    XCTAssertEqual(label.frame.maxX, wrapper.bounds.width - 10, accuracy: 0.5)
+  }
+
+  func testHasAMinimumSize() {
+    let wrapper = HNativeView(makeLabel("a"))
+    wrapper.minimumWidth = pixels(100)
+    wrapper.minimumHeight = pixels(90)
+    XCTAssertEqual(wrapper.intrinsicContentSize, CGSize(width: 100, height: 90))
+    wrapper.sizeToFit()
+    wrapper.layoutIfNeeded()
+    XCTAssertEqual(wrapper.nativeView?.frame, CGRect(x: 0, y: 0, width: 100, height: 90))
+  }
+
+  func testMeasuresItsViewAgainWhenItIsAsked() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+    let label = makeLabel("a")
+    let box = Box()
+    row.addView(label)
+    row.addView(box)
+    row.layoutIfNeeded()
+    let asks: [(String, () -> Void)] = [
+      ("requestLayout", { label.wrapper.requestLayout() }),
+      ("setNeedsLayout", { label.wrapper.setNeedsLayout() }),
+      ("the layout", { row.setNeedsLayout() }),
+    ]
+    for (name, ask) in asks {
+      let before = box.frame.minX
+      label.text = (label.text ?? "") + " more"
+      ask()
+      row.layoutIfNeeded()
+      XCTAssertGreaterThan(box.frame.minX, before + 10, name)
+    }
+  }
+
+  func testWorksInViewsOfUIKit() {
+    let window = makeWindow()
+    let text = String(repeating: "many words ", count: 20)
+    let wrapped = HNativeView(makeLabel(text))
+    let plain = makeLabel(text)
+    let stack = UIStackView(arrangedSubviews: [wrapped, plain])
+    stack.axis = .vertical
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    window.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: window.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: window.topAnchor),
+    ])
+    window.layoutIfNeeded()
+    XCTAssertEqual(wrapped.bounds.width, 300)
+    XCTAssertEqual(wrapped.bounds.height, plain.bounds.height, accuracy: 1)
+    XCTAssertEqual(wrapped.nativeView?.frame, wrapped.bounds)
+
+    // One with no size of its own leaves it to the constraints.
+    let empty = HNativeView(UIView())
+    XCTAssertEqual(empty.intrinsicContentSize.width, UIView.noIntrinsicMetric)
+  }
+
+  /// An HView is a view of UIKit as well, as are those a library has.
+  func testHasALayoutAsItsView() {
+    let column = HLinearLayout(.vertical)
+    let label = makeLabel(String(repeating: "many words ", count: 20))
+    column.addView(label, HLinearLayout.LayoutParams(width: match, height: wrap))
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+    group.addView(HNativeView(column), HFrameLayout.LayoutParams(width: match, height: wrap))
+    group.layoutIfNeeded()
+    let room = CGSize(width: 200, height: 0)
+    XCTAssertEqual(column.bounds.height, label.sizeThatFits(room).height, accuracy: 1)
+    label.text = "one"
+    label.wrapper.requestLayout()
+    group.layoutIfNeeded()
+    XCTAssertEqual(column.bounds.height, label.sizeThatFits(room).height, accuracy: 1)
+    XCTAssertEqual(column.frame, column.superview?.bounds)
+  }
+
+  // MARK: - Touches and VoiceOver
+
+  func testLeavesTouchesToWhatItsViewLeavesThemTo() {
+    let window = makeWindow()
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    window.addSubview(group)
+    let back = UIButton()
+    group.addView(back, HFrameLayout.LayoutParams(width: match, height: match))
+    let label = makeLabel("text")
+    group.addView(label, HFrameLayout.LayoutParams(width: pixels(100), height: pixels(100)))
+    let button = WideButton()
+    let wrapper = HNativeView(button)
+    wrapper.setPadding(pixels(30), pixels(30), pixels(30), pixels(30))
+    let params = HFrameLayout.LayoutParams(width: pixels(90), height: pixels(90))
+    params.topMargin = pixels(200)
+    group.addView(wrapper, params)
+    window.layoutIfNeeded()
+    func hit(_ x: CGFloat, _ y: CGFloat) -> UIView? {
+      group.hitTest(CGPoint(x: x, y: y), with: nil)
+    }
+    // A label takes none, as where it is a subview of the group itself.
+    XCTAssertTrue(hit(50, 50) === back)
+    XCTAssertTrue(hit(45, 245) === button)
+    // The button also takes those around it, in the padding, but not at its edge.
+    XCTAssertTrue(hit(15, 245) === button)
+    XCTAssertTrue(hit(5, 245) === back)
+    wrapper.setPadding(0, 0, 0, 0)
+    window.layoutIfNeeded()
+    // And out of this view.
+    XCTAssertTrue(hit(105, 245) === button)
+    XCTAssertTrue(hit(115, 245) === back)
+    button.isEnabled = false
+    XCTAssertTrue(hit(45, 245) === button)
+    wrapper.isUserInteractionEnabled = false
+    XCTAssertTrue(hit(45, 245) === back)
+
+    // The app may have this view take them.
+    label.wrapper.addGestureRecognizer(UITapGestureRecognizer())
+    XCTAssertTrue(hit(50, 50) === label.wrapper)
+    label.isUserInteractionEnabled = true
+    XCTAssertTrue(hit(50, 50) === label)
+    label.wrapper.visibility = .gone
+    XCTAssertTrue(hit(50, 50) === back)
+  }
+
+  /// VoiceOver goes through it, as through any view that says nothing of itself.
+  func testIsNoElementForVoiceOver() {
+    let wrapper = HNativeView(makeLabel("text"))
+    XCTAssertFalse(wrapper.isAccessibilityElement)
+    XCTAssertNil(wrapper.accessibilityElements)
+    XCTAssertFalse(wrapper.accessibilityElementsHidden)
+    XCTAssertFalse(wrapper.shouldGroupAccessibilityChildren)
+  }
+}

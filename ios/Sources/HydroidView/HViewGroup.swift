@@ -1,14 +1,16 @@
 import CHydroidView
 import UIKit
 
-/// `android.view.ViewGroup` as a `UIView`: an `HView` that lays out its subviews, which may be any
-/// views of UIKit. They come and go with `addSubview(_:)` and the like, and their order is that of
-/// `subviews`.
+/// `android.view.ViewGroup` as a `UIView`: an `HView` that lays out its children, which are `HView`s as
+/// well. They come and go with `addView(_:_:)` and `removeFromSuperview()`, or with `addSubview(_:)`
+/// and the like, and their order is that of `subviews`. Constraints do not place them.
 ///
-/// Constraints do not place the subviews of this view, but do work inside of those that are not an
-/// `HViewGroup` themselves.
+/// A view of UIKit goes in an `HNativeView`. One that is a subview of this view itself is no child and
+/// not laid out: it is where its frame or its constraints have it, as a banner over the others.
 open class HViewGroup: HView {
   override class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_GROUP }
+  override var isGroup: Bool { true }
+  override func places(_ subview: UIView) -> Bool { subview is HView }
 
   public override init(frame: CGRect) {
     super.init(frame: frame)
@@ -21,18 +23,35 @@ open class HViewGroup: HView {
   }
 
   /// Adds a view with `params`, or those it has.
-  public func addView(_ view: UIView, _ params: LayoutParams? = nil) {
+  public func addView(_ view: HView, _ params: LayoutParams? = nil) {
     if let params = params { replaceParams(of: view, with: params) }
     addSubview(view)
   }
 
-  /// Adds a view with `params`, or those it has, before the one at `index`.
-  public func insertView(_ view: UIView, at index: Int, _ params: LayoutParams? = nil) {
+  /// Adds a view with `params`, or those it has, before the child at `index`.
+  public func insertView(_ view: HView, at index: Int, _ params: LayoutParams? = nil) {
     if let params = params { replaceParams(of: view, with: params) }
-    insertSubview(view, at: index)
+    if let next = getChildAt(index), next !== view {
+      insertSubview(view, belowSubview: next)
+    } else {
+      addSubview(view)
+    }
   }
 
-  private func replaceParams(of view: UIView, with params: LayoutParams) {
+  /// How many children there are. There may be more `subviews`.
+  public var childCount: Int { node.children.count }
+
+  /// The child at `index`, or nil if there is none.
+  public func getChildAt(_ index: Int) -> HView? {
+    node.children.indices.contains(index) ? node.children[index].view as? HView : nil
+  }
+
+  /// The index of a child, or -1.
+  public func indexOfChild(_ view: HView) -> Int {
+    node.children.firstIndex { $0 === view.node } ?? -1
+  }
+
+  private func replaceParams(of view: HView, with params: LayoutParams) {
     // The kind may not be the one of the parent it has until now.
     view.removeFromSuperview()
     view.layoutParams = params
@@ -70,22 +89,22 @@ open class HViewGroup: HView {
       rawValue: hydroid_view_group_child_measure_spec(spec.rawValue, padding, dimension))
   }
 
-  /// Measures a subview by its layout params and the padding of this view.
+  /// Measures a child by its layout params and the padding of this view.
   public func measureChild(
-    _ child: UIView, _ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec
+    _ child: HView, _ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec
   ) {
     hydroid_view_group_measure_child(
-      node.handle, child.hydroidNode.handle, widthSpec.rawValue, heightSpec.rawValue)
+      node.handle, child.node.handle, widthSpec.rawValue, heightSpec.rawValue)
   }
 
-  /// Measures a subview by its layout params, which need to have margins, and the padding of this
+  /// Measures a child by its layout params, which need to have margins, and the padding of this
   /// view and what others use of it.
   public func measureChildWithMargins(
-    _ child: UIView, _ widthSpec: HMeasureSpec, widthUsed: Int32, _ heightSpec: HMeasureSpec,
+    _ child: HView, _ widthSpec: HMeasureSpec, widthUsed: Int32, _ heightSpec: HMeasureSpec,
     heightUsed: Int32
   ) {
     hydroid_view_group_measure_child_with_margins(
-      node.handle, child.hydroidNode.handle, widthSpec.rawValue, widthUsed, heightSpec.rawValue,
+      node.handle, child.node.handle, widthSpec.rawValue, widthUsed, heightSpec.rawValue,
       heightUsed)
   }
 
@@ -107,28 +126,49 @@ open class HViewGroup: HView {
 
   open override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    leaving[ObjectIdentifier(subview.hydroidNode)] = nil
+    defer { HView.requestLayoutOfRoots(in: subview) }
+    guard let child = subview as? HView else {
+      noteOther(subview)
+      return
+    }
+    leaving[ObjectIdentifier(child.node)] = nil
     // UIKit makes a new array of the subviews for each one that is added, which takes long in a view
     // with many. One that moves itself on its way in comes here again, and is not the last then.
-    let isLast = subview === lastSubview
+    let isLast = child === lastSubview
     lastSubview = nil
     if isLast {
-      insertNode(of: subview, at: node.children.count)
+      insertNode(of: child, at: node.children.count)
     } else {
       // UIKit also tells of one that is here already and only comes to another place.
       matchSubviews()
     }
-    HView.requestLayoutOfRoots(in: subview)
+  }
+
+  private static var otherClasses: Set<ObjectIdentifier> = []
+
+  /// Nothing stops an app, and UIKit and other libraries do so as well. So it is no error, but one that
+  /// was to be laid out would only be missing. Once for each class.
+  private func noteOther(_ subview: UIView) {
+    lastSubview = nil
+    let other = type(of: subview)
+    let name = NSStringFromClass(other)
+    if name.hasPrefix("_") || !HViewGroup.otherClasses.insert(ObjectIdentifier(other)).inserted {
+      return
+    }
+    NSLog(
+      "%@ was added to %@, which only lays out an HView. Put it in an HNativeView.", name,
+      NSStringFromClass(type(of: self)))
   }
 
   open override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
     lastSubview = nil
-    node.remove(subview.hydroidNode)
-    noteLeaving(subview.hydroidNode)
-    HView.requestLayoutOfRoots(in: subview)
-    // Those have it requested as well, but it is still in this view and does not tell UIKit.
-    if subview is HView { subview.setNeedsLayout() }
+    defer { HView.requestLayoutOfRoots(in: subview) }
+    guard let child = subview as? HView else { return }
+    node.remove(child.node)
+    noteLeaving(child.node)
+    // It has it requested as well, but is still in this view and does not tell UIKit.
+    child.setNeedsLayout()
   }
 
   private func noteLeaving(_ child: HNode) {
@@ -148,9 +188,9 @@ open class HViewGroup: HView {
 
   /// Whether the core is to have it. Moves on the way of others can leave a view among the subviews
   /// of two, and it goes by its `superview` then.
-  private func isChild(_ subview: UIView) -> Bool {
+  private func isChild(_ subview: HView) -> Bool {
     subview.superview === self
-      && (leaving.isEmpty || leaving[ObjectIdentifier(subview.hydroidNode)] == nil)
+      && (leaving.isEmpty || leaving[ObjectIdentifier(subview.node)] == nil)
   }
 
   open override func bringSubviewToFront(_ view: UIView) {
@@ -169,10 +209,9 @@ open class HViewGroup: HView {
   }
 
   /// Before each measure, as UIKit does not tell of all changes where views are added to one group
-  /// on their way to another. A view of UIKit that this one was laid out with in between keeps its
-  /// room until this one is measured again.
-  func matchSubviewsIfNeeded() {
-    let subviews = self.subviews
+  /// on their way to another.
+  override func matchSubviewsIfNeeded() {
+    let subviews = self.subviews.compactMap { $0 as? HView }
     let isSame =
       subviews.count == node.children.count
       && zip(subviews, node.children).allSatisfy { $0 === $1.view && isChild($0) }
@@ -183,8 +222,8 @@ open class HViewGroup: HView {
   private func matchSubviews() {
     lastSubview = nil
     var index = 0
-    for subview in subviews where isChild(subview) {
-      let child = subview.hydroidNode
+    for case let subview as HView in subviews where isChild(subview) {
+      let child = subview.node
       if index >= node.children.count || node.children[index] !== child {
         insertNode(of: subview, at: index)
       }
@@ -193,8 +232,8 @@ open class HViewGroup: HView {
     for child in node.children.dropFirst(index) { node.remove(child) }
   }
 
-  private func insertNode(of subview: UIView, at index: Int) {
-    let child = subview.hydroidNode
+  private func insertNode(of subview: HView, at index: Int) {
+    let child = subview.node
     if let params = child.layoutParams {
       if !checkLayoutParams(params) { child.layoutParams = generateLayoutParams(from: params) }
     } else {
@@ -205,18 +244,15 @@ open class HViewGroup: HView {
     node.insert(child, at: index)
   }
 
-  /// Also measures the subviews again that are views of UIKit, which do not tell when they want
-  /// another size.
+  /// Also measures the views of UIKit in its children again, which do not tell when they want another
+  /// size.
   open override func setNeedsLayout() {
     super.setNeedsLayout()
     if !HNode.isLayingOut(self) { requestLayoutOfContent() }
   }
 
   override func requestLayoutOfContent() {
-    for child in node.children where !(child.view is HView) {
-      hydroid_view_force_layout(child.handle)
-      child.forgetHeights()
-    }
+    for child in node.children { (child.view as? HNativeView)?.forceLayout() }
     requestLayout()
   }
 

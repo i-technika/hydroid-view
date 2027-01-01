@@ -56,8 +56,8 @@ final class HPropertiesTests: XCTestCase {
     check(HFrameLayout(), \.measureAllChildren, true, HYDROID_VIEW_FRAME_MEASURE_ALL_CHILDREN, 1)
 
     let linear = HLinearLayout()
-    linear.addSubview(UIView())
-    linear.addSubview(UIView())
+    linear.addSubview(HView())
+    linear.addSubview(HView())
     check(linear, \.orientation, .vertical, HYDROID_VIEW_LINEAR_ORIENTATION, 1)
     check(linear, \.gravity, .center, HYDROID_VIEW_LINEAR_GRAVITY, 0x11)
     check(linear, \.isBaselineAligned, false, HYDROID_VIEW_LINEAR_BASELINE_ALIGNED, 0)

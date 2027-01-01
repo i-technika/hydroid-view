@@ -3,7 +3,8 @@ import UIKit
 
 /// `android.view.View` as a `UIView`. It works wherever a view of UIKit does:
 ///
-/// - In an `HViewGroup`, which measures it and puts it in its place.
+/// - In an `HViewGroup`, which measures it and puts it in its place. All children of one are `HView`s,
+///   and an `HNativeView` is one for any other view.
 /// - In any other view, by its frame or by constraints. It then measures and lays out itself, and
 ///   everything in it, for the size it gets. Its size for constraints and `sizeThatFits(_:)` is what
 ///   it measures as.
@@ -12,6 +13,12 @@ import UIKit
 open class HView: UIView {
   /// What the core has for this class.
   class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_VIEW }
+
+  /// Whether it lays out what the core has as its children.
+  var isGroup: Bool { false }
+
+  /// Whether a subview is one of those.
+  func places(_ subview: UIView) -> Bool { false }
 
   private(set) lazy var node = HNode(view: self, kind: type(of: self).kind)
 
@@ -196,7 +203,7 @@ open class HView: UIView {
   private var hasWidth = true
 
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
-  private var isLayoutRoot: Bool { !(superview is HViewGroup) }
+  private var isLayoutRoot: Bool { !isInHydroidGroup }
 
   /// The layout of this view is running, or another one was asked for during it.
   private enum Pass { case running, runningAndRequested }
@@ -441,10 +448,10 @@ open class HView: UIView {
     return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
   }
 
-  private var enclosingGroup: HViewGroup? {
+  private var enclosingGroup: HView? {
     var outer = superview
     while let view = outer {
-      if let group = view as? HViewGroup { return group }
+      if let group = view as? HView, group.isGroup { return group }
       outer = view.superview
     }
     return nil
@@ -725,26 +732,36 @@ open class HView: UIView {
     }
   }
 
+  /// Has the view measured and laid out again. It calls this itself where it knows of a change, which
+  /// it does not for what a class of the app has in it.
+  public func requestLayout() { requestHydroidLayout() }
+
   /// What is in this view may want another size, and not tell of it.
   func requestLayoutOfContent() { requestLayout() }
+
+  /// Before each measure, for one that has the core know of its subviews.
+  func matchSubviewsIfNeeded() {}
 }
 
 extension UIView {
-  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well. So may
+  /// The view of UIKit this one is in may be in an `HNativeView`, and have a new size as well. So may
   /// an `HView` that is no group, but has a size by what is in it. Returns whether there is one.
   @discardableResult
   func requestLayoutOfEnclosingGroup() -> Bool {
     var inner: UIView = self
     while let outer = inner.superview {
-      if outer is HView {
-        let view = outer is HViewGroup ? inner : outer
+      if let around = outer as? HView {
+        let isChild = around.places(inner)
+        // What is only over its children does not count for its size.
+        if around.isGroup && !isChild { return false }
+        let view = isChild ? inner : outer
         // As that one is measured it would forget it for the root, but not for the groups in
         // between. Those would not tell the root of the next one then.
         let isPlacing = (HNode.root(of: view) as? HView)?.isPlacing == true
         if isPlacing || !HNode.isLayingOut(view) {
           // It does not know of the stacks in it.
           if view !== inner { inner.noteHiddenInStacks() }
-          view.requestLayout()
+          view.requestHydroidLayout()
         }
         return true
       }

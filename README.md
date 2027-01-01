@@ -6,7 +6,8 @@ Android. Resources come from [hydroid-res](https://github.com/i-technika/hydroid
 **In development.** Nothing here is ready to use yet.
 
 - A Hydroid view is a view of its platform: on iOS `HView` inherits `UIView`. It can sit in an
-  existing screen, and a Hydroid layout can hold the platform's own views.
+  existing screen, in any view of the platform. A Hydroid layout only takes Hydroid views, as one of
+  Android only takes those of Android. A view of the platform goes in one that holds it.
 - Measuring and layout are one C++ library, `core/`, that knows no UI framework. Each platform adds
   the views that use it; `ios/` has those for iOS, in Swift.
 
@@ -14,8 +15,8 @@ Android. Resources come from [hydroid-res](https://github.com/i-technika/hydroid
 
 The classes have the names of Android with an `H` before them: `HFrameLayout`, `HLinearLayout`,
 `HRelativeLayout`, `HTableLayout`, `HGridLayout` and `HConstraintLayout`, with `HSpace`,
-`HViewStub`, `HGuideline`, `HBarrier`, `HGroup`, `HPlaceholder` and `HFlow`. All sizes are in
-pixels, as in Android.
+`HViewStub`, `HGuideline`, `HBarrier`, `HGroup`, `HPlaceholder` and `HFlow`. `HNativeView` holds a
+view of UIKit. All sizes are in pixels, as in Android.
 
 ```swift
 let avatar = UIImageView(image: image)
@@ -23,8 +24,9 @@ let name = UILabel()
 
 let row = HLinearLayout(.horizontal)
 row.setPadding(24, 24, 24, 24)
-row.addView(avatar, HLinearLayout.LayoutParams(width: 120, height: 120))
-row.addView(name, HLinearLayout.LayoutParams(width: 0, height: wrapContent, weight: 1))
+row.addView(HNativeView(avatar), HLinearLayout.LayoutParams(width: 120, height: 120))
+row.addView(
+  HNativeView(name), HLinearLayout.LayoutParams(width: 0, height: wrapContent, weight: 1))
 
 // By constraints or by its frame, like any other view of UIKit.
 stackView.addArrangedSubview(row)
@@ -32,20 +34,30 @@ stackView.addArrangedSubview(row)
 
 Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 
-- A layout takes any `UIView`. What Android asks of a child is in an extension of `UIView`:
-  `layoutParams`, `viewId` and `visibility`.
+- The children of a layout are `HView`s, which have `layoutParams`, `viewId` and `visibility`. A
+  view of UIKit goes in an `HNativeView`, which has the size its view wants and the padding around
+  it. Everything a layout is told of a view is told to the `HNativeView`: `layoutParams`,
+  `visibility`, `removeFromSuperview()`, the order of the views and the `zPosition` of the layer.
+  The `superview` of the view itself is the `HNativeView`. If only that view is hidden, by
+  `isHidden`, its room stays.
+- A view of UIKit that is added to a layout by `addSubview(_:)` is no child of it. The layout does
+  not place it, so that it can lie over the others by its frame or by constraints. There is a line
+  in the log for the first one of each class.
+- In a storyboard, put the view of UIKit in a view with the class `HNativeView`. That has the first
+  view in it as its own, and the next one once that has left. Set `layoutParams` in code.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
-  Call `requestLayout()` on the view then, also if it is in a card or a `UIStackView` in the layout.
-  An `HView` does that by itself. A layout does see to it when the text size or the scale of the
-  screen changes. In a `layoutSubviews()` only call it if something has changed, as a layout for each
-  layout never ends.
+  Call `requestLayout()` on the `HNativeView` then, also if the label is in a card or a
+  `UIStackView` in that. An `HView` does that by itself. A layout does see to it when the text size
+  or the scale of the screen changes. In a `layoutSubviews()` only call it if something has changed,
+  as a layout for each layout never ends.
 - To have a change laid out at once, as in an animation, call `layoutIfNeeded()` on the outermost
   layout, or on a view around it if that is in a window. On a layout or a view in that one it does
   nothing, as the outermost one lays out all of them.
-- To hide or show a view in a `UIStackView`, set its `visibility`, or `isHidden` and call
-  `requestLayout()` on it or on the stack after that, in the same animation if there is one. Each of
-  the two asks all stacks for their size, so for many views at once set `isHidden` on all of them and
-  then call `requestLayout()` once on the stack. Do not leave it out for a change outside of an
+- To hide or show a view in a `UIStackView` that is in an `HNativeView`, set its `isHidden` and call
+  `requestLayout()` on the `HNativeView` after that, in the same animation if there is one. An
+  `HView` in the stack only needs its `visibility` set, which does both. Each call asks all stacks
+  for their size, so for many views at once set `isHidden` on all of them and then call
+  `requestLayout()` once. Do not leave it out for a change outside of an
   animation: an animation that takes no time, or is of SwiftUI, only has the stack look again if
   other views are hidden than at the last call. In a `UIView.performWithoutAnimation` in an animation
   the stack may keep the room of what is hidden. Call it again after the animation then. The layout
@@ -112,7 +124,7 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   of the stack, with a width of 0 and a weight for each, or `.fillEqually` for the stack.
 - A view of UIKit in a layout that is at the edge of the screen may have too little height at first,
   if a view in it has its own content within its `layoutMarginsGuide` or its safe area. Call
-  `requestLayout()` on the one in the layout once more after it was laid out.
+  `requestLayout()` on its `HNativeView` once more after it was laid out.
 - With many views in `UIStackView`s in each other, and labels among them, a change may still take
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this
@@ -124,23 +136,25 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Constrain what is in a `UIVisualEffectView` to its `contentView`, and the effect view itself to
   nothing but its size in the layout. If it has other constraints, or is in a card, a `UIStackView`
   or another effect view, as one for vibrancy is, UIKit asks a label in it for the height it had at
-  the width before, and for that of a single line at first. Call `requestLayout()` on the view that
-  is right in the layout once more after it was laid out, each time its width changes. With a width
+  the width before, and for that of a single line at first. Call `requestLayout()` on the
+  `HNativeView` once more after it was laid out, each time its width changes. With a width
   of `wrapContent` that may not be enough. Set the `preferredMaxLayoutWidth` of the label then, and
   set it again when the width changes.
 - If a layout in a `UIStackView` was hidden and is shown again by a `UIViewPropertyAnimator`, call
-  `requestLayout()` on the stack once more after the animation. A label in the layout may have the
+  `requestLayout()` on the layout once more after the animation. A label in the layout may have the
   height of a single line until then.
 - A view that comes to another width and height each time it is measured needs a frame, or
   constraints that give it a width no matter what it asks for. Those to a view that is only as wide
   as this one do not. Without that, UIKit asks for its size forever.
-- Do not put new views of UIKit with an `HView` in them in a group each time it is measured, as in
-  its `onMeasure`, but keep the ones it has. Such an `HView` may only find out its width or its safe
-  area in the layout and then asks for another one, so the layout never comes to an end.
+- Do not put new `HNativeView`s with an `HView` further down in them in a group each time it is
+  measured, as in its `onMeasure`, but keep the ones it has. Such an `HView` may only find out its
+  width or its safe area in the layout and then asks for another one, so the layout never comes to
+  an end.
 - A `layoutDirection` that is set on an `HViewGroup` goes for all of the `HView`s in it, but not for
-  the views of UIKit. Set the `semanticContentAttribute` of those. To take one with an `HView` in it
-  to a group with another direction, call `removeFromSuperview()` on it first.
-- `visibility` also sets `isHidden`. A view in a layout with only `isHidden` set still takes up its
+  the views of UIKit. Set the `semanticContentAttribute` of those. To take an `HNativeView` with an
+  `HView` further down in it to a group with another direction, call `removeFromSuperview()` on it
+  first.
+- `visibility` also sets `isHidden`. A child with only `isHidden` set still takes up its
   room, as an invisible one does in Android.
 
 ## Building

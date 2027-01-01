@@ -4,8 +4,8 @@ import UIKit
 /// Where a view has what it had to yield to others.
 @MainActor private var yieldingKey: UInt8 = 0
 
-/// The view of the core behind a view of UIKit, which owns it: an `HView`, or any other view that is
-/// in an `HViewGroup`, which the core only sees as a view with a size.
+/// The view of the core behind a view of UIKit, which owns it: an `HView`, or the view that is in an
+/// `HNativeView`, which the core only sees as a view with a size.
 @MainActor
 final class HNode {
   let handle: OpaquePointer
@@ -99,7 +99,7 @@ final class HNode {
   /// The view the tree of the core that `view` is in begins with.
   static func root(of view: UIView) -> UIView {
     var root = view
-    while let group = root.superview as? HViewGroup { root = group }
+    while root.isInHydroidGroup, let group = root.superview { root = group }
     return root
   }
 
@@ -210,6 +210,8 @@ final class HNode {
   private func didArrive() {
     isNew = true
     noteOriginalSize()
+    // The app may have given that of one another size on the way.
+    if view is HNativeView { for child in children { child.didArrive() } }
   }
 
   private func noteOriginalSize() {
@@ -261,8 +263,14 @@ final class HNode {
     if view is UITextView { return true }
     if view is UIControl && isOfUIKit(type(of: view)) { return false }
     // One that is hidden in a layout still has its room there if it is not gone.
+    if let group = view as? HView, group.isGroup {
+      return group.node.children.contains { child in
+        child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue
+          && child.view.map { hasLines($0) } == true
+      }
+    }
     return view.subviews.contains {
-      (view is HView ? $0.visibility != .gone : !$0.isHidden) && hasLines($0)
+      (view is HView ? ($0 as? HView)?.visibility != .gone : !$0.isHidden) && hasLines($0)
     }
   }
 
@@ -293,7 +301,7 @@ final class HNode {
 
   private func onMeasure(_ width: HMeasureSpec, _ height: HMeasureSpec) {
     if let view = view as? HView {
-      (view as? HViewGroup)?.matchSubviewsIfNeeded()
+      view.matchSubviewsIfNeeded()
       view.onMeasure(width, height)
     } else if let view = view {
       noteOriginalSize()
@@ -315,16 +323,15 @@ final class HNode {
     }
   }
 
-  private var baseline: Int32 {
+  var baseline: Int32 {
     if let view = view as? HView { return view.baseline }
     guard let view = view else { return -1 }
     return nativeBaseline(view)
   }
 
-  /// Puts the view where the core has it. A view that is not in an `HViewGroup` is where what it is
-  /// in puts it.
+  /// Puts the view where the core has it. One that no `HView` lays out is where what it is in puts it.
   private func applyFrame() {
-    guard let view = view, view.superview is HViewGroup else { return }
+    guard let view = view, view.isInHydroidGroup else { return }
     let scale = view.pixelScale
     let left = CGFloat(self[HYDROID_VIEW_LEFT])
     let top = CGFloat(self[HYDROID_VIEW_TOP])
@@ -440,7 +447,7 @@ final class HNode {
       view.safeAreaInsets != insets
     else { return false }
     insetsAsMeasured = view.safeAreaInsets
-    view.requestLayout()
+    view.requestHydroidLayout()
     return true
   }
 
