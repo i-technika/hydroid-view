@@ -388,7 +388,7 @@ final class HNode {
   private static let room = CGSize(width: 10_000, height: 10_000)
 
   /// Whether the view, or the one in this `HNativeView`, is to be measured with all of the safe area.
-  private var wantsAllRoom: Bool {
+  var wantsAllRoom: Bool {
     isToHaveAllRoom || (view is HNativeView && children.first?.wantsAllRoom == true)
   }
 
@@ -429,6 +429,16 @@ final class HNode {
     let hasAll = wantsAllRoom
     isToHaveAllRoom = false
     guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
+    if hasAll {
+      // It was measured for the same width before.
+      var node: HNode? = self
+      while let current = node {
+        hydroid_view_force_layout(current.handle)
+        current.hadOtherHeightForWidth = false
+        current.lastFreeSize = nil
+        node = current.parent
+      }
+    }
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
     former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {

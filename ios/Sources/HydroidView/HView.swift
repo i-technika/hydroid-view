@@ -469,8 +469,16 @@ open class HView: UIView {
   /// out.
   private var viewsWithRoom: [HNode] = []
 
-  private func giveRoomToNewViews() -> Bool {
-    let newViews = node.newViews
+  /// Whether those that are to have all of the safe area were left out in the last layout.
+  private var hasAllRoomNext = false
+
+  private func giveRoomToNewViews(inLayout: Bool = false) -> Bool {
+    var newViews = node.newViews
+    let hasAllRoom = newViews.contains { $0.wantsAllRoom }
+    // Constraints may only give this view the height for that once it was asked for its size again.
+    hasAllRoomNext =
+      hasAllRoom && inLayout && !hasAllRoomNext && !translatesAutoresizingMaskIntoConstraints
+    if hasAllRoomNext { newViews.removeAll { $0.wantsAllRoom } }
     for new in newViews { new.giveRoom() }
     viewsWithRoom += newViews
     return !newViews.isEmpty
@@ -513,9 +521,19 @@ open class HView: UIView {
     }
   }
 
+  /// UIKit may only give one the margins of the layout after the layout, and nothing has it measured
+  /// again then.
+  func noteNewInsets() {
+    if !isInLayoutSubviews && !newViews.nodes.isEmpty { super.setNeedsLayout() }
+  }
+
+  private var isInLayoutSubviews = false
+
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    isInLayoutSubviews = true
+    defer { isInLayoutSubviews = false }
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
@@ -529,7 +547,7 @@ open class HView: UIView {
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
     // An animation is to begin with the size they had.
     if UIView.inheritedAnimationDuration > 0 { takeRoom() }
-    if width > 0 { _ = giveRoomToNewViews() }
+    if width > 0 { _ = giveRoomToNewViews(inLayout: true) }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.

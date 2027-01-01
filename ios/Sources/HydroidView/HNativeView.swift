@@ -143,6 +143,16 @@ public class HNativeView: HView {
 
   // MARK: - Layout
 
+  public override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    (HNode.root(of: self) as? HView)?.noteNewInsets()
+  }
+
+  public override func layoutMarginsDidChange() {
+    super.layoutMarginsDidChange()
+    (HNode.root(of: self) as? HView)?.noteNewInsets()
+  }
+
   public override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
     let horizontal = paddingLeft + paddingRight
     let vertical = paddingTop + paddingBottom
