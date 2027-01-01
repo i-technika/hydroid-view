@@ -1743,7 +1743,8 @@ final class HViewTests: XCTestCase {
     }
     first.addArrangedSubview(labels[3])
     layOut()
-    XCTAssertEqual(resistance(), [750, 749.99, 750, 749.98])
+    // The third one is the only one in its stack now.
+    XCTAssertEqual(resistance(), [750, 749.99, 749.995, 749.98])
     second.addArrangedSubview(labels[0])
     layOut()
     XCTAssertEqual(resistance(), [749.99, 750, 750, 749.99])
