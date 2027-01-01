@@ -451,7 +451,14 @@ final class HNode {
   private func measureNative(
     _ view: UIView, _ width: HMeasureSpec, _ height: HMeasureSpec
   ) -> (width: Int32, height: Int32) {
-    if width.mode == .exactly && height.mode == .exactly { return (width.size, height.size) }
+    if width.mode == .exactly && height.mode == .exactly {
+      // It is laid out by UIKit all the same.
+      let content = HNode.contentToMeasure(of: view)
+      if HNode.isLaidOutByConstraints(content) {
+        orderResistance(of: HNode.viewsWithResistance(in: content))
+      }
+      return (width.size, height.size)
+    }
     let scale = view.pixelScale
     let fitting = naturalSize(
       of: view, width: width.points(scale), isWidthExact: width.mode == .exactly,
@@ -478,6 +485,12 @@ final class HNode {
     effect.updateConstraintsIfNeeded()
     let isConstrained = effect.constraints.contains { isOfApp($0) }
     return isConstrained || effect.contentView.constraints.isEmpty ? view : effect.contentView
+  }
+
+  /// Whether it has its size by the constraints in it or as a stack, and not by `sizeThatFits(_:)`.
+  private static func isLaidOutByConstraints(_ view: UIView) -> Bool {
+    view is UIStackView
+      || lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
   }
 
   /// Whether the constraint is not one of those UIKit makes itself, as for a view that is placed by
