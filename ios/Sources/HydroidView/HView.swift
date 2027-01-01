@@ -561,7 +561,8 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
-    if !viewsWithRoom.isEmpty { newViews = (newViews.nodes + viewsWithRoom, 0) }
+    let placed = viewsWithRoom.filter { !($0.view is HView) }
+    if !placed.isEmpty { newViews = (newViews.nodes + placed, 0) }
     takeRoom()
     noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {

@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -86,6 +87,8 @@ final class HNativeViewTests: XCTestCase {
     }
     let bar = try XCTUnwrap(NSClassFromString("_UIBarBackground"))
     XCTAssertTrue(HViewGroup.isInternal(bar))
+    let hosted = try XCTUnwrap(UIHostingController(rootView: Text("text")).view)
+    XCTAssertFalse(HViewGroup.isInternal(type(of: hosted)))
   }
 
   func testPutsAViewAtAnIndexAsUIKitDoes() {
@@ -479,6 +482,62 @@ final class HNativeViewTests: XCTestCase {
       }
       XCTAssertEqual(margins[0], margins[1], "\(padding)")
       XCTAssertEqual(margins[0][0].left, 41 - padding)
+    }
+  }
+
+  /// It is at the top left corner when it is measured, where it would have those of the top as well.
+  func testHasTheHeightForTheMarginsInItsPlace() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let edge = 900 - controller.view.safeAreaInsets.bottom
+    for own in [CGFloat(8), 40] {
+      for hasSafeArea in [true, false] {
+        for top in [0, 200, 500, edge - 60, edge - 100] {
+          func makeCard() -> UIView {
+            let (card, label) = (UIView(), makeLabel("many words in a text of a few lines, or so"))
+            card.preservesSuperviewLayoutMargins = true
+            card.insetsLayoutMarginsFromSafeArea = hasSafeArea
+            label.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(label)
+            let guide = card.layoutMarginsGuide
+            NSLayoutConstraint.activate([
+              label.topAnchor.constraint(equalTo: guide.topAnchor),
+              label.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+              label.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+              label.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            ])
+            return card
+          }
+          let (group, plain) = (HLinearLayout(.vertical), UIView())
+          let (card, same) = (makeCard(), makeCard())
+          let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+          params.topMargin = pixels(top)
+          group.addView(card, params)
+          plain.addSubview(same)
+          same.translatesAutoresizingMaskIntoConstraints = false
+          NSLayoutConstraint.activate([
+            same.topAnchor.constraint(equalTo: plain.topAnchor, constant: top),
+            same.leadingAnchor.constraint(equalTo: plain.leadingAnchor),
+            same.trailingAnchor.constraint(equalTo: plain.trailingAnchor),
+          ])
+          for parent in [group, plain] {
+            parent.layoutMargins = UIEdgeInsets(top: own, left: own, bottom: own, right: own)
+            parent.insetsLayoutMarginsFromSafeArea = hasSafeArea
+            parent.frame = controller.view.bounds
+            controller.view.addSubview(parent)
+          }
+          window.layoutIfNeeded()
+          XCTAssertEqual(
+            card.frameInLayout.height, same.frame.height, accuracy: 0.5,
+            "\(own), \(hasSafeArea), at \(top)")
+          group.removeFromSuperview()
+          plain.removeFromSuperview()
+        }
+      }
     }
   }
 

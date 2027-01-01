@@ -21,11 +21,14 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
   /// What it had before `giveRoom()`, until it gets its place.
-  private var former: (bounds: CGRect, insets: UIEdgeInsets, ofApp: UIEdgeInsets)?
+  private var former: (bounds: CGRect, center: CGPoint, insets: UIEdgeInsets, ofApp: UIEdgeInsets)?
+  /// Its center in that room.
+  private var centerWithRoom = CGPoint.zero
   /// Where its content began as it got that room.
   private var originWithRoom = CGPoint.zero
-  /// The safe area it was last measured with, for one that was new then.
-  private var insetsAsMeasured: UIEdgeInsets?
+  /// The safe area it was last measured with, and the margins if it has those of the layout, for one
+  /// that was new then.
+  private var insetsAsMeasured: [UIEdgeInsets]?
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
@@ -358,7 +361,7 @@ final class HNode {
     // Not the frame, which is not to be set on a view with a transform.
     if let start = formerStart(of: view) {
       former = nil
-      insetsAsMeasured = view.safeAreaInsets
+      insetsAsMeasured = HNode.insetsOfPlace(of: view)
       // Right from all that room, not by way of no size, which is what that is there to avoid. So an
       // animation of SwiftUI, which nothing tells of, does not begin with it but with the place.
       UIView.performWithoutAnimation {
@@ -376,14 +379,22 @@ final class HNode {
 
   // MARK: - Native views
 
-  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet.
+  private static let room = CGSize(width: 10_000, height: 10_000)
+
+  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet,
+  /// each after the `HNativeView` it is in if that has no place either.
   var newViews: [HNode] {
     children.flatMap { child -> [HNode] in
       if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
       guard child.isNew, let view = child.view, !(view is HView), view.bounds.size == .zero,
         !view.subviews.isEmpty,
         HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
-      else { return child.newViews }
+      else {
+        let inner = child.newViews
+        let isNewAround =
+          child.isNew && child.view is HNativeView && child.view?.bounds.size == .zero
+        return isNewAround && !inner.isEmpty ? [child] + inner : inner
+      }
       view.updateConstraintsIfNeeded()
       return view.constraints.isEmpty ? [] : [child]
     }
@@ -395,27 +406,36 @@ final class HNode {
   /// is measured. It has to keep to its frame, as with `translatesAutoresizingMaskIntoConstraints`
   /// off for that time UIKit holds it to the height it has when it is measured later. Not in an
   /// animation, which is to begin with the size it had.
+  ///
+  /// The `HNativeView` it is in has the same room, and it fills that. It has all of the safe area then,
+  /// as UIKit only gives it what that one has. One that reaches into it a little would else get a
+  /// little more of it in each layout.
   func giveRoom() {
     guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
-    former = (view.bounds, HNode.contentInsets(of: view), ofApp)
+    former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
-      view.bounds.size = CGSize(width: 10_000, height: 10_000)
+      view.bounds.size = HNode.room
+      if let outer = view.superview as? HNativeView, outer.bounds.size == HNode.room {
+        view.center = CGPoint(x: outer.bounds.midX, y: outer.bounds.midY)
+      }
     }
     originWithRoom = view.bounds.origin
+    centerWithRoom = view.center
     // This is not a size of its own.
     placedSize = view.bounds.size
   }
 
   /// Has it as it was, if it got no place, so that it does not cover the others.
   func takeRoom() {
-    guard let size = former?.bounds.size, let view = view, let start = formerStart(of: view)
+    guard let former = former, let view = view, let start = formerStart(of: view)
     else { return }
-    former = nil
+    self.former = nil
     // The app may have given it another one since.
     if view.bounds.size != placedSize { return }
     UIView.performWithoutAnimation {
-      view.bounds = CGRect(origin: start.origin, size: size)
+      view.bounds = CGRect(origin: start.origin, size: former.bounds.size)
+      if view.center == centerWithRoom { view.center = former.center }
       HNode.begin(view, at: start)
     }
     placedSize = view.bounds.size
@@ -452,16 +472,26 @@ final class HNode {
     (view as? UIScrollView)?.adjustedContentInset ?? .zero
   }
 
-  /// Measures the view again if it has another safe area in its place than it was measured with, and
-  /// returns whether that is only more of it than before, or nil if it is the same.
+  /// What UIKit gives the view for the place it has. Its other margins are its own.
+  private static func insetsOfPlace(of view: UIView) -> [UIEdgeInsets] {
+    view.preservesSuperviewLayoutMargins
+      ? [view.safeAreaInsets, view.layoutMargins] : [view.safeAreaInsets]
+  }
+
+  /// Measures the view again if it has another safe area or other margins of the layout in its place
+  /// than it was measured with, and returns whether that is only more than before, or nil if it is the
+  /// same.
   func noteSafeArea() -> Bool? {
-    guard let old = insetsAsMeasured, let view = view, parent != nil, view.safeAreaInsets != old
-    else { return nil }
-    let new = view.safeAreaInsets
+    guard let old = insetsAsMeasured, let view = view, parent != nil else { return nil }
+    let new = HNode.insetsOfPlace(of: view)
+    if new == old { return nil }
     insetsAsMeasured = new
     view.requestHydroidLayout()
-    return new.top >= old.top && new.left >= old.left && new.bottom >= old.bottom
-      && new.right >= old.right
+    return new.count == old.count
+      && zip(new, old).allSatisfy { new, old in
+        new.top >= old.top && new.left >= old.left && new.bottom >= old.bottom
+          && new.right >= old.right
+      }
   }
 
   private func measureNative(

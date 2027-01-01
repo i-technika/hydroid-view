@@ -56,6 +56,9 @@ public class HNativeView: HView {
   /// The view of UIKit. It is the first subview that is added, also by a storyboard. Once that has left
   /// it is the last one that was added besides it, as by `UIView.transition(from:to:)`, or the next
   /// one that is. Other subviews are not laid out, and those that are here as this is set never are.
+  ///
+  /// So set this to nil before you take its view to another one if there are others here, as a badge.
+  /// The last of those is taken for the new one else, and is removed as this is set.
   public var nativeView: UIView? {
     get {
       matchSubviewsIfNeeded()

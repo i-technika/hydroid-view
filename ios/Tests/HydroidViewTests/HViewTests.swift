@@ -584,6 +584,15 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+private class CountingLayout: HLinearLayout {
+  private(set) var layouts = 0
+
+  override func layoutSubviews() {
+    layouts += 1
+    super.layoutSubviews()
+  }
+}
+
 /// As high as a label in it.
 private class Holder: HView {
   let label: UILabel
@@ -1543,23 +1552,34 @@ final class HViewTests: XCTestCase {
     window.layoutIfNeeded()
     let scale = window.screen.scale
     let edge = 900 - controller.view.safeAreaInsets.bottom
-    func place(at top: CGFloat) -> CGRect {
+    var mostLayouts = 0
+    func place(at top: CGFloat, inScrollView: Bool = false) -> CGRect {
       let card = UIView()
       _ = makeCard(makeLabel("words"), in: card, guide: card.layoutMarginsGuide)
-      let group = HLinearLayout(.vertical)
+      let group = CountingLayout(.vertical)
       let params = HLinearLayout.LayoutParams(width: match, height: wrap)
       params.topMargin = Int32((top * scale).rounded())
       group.addView(card, params)
-      group.frame = controller.view.bounds
-      controller.view.addSubview(group)
+      let scroll = UIScrollView(frame: controller.view.bounds)
+      if inScrollView {
+        scroll.contentInsetAdjustmentBehavior = .never
+        controller.view.addSubview(scroll)
+        fill(scroll, with: group)
+        group.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
+      } else {
+        group.frame = controller.view.bounds
+        controller.view.addSubview(group)
+      }
       window.layoutIfNeeded()
+      mostLayouts = max(mostLayouts, group.layouts)
       let first = card.frameInLayout
       for _ in 0..<4 {
         card.requestLayoutAround()
         window.layoutIfNeeded()
       }
-      XCTAssertEqual(first, card.frameInLayout, "at \(top)")
+      XCTAssertEqual(first, card.frameInLayout, "at \(top), \(inScrollView)")
       group.removeFromSuperview()
+      scroll.removeFromSuperview()
       return first
     }
     let height = place(at: 200).height
@@ -1568,9 +1588,15 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(card.height, height, accuracy: 0.01, "\(pixels) pixels below the edge")
     }
     for pixels in [1, 2, 3, 10, 50] as [CGFloat] {
-      let card = place(at: edge - height + pixels / scale)
+      let top = edge - height + pixels / scale
+      let card = place(at: top)
       XCTAssertEqual(card.maxY, 900, accuracy: 0.01, "\(pixels) pixels below the edge")
+      // Nothing limits its height there.
+      let free = place(at: top, inScrollView: true)
+      XCTAssertEqual(
+        free.height, height + 900 - edge, accuracy: 0.5, "\(pixels) pixels below in a scroll view")
     }
+    XCTAssertLessThan(mostLayouts, 15)
   }
 
   /// What resists as a required one may not fit in the width. The lines wrap for that anyway.

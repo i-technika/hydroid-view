@@ -172,9 +172,11 @@ open class HViewGroup: HView {
   }
 
   /// Whether it is one of UIKit itself that no app adds. A class of an app may have such a name too,
-  /// just as it is private or in another type.
+  /// just as it is private or in another type, and an app does add the view of a
+  /// `UIHostingController`.
   static func isInternal(_ other: AnyClass) -> Bool {
     let name = NSStringFromClass(other)
+    if name.contains("_UIHostingView") { return false }
     if name.hasPrefix("_Tt") {
       return Bundle(for: other).bundleIdentifier?.hasPrefix("com.apple.") == true
     }

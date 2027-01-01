@@ -45,6 +45,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   in the log for the first one of each class.
 - In a storyboard, put the view of UIKit in a view with the class `HNativeView`. That has the first
   view in it as its own. Set `layoutParams` in code. Any other view in it is not laid out, as a badge.
+- If there is a badge in an `HNativeView`, set its `nativeView` to nil before you add that view to
+  another one. Else the badge is taken for the new `nativeView`, and is removed as you set that.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the `HNativeView` then, also if the label is in a card or a
   `UIStackView` in that. An `HView` does that by itself. A layout does see to it when the text size
