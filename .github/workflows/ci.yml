@@ -122,3 +122,33 @@ jobs:
         run: |
           xcodebuild build -scheme Consumer -configuration Release -destination "generic/platform=iOS" \
             -derivedDataPath ../../build/consumer CODE_SIGNING_ALLOWED=NO
+
+  # An app that is built with Xcode 26 has other sizes of UIKit, and iOS 18 lays out in another order.
+  ios-sdk-26:
+    name: ios (Xcode 26, iOS ${{ matrix.os }})
+    if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["18", "26"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test in the simulator of an iPhone
+        run: |
+          set -o pipefail
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          export DEVELOPER_DIR=$app/Contents/Developer
+          xcodebuild -version
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+              for d in devices:
+                  if ".iOS-${{ matrix.os }}-" in runtime and d["name"].startswith("iPhone"):
+                      print(d["udid"])
+                      sys.exit()
+          sys.exit("no iPhone with iOS ${{ matrix.os }}")')
+          xcodebuild test -scheme hydroid-view -destination "id=$device" \
+            -derivedDataPath build/ios | tee xcodebuild.log
+          grep -E "Executed [1-9][0-9]* tests?, with 0 failures" xcodebuild.log

@@ -428,6 +428,16 @@ final class HNode {
     placedSize = view.bounds.size
   }
 
+  /// An app may have said that constraints place a view after it was added, as some libraries do for
+  /// it. They only say its size here, and UIKit has it at the top left then.
+  func keepPlaces() {
+    for child in children {
+      guard let view = child.view, !view.translatesAutoresizingMaskIntoConstraints else { continue }
+      view.translatesAutoresizingMaskIntoConstraints = true
+      if !child.isNew { child.applyFrame() }
+    }
+  }
+
   // MARK: - Native views
 
   private static let room = CGSize(width: 10_000, height: 10_000)

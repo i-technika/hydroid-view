@@ -5,7 +5,7 @@ import UIKit
 open class HLinearLayout: HViewGroup {
   override class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_LINEAR_LAYOUT }
 
-  public enum Orientation: Int32 {
+  public enum Orientation: Int32, Sendable {
     case horizontal = 0
     case vertical = 1
   }

@@ -2,8 +2,8 @@ import CHydroidView
 
 /// What a parent asks of a child's width or height, as `android.view.View.MeasureSpec`: a size in
 /// pixels and a mode.
-public struct HMeasureSpec: Equatable {
-  public enum Mode {
+public struct HMeasureSpec: Equatable, Sendable {
+  public enum Mode: Sendable {
     /// As large as it likes.
     case unspecified
     /// This size.

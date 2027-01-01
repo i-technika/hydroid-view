@@ -19,7 +19,7 @@ open class HRelativeLayout: HViewGroup {
   }
 
   /// With the values of `android.widget.RelativeLayout`.
-  public enum Rule: Int32, CaseIterable {
+  public enum Rule: Int32, CaseIterable, Sendable {
     // About another subview.
     case leftOf = 0
     case rightOf = 1

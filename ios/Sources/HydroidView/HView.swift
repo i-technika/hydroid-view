@@ -91,7 +91,7 @@ open class HView: UIView {
   }
 
   /// With the values of `View.LAYOUT_DIRECTION_*`.
-  public enum LayoutDirection: Int32 {
+  public enum LayoutDirection: Int32, Sendable {
     case ltr = 0
     case rtl = 1
     /// That of the closest `HViewGroup` around the view, also through views of UIKit, or the
@@ -590,6 +590,7 @@ open class HView: UIView {
 
   open override func layoutSubviews() {
     super.layoutSubviews()
+    if isGroup { node.keepPlaces() }
     guard isLayoutRoot else { return }
     lateInsets.isNoted = false
     isInLayoutSubviews = true
