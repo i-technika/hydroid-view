@@ -102,10 +102,17 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Where a view in a layout has views in it that wrap their lines, a `UILabel`, a `UITextView` that
   does not scroll or an `HView` with such a text in it, the layout has no two of them resist
   horizontal compression just as much, as UIKit may never come to an end with that. In the order of
-  `subviews`, each has a hundredth less than the one before it if they have the same. None of them,
-  even if it is the only one, has more than 999.8, and no other view there more than 999.85, so that
-  a required one gives way to the width as well. They have their own again once the view leaves the
-  layout.
+  `subviews`, each has a hundredth less than the one before it if they have the same, or even less
+  than that where there are more than 100 of them. None of them, even if it is the only one, has
+  more than 999.8, and no other view there more than 999.85, so that a required one gives way to the
+  width as well. They have their own again once the view leaves the layout.
+- Do not have two texts that wrap their lines share the width of a horizontal `UIStackView` in a
+  layout if one of them is in a view of its own, as in a card. The last lines of one may be cut, as
+  the layout gives it another width than UIKit has measured it for. Use an `HLinearLayout` in place
+  of the stack, with a width of 0 and a weight for each, or `.fillEqually` for the stack.
+- A view of UIKit in a layout that is at the edge of the screen may have too little height at first,
+  if a view in it has its own content within its `layoutMarginsGuide` or its safe area. Call
+  `requestLayout()` on the one in the layout once more after it was laid out.
 - With many views in `UIStackView`s in each other, and labels among them, a change may still take
   UIKit many seconds, in rare cases. UIKit may also crash as a view is added to a stack that is in a
   layout and got no width, as next to a label that takes it all. It does so in a view without this

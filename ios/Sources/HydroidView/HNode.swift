@@ -528,6 +528,19 @@ final class HNode {
         label.invalidateIntrinsicContentSize()
       }
     }
+    // What is next to one, such as a switch, often resists just as much, and either could give way
+    // then. The label does, as its lines can wrap, but not before the next one that can wrap too.
+    let labels = HNode.labelsThatWrap(in: view)
+    let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
+    for (label, priority) in zip(labels, resistance) {
+      label.setContentCompressionResistancePriority(
+        UILayoutPriority(max(priority.rawValue - resistanceStep / 2, 1)), for: .horizontal)
+    }
+    defer {
+      for (label, priority) in zip(labels, resistance) {
+        label.setContentCompressionResistancePriority(priority, for: .horizontal)
+      }
+    }
     let forLabels = sizeForWrappedLabels(of: view, width: width, isExact: isWidthExact) {
       solve(width: $0)
     }
@@ -615,22 +628,12 @@ final class HNode {
     // They would hug the lines of then.
     let hugging = labels.map { $0.contentHuggingPriority(for: .horizontal) }
     for label in labels { label.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal) }
-    // What is next to one, such as a switch, often resists just as much, and either could give way
-    // then. The label does, as its lines can wrap, but not before the next one that can wrap too.
-    let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
-    for (label, priority) in zip(labels, resistance) {
-      label.setContentCompressionResistancePriority(
-        UILayoutPriority(max(priority.rawValue - resistanceStep / 2, 1)), for: .horizontal)
-    }
     var rooms = labels.map { room(of: $0, width(of: $0, in: .greatestFiniteMagnitude)) }
     NSLayoutConstraint.activate(rooms)
     defer {
       NSLayoutConstraint.deactivate(rooms)
       for (label, priority) in zip(labels, hugging) {
         label.setContentHuggingPriority(priority, for: .horizontal)
-      }
-      for (label, priority) in zip(labels, resistance) {
-        label.setContentCompressionResistancePriority(priority, for: .horizontal)
       }
     }
     // They take what there is for them of a width that is known, and have the height for that.

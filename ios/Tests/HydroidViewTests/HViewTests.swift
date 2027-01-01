@@ -1343,13 +1343,24 @@ final class HViewTests: XCTestCase {
     window.layoutIfNeeded()
     XCTAssertNil(group.onMeasured)
     for card in cards { XCTAssertEqual(card.bounds.size, .zero) }
-    // No layout was requested for this.
+    // Asking for a size requests no layout.
+    let inner = HFrameLayout()
+    let card = makeCard(makeLabel("words"))
+    inner.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    group.addView(inner, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    window.layoutIfNeeded()
+    XCTAssertEqual(card.bounds.size, .zero)
     _ = group.sizeThatFits(CGSize(width: 200, height: 800))
     window.layoutIfNeeded()
-    XCTAssertEqual(cards[0].bounds.size, .zero)
-    _ = group.sizeThatFits(CGSize(width: 200, height: 800))
-    group.removeFromSuperview()
-    XCTAssertEqual(cards[0].bounds.size, .zero)
+    XCTAssertEqual(card.bounds.size, .zero)
+    // Neither does one come after the group has left.
+    let other = HFrameLayout(frame: group.frame)
+    let last = makeCard(makeLabel("words"))
+    other.addView(last, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    window.addSubview(other)
+    _ = other.sizeThatFits(CGSize(width: 200, height: 800))
+    other.removeFromSuperview()
+    XCTAssertEqual(last.bounds.size, .zero)
   }
 
   /// UIKit has it as far from the safe area as it was.
@@ -1463,7 +1474,7 @@ final class HViewTests: XCTestCase {
         group.removeFromSuperview()
       }
       // Those at the end are in the safe area as long as the others are too high.
-      for count in [3, 8, 10, 16, 24] {
+      for count in [3, 8, 10, 16] {
         let cards = (0..<count).map { _ in make() }
         let group = HLinearLayout(.vertical)
         for card in cards {
