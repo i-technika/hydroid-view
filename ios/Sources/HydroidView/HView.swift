@@ -495,6 +495,9 @@ open class HView: UIView {
   /// may have another one then. That may not end where the height of one has it go from one to the
   /// other.
   private func noteSafeAreas() {
+    // UIKit only gives one the safe area of where the view around it now is as that is laid out. iOS
+    // 18 does so after this layout, and then nothing has it measured again.
+    for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
     if newViews.rounds < 10 && newViews.nodes.filter({ $0.noteSafeArea() }).count > 0 {
       newViews.rounds += 1
     } else {
