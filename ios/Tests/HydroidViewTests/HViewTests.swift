@@ -1399,6 +1399,28 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  func testStartsANewScrollViewAtTheInsetItGotAfterItWasMeasured() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 70, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let scroll = UIScrollView()
+    scroll.contentSize = CGSize(width: 1000, height: 2000)
+    scroll.heightAnchor.constraint(equalToConstant: 100).isActive = true
+    let group = HLinearLayout(.vertical)
+    group.addView(scroll, HLinearLayout.LayoutParams(width: match, height: wrap))
+    group.frame = controller.view.bounds
+    controller.view.addSubview(group)
+    _ = group.sizeThatFits(group.bounds.size)
+    scroll.contentInset.top = 24
+    window.layoutIfNeeded()
+    XCTAssertEqual(
+      scroll.adjustedContentInset.top, controller.view.safeAreaInsets.top + 24, accuracy: 0.5)
+    XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top, accuracy: 0.5)
+  }
+
   func testKeepsTheOffsetOfANewScrollView() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false

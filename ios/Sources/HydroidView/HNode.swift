@@ -21,7 +21,7 @@ final class HNode {
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
   /// What it had before `giveRoom()`, until it gets its place.
-  private var former: (bounds: CGRect, insets: UIEdgeInsets)?
+  private var former: (bounds: CGRect, insets: UIEdgeInsets, ofApp: UIEdgeInsets)?
   /// Where its content began as it got that room.
   private var originWithRoom = CGPoint.zero
   /// The safe area it was last measured with, for one that was new then.
@@ -378,7 +378,8 @@ final class HNode {
   /// animation, which is to begin with the size it had.
   func giveRoom() {
     guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
-    former = (view.bounds, HNode.contentInsets(of: view))
+    let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
+    former = (view.bounds, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
       view.bounds.size = CGSize(width: 10_000, height: 10_000)
     }
@@ -405,8 +406,14 @@ final class HNode {
   /// scroll view loses its offset with that room. It is that of the app if the app has set it since.
   private func formerStart(of view: UIView) -> (origin: CGPoint, insets: UIEdgeInsets)? {
     guard let former = former else { return nil }
-    let isSame = view.bounds.origin == originWithRoom
-    return (isSame ? former.bounds.origin : view.bounds.origin, former.insets)
+    if view.bounds.origin == originWithRoom { return (former.bounds.origin, former.insets) }
+    // UIKit has moved it by what the app has added to its own insets since.
+    var insets = former.insets
+    if let scroll = view as? UIScrollView {
+      insets.left += scroll.contentInset.left - former.ofApp.left
+      insets.top += scroll.contentInset.top - former.ofApp.top
+    }
+    return (view.bounds.origin, insets)
   }
 
   /// Has the content as far from the insets of now as it was from those of then. UIKit does so as
