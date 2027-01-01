@@ -34,8 +34,9 @@ final class HNode {
   private var insetsAsFirstMeasured: [UIEdgeInsets]?
   /// How often those only grew since it was new.
   private var growths = 0
-  /// How much larger than it wants to be it is for one layout, to reach into all of the safe area.
-  private var excess = CGSize.zero
+  /// How much larger than it wants to be it is, so that it reaches into all of the safe area, until it
+  /// has the insets or for a few layouts.
+  private var excess: (size: CGSize, insets: [UIEdgeInsets], layouts: Int)?
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
@@ -232,7 +233,7 @@ final class HNode {
   private func didArrive() {
     isNew = true
     growths = 0
-    excess = .zero
+    excess = nil
     insetsAsFirstMeasured = nil
     noteOriginalSize()
     // The app may have given that of one another size on the way.
@@ -505,8 +506,8 @@ final class HNode {
     }
   }
 
-  /// Whether it is larger than it wants to be until `noteSafeArea()` is called.
-  var hasExcess: Bool { excess != .zero }
+  /// Whether it is larger than it wants to be, which `noteSafeArea()` ends.
+  var hasExcess: Bool { excess != nil }
 
   /// What UIKit gives the view for the place it has. Its other margins are its own.
   private static func insetsOfPlace(of view: UIView) -> [UIEdgeInsets] {
@@ -524,43 +525,58 @@ final class HNode {
     insetsAsFirstMeasured = nil
     let old = first == new ? last : first
     if new == old && !hasExcess { return nil }
-    excess = .zero
     insetsAsMeasured = new
     view.requestHydroidLayout()
-    let isMore =
-      new.count == old.count
-      && zip(new, old).allSatisfy { new, old in
-        new.top >= old.top && new.left >= old.left && new.bottom >= old.bottom
-          && new.right >= old.right
-      }
+    if let excess = excess {
+      // The layout only has the height for it in the next one, or in that after it on iOS 26.
+      let isOver = HNode.isAsMuch(new, as: excess.insets) || excess.layouts == 2
+      self.excess = isOver ? nil : (excess.size, excess.insets, excess.layouts + 1)
+      return true
+    }
+    let isMore = HNode.isAsMuch(new, as: old)
     if isMore {
       growths += 1
       // One that ends a pixel below the edge would get a pixel more each time.
-      if growths == 2 { excess = HNode.excess(of: view, from: old, to: new) }
+      if growths == 2 {
+        let more = HNode.excess(of: view, from: old, to: new)
+        if more.size != .zero { excess = more }
+      }
     }
     return isMore
+  }
+
+  private static func isAsMuch(_ insets: [UIEdgeInsets], as others: [UIEdgeInsets]) -> Bool {
+    insets.count == others.count
+      && zip(insets, others).allSatisfy { insets, other in
+        insets.top >= other.top && insets.left >= other.left && insets.bottom >= other.bottom
+          && insets.right >= other.right
+      }
   }
 
   /// What it may still get on the sides where it got more, as far as the views around it have it.
   private static func excess(
     of view: UIView, from old: [UIEdgeInsets], to new: [UIEdgeInsets]
-  ) -> CGSize {
-    var around: [[UIEdgeInsets]] = []
-    var outer = view.superview
-    while let view = outer {
-      around.append([view.safeAreaInsets, view.layoutMargins])
-      outer = view.superview
-    }
-    func length(_ side: KeyPath<UIEdgeInsets, CGFloat>) -> CGFloat {
-      let lengths = zip(old, new).enumerated().map { index, insets -> CGFloat in
-        let now = insets.1[keyPath: side]
-        if now <= insets.0[keyPath: side] { return 0 }
-        return around.reduce(0) { max($0, $1[index][keyPath: side] - now) }
+  ) -> (size: CGSize, insets: [UIEdgeInsets], layouts: Int) {
+    var most = [UIEdgeInsets](repeating: .zero, count: new.count)
+    var size = CGSize.zero
+    func reach(_ side: WritableKeyPath<UIEdgeInsets, CGFloat>, _ length: inout CGFloat) {
+      var more: CGFloat = 0
+      for index in new.indices where new[index][keyPath: side] > old[index][keyPath: side] {
+        var outer = view.superview
+        while let view = outer {
+          let insets = index == 0 ? view.safeAreaInsets : view.layoutMargins
+          most[index][keyPath: side] = max(most[index][keyPath: side], insets[keyPath: side])
+          outer = view.superview
+        }
+        more = max(more, most[index][keyPath: side] - new[index][keyPath: side])
       }
-      return lengths.max() ?? 0
+      length += more
     }
-    return CGSize(
-      width: length(\.left) + length(\.right), height: length(\.top) + length(\.bottom))
+    reach(\.top, &size.height)
+    reach(\.bottom, &size.height)
+    reach(\.left, &size.width)
+    reach(\.right, &size.width)
+    return (size, most, 0)
   }
 
   private func measureNative(
@@ -571,8 +587,8 @@ final class HNode {
     var fitting = naturalSize(
       of: view, width: width.points(scale), isWidthExact: width.mode == .exactly,
       height: height.points(scale))
-    fitting.width += excess.width
-    fitting.height += excess.height
+    fitting.width += excess?.size.width ?? 0
+    fitting.height += excess?.size.height ?? 0
     return (
       hydroid_view_resolve_size_and_state(fitting.width.pixels(scale), width.rawValue, 0),
       hydroid_view_resolve_size_and_state(fitting.height.pixels(scale), height.rawValue, 0)
