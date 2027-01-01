@@ -469,8 +469,8 @@ open class HView: UIView {
   /// out.
   private var viewsWithRoom: [HNode] = []
 
-  private func giveRoomToNewViews(inLayout: Bool = false) -> Bool {
-    let newViews = node.newViews.filter { inLayout || !$0.wantsAllRoom }
+  private func giveRoomToNewViews() -> Bool {
+    let newViews = node.newViews
     for new in newViews { new.giveRoom() }
     viewsWithRoom += newViews
     return !newViews.isEmpty
@@ -504,7 +504,8 @@ open class HView: UIView {
     // UIKit only gives one the safe area of where the view around it now is as that is laid out. iOS
     // 18 does so after this layout, and then nothing has it measured again.
     for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
-    let changes = newViews.rounds < 10 ? newViews.nodes.compactMap { $0.noteSafeArea() } : []
+    let changes = newViews.nodes.filter { newViews.rounds < 10 || $0.hasExcess }
+      .compactMap { $0.noteSafeArea() }
     if changes.contains(false) { newViews.rounds += 1 }
     hasSettled = changes.isEmpty
     if !hasSettled || newViews.nodes.isEmpty { return }
@@ -539,7 +540,7 @@ open class HView: UIView {
     let widthSpec = HMeasureSpec(size: width, mode: .exactly)
     // An animation is to begin with the size they had.
     if UIView.inheritedAnimationDuration > 0 { takeRoom() }
-    if width > 0 { _ = giveRoomToNewViews(inLayout: true) }
+    if width > 0 { _ = giveRoomToNewViews() }
 
     // The height was for another width, which matters to what wraps its lines. A sizer knows the
     // width from the start.
@@ -576,9 +577,6 @@ open class HView: UIView {
         invalidateIntrinsicContentSize()
         requestLayoutOfEnclosingGroup()
       }
-    }
-    for view in viewsWithRoom {
-      view.endReach(asksAgain: !translatesAutoresizingMaskIntoConstraints)
     }
     // A new one may have moved the others.
     if !viewsWithRoom.isEmpty { newViews = (node.viewsWithInsets, 0) }

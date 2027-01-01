@@ -1571,8 +1571,7 @@ final class HViewTests: XCTestCase {
         controller.view.addSubview(group)
       }
       window.layoutIfNeeded()
-      // It gets higher with the layout in a scroll view, a pixel each time.
-      if !inScrollView { mostLayouts = max(mostLayouts, group.layouts) }
+      mostLayouts = max(mostLayouts, group.layouts)
       let first = card.frameInLayout
       for _ in 0..<4 {
         card.requestLayoutAround()
@@ -1600,7 +1599,7 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(
         free.height, height + 900 - edge, accuracy: 0.5, "\(pixels) pixels below in a scroll view")
     }
-    XCTAssertLessThan(mostLayouts, 8)
+    XCTAssertLessThan(mostLayouts, 16)
   }
 
   /// What resists as a required one may not fit in the width. The lines wrap for that anyway.

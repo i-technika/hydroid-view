@@ -34,8 +34,8 @@ final class HNode {
   private var insetsAsFirstMeasured: [UIEdgeInsets]?
   /// How often those only grew since it was new.
   private var growths = 0
-  /// How much further it is to reach as it is measured next, to have all of the safe area there.
-  private var reach: UIEdgeInsets?
+  /// How much larger than it wants to be it is for one layout, to reach into all of the safe area.
+  private var excess = CGSize.zero
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
@@ -232,7 +232,7 @@ final class HNode {
   private func didArrive() {
     isNew = true
     growths = 0
-    reach = nil
+    excess = .zero
     insetsAsFirstMeasured = nil
     noteOriginalSize()
     // The app may have given that of one another size on the way.
@@ -395,35 +395,16 @@ final class HNode {
 
   private static let room = CGSize(width: 10_000, height: 10_000)
 
-  /// That of the view, or of the one in this `HNativeView`.
-  private var reachOfContent: UIEdgeInsets? {
-    reach ?? (view is HNativeView ? children.first?.reachOfContent : nil)
-  }
-
-  /// Whether the view, or the one in this `HNativeView`, is to be measured with all of the safe area.
-  var wantsAllRoom: Bool { reachOfContent != nil }
-
-  /// It was laid out with that. It may have had too little height for it where constraints go by the
-  /// size of the layout, as that was asked for before, so it is to be asked for again then.
-  func endReach(asksAgain: Bool) {
-    if reach == nil { return }
-    reach = nil
-    if asksAgain { view?.requestHydroidLayout() }
-  }
-
-  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet,
-  /// or are to have all of the safe area. Each comes after the `HNativeView` it is in if that is to be
-  /// elsewhere for it.
+  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet.
+  /// Each comes after the `HNativeView` it is in if that is new as well.
   var newViews: [HNode] {
     children.flatMap { child -> [HNode] in
       if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
       if child.view is HView {
         let inner = child.newViews
         guard !inner.isEmpty, let view = child.view as? HNativeView else { return inner }
-        let isNewAround = child.isNew && view.bounds.size == .zero
-        return isNewAround || child.wantsAllRoom ? [child] + inner : inner
+        return child.isNew && view.bounds.size == .zero ? [child] + inner : inner
       }
-      if child.reach != nil { return [child] }
       guard child.isNew, let view = child.view, view.bounds.size == .zero, !view.subviews.isEmpty,
         HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
       else { return [] }
@@ -443,10 +424,8 @@ final class HNode {
   /// is in has. A new one of those has no size yet, and is in the middle of the layout for that time,
   /// so that there is none of both. That is how UIKit begins as well, and it only has what it reaches
   /// into in its place then. With all of it from the start it could be higher just for that, and so
-  /// reach into it. Only one that is to have all of it reaches far below its place, or wherever it got
-  /// more, as does the `HNativeView` it is in.
+  /// reach into it.
   func giveRoom() {
-    let reach = reachOfContent
     guard let view = view else { return }
     if UIView.inheritedAnimationDuration > 0 {
       // It is to be measured again all the same if it has others in its place.
@@ -456,15 +435,7 @@ final class HNode {
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
     former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
-      let isAround = view is HNativeView
-      if let reach = reach {
-        let (width, height) = (reach.left + reach.right, reach.top + reach.bottom)
-        view.bounds.size.width += width
-        view.bounds.size.height += height
-        let anchor = view.layer.anchorPoint
-        view.center.x += width * anchor.x - (isAround ? reach.left : 0)
-        view.center.y += height * anchor.y - (isAround ? reach.top : 0)
-      } else if !isAround {
+      if !(view is HNativeView) {
         view.bounds.size = HNode.room
       } else if let outer = view.superview {
         // One with no size yet has it beside itself, or the margins of its corner would count.
@@ -529,11 +500,13 @@ final class HNode {
   /// Those in this view that have been new and may have another height for the safe area in their place.
   var viewsWithInsets: [HNode] {
     children.flatMap { child -> [HNode] in
-      if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
       if child.view is HView { return child.viewsWithInsets }
       return child.insetsAsMeasured == nil ? [] : [child]
     }
   }
+
+  /// Whether it is larger than it wants to be until `noteSafeArea()` is called.
+  var hasExcess: Bool { excess != .zero }
 
   /// What UIKit gives the view for the place it has. Its other margins are its own.
   private static func insetsOfPlace(of view: UIView) -> [UIEdgeInsets] {
@@ -550,7 +523,8 @@ final class HNode {
     let first = insetsAsFirstMeasured ?? last
     insetsAsFirstMeasured = nil
     let old = first == new ? last : first
-    if new == old { return nil }
+    if new == old && !hasExcess { return nil }
+    excess = .zero
     insetsAsMeasured = new
     view.requestHydroidLayout()
     let isMore =
@@ -561,18 +535,32 @@ final class HNode {
       }
     if isMore {
       growths += 1
-      // One that ends a pixel below the edge would get a pixel more each time. It still does in a
-      // layout that gets higher with it, as UIKit gives it no more than that has.
-      if growths == 2 {
-        func length(_ side: KeyPath<UIEdgeInsets, CGFloat>) -> CGFloat {
-          zip(new, old).contains { $0[keyPath: side] > $1[keyPath: side] } ? HNode.room.height : 0
-        }
-        reach = UIEdgeInsets(
-          top: length(\.top), left: length(\.left), bottom: length(\.bottom),
-          right: length(\.right))
-      }
+      // One that ends a pixel below the edge would get a pixel more each time.
+      if growths == 2 { excess = HNode.excess(of: view, from: old, to: new) }
     }
     return isMore
+  }
+
+  /// What it may still get on the sides where it got more, as far as the views around it have it.
+  private static func excess(
+    of view: UIView, from old: [UIEdgeInsets], to new: [UIEdgeInsets]
+  ) -> CGSize {
+    var around: [[UIEdgeInsets]] = []
+    var outer = view.superview
+    while let view = outer {
+      around.append([view.safeAreaInsets, view.layoutMargins])
+      outer = view.superview
+    }
+    func length(_ side: KeyPath<UIEdgeInsets, CGFloat>) -> CGFloat {
+      let lengths = zip(old, new).enumerated().map { index, insets -> CGFloat in
+        let now = insets.1[keyPath: side]
+        if now <= insets.0[keyPath: side] { return 0 }
+        return around.reduce(0) { max($0, $1[index][keyPath: side] - now) }
+      }
+      return lengths.max() ?? 0
+    }
+    return CGSize(
+      width: length(\.left) + length(\.right), height: length(\.top) + length(\.bottom))
   }
 
   private func measureNative(
@@ -580,9 +568,11 @@ final class HNode {
   ) -> (width: Int32, height: Int32) {
     if width.mode == .exactly && height.mode == .exactly { return (width.size, height.size) }
     let scale = view.pixelScale
-    let fitting = naturalSize(
+    var fitting = naturalSize(
       of: view, width: width.points(scale), isWidthExact: width.mode == .exactly,
       height: height.points(scale))
+    fitting.width += excess.width
+    fitting.height += excess.height
     return (
       hydroid_view_resolve_size_and_state(fitting.width.pixels(scale), width.rawValue, 0),
       hydroid_view_resolve_size_and_state(fitting.height.pixels(scale), height.rawValue, 0)
