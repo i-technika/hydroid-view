@@ -409,8 +409,8 @@ open class HView: UIView {
     if HNode.lastOverride(of: getter, in: self) != HView.self {
       // One of the app may have another height, and may get that from the one here.
       sizeForSizer = CGSize(
-        width: intrinsicSide(node.measuredWidth) / scale,
-        height: intrinsicSide(node.measuredHeight) / scale)
+        width: intrinsicSide(node.measuredWidth, .horizontal) / scale,
+        height: intrinsicSide(node.measuredHeight, .vertical) / scale)
       let height = intrinsicContentSize.height
       sizeForSizer = nil
       leavesHeightToConstraints = height < 0
@@ -670,14 +670,17 @@ open class HView: UIView {
       height = last.height
     }
     return CGSize(
-      width: intrinsicSide(width) / scale,
+      width: intrinsicSide(width, .horizontal) / scale,
       height: hasSizer && !isFittingAlone
-        ? UIView.noIntrinsicMetric : intrinsicSide(height) / scale)
+        ? UIView.noIntrinsicMetric : intrinsicSide(height, .vertical) / scale)
   }
 
-  /// A view with nothing in it leaves its size to the constraints.
-  private func intrinsicSide(_ pixels: Int32) -> CGFloat {
-    pixels == 0 && !(self is HViewGroup)
+  /// Whether the view is as large as it wants even where that is nothing, and does not leave its size
+  /// to the constraints then.
+  func hasSizeOfNothing(along axis: NSLayoutConstraint.Axis) -> Bool { self is HViewGroup }
+
+  private func intrinsicSide(_ pixels: Int32, _ axis: NSLayoutConstraint.Axis) -> CGFloat {
+    pixels == 0 && !hasSizeOfNothing(along: axis)
       ? UIView.noIntrinsicMetric * pixelScale : CGFloat(pixels)
   }
 

@@ -168,8 +168,18 @@ final class HNode {
     }
   }
 
+  /// Whether those the core has are of an `HNativeView`, which needs some for each view and does not go
+  /// by them. They are not to go with the view to a group then.
+  private var hasOnlyGivenParams = false
+
+  func giveParams(_ params: HViewGroup.LayoutParams) {
+    layoutParams = params
+    hasOnlyGivenParams = true
+  }
+
   var layoutParams: HViewGroup.LayoutParams? {
     get {
+      if hasOnlyGivenParams { return nil }
       guard let current = hydroid_view_get_layout_params(handle) else { return nil }
       if let params = params, hydroid_view_params_same(params.handle, current) {
         hydroid_view_params_destroy(current)
@@ -181,6 +191,7 @@ final class HNode {
     set {
       guard let newValue = newValue else { return }
       params = newValue
+      hasOnlyGivenParams = false
       hydroid_view_set_layout_params(handle, newValue.handle)
       forgetHeights()
     }

@@ -79,6 +79,34 @@ final class HNativeViewTests: XCTestCase {
     XCTAssertEqual(column.indexOfChild(Box()), -1)
   }
 
+  func testSaysThatAViewOfAnAppIsNoChild() throws {
+    enum Names { class Inner: UIView {} }
+    for other in [UIView.self, UILabel.self, WideButton.self, Names.Inner.self] {
+      XCTAssertFalse(HViewGroup.isInternal(other), "\(other)")
+    }
+    let bar = try XCTUnwrap(NSClassFromString("_UIBarBackground"))
+    XCTAssertTrue(HViewGroup.isInternal(bar))
+  }
+
+  func testPutsAViewAtAnIndexAsUIKitDoes() {
+    for moved in 0..<4 {
+      for index in 0..<4 {
+        let (group, plain) = (HFrameLayout(), UIView())
+        for i in 0..<4 {
+          for (view, parent) in [(HView(), group), (UIView(), plain)] as [(UIView, UIView)] {
+            view.tag = i
+            parent.addSubview(view)
+          }
+        }
+        group.insertView(group.subviews[moved] as? HView ?? HView(), at: index)
+        plain.insertSubview(plain.subviews[moved], at: index)
+        let message = "\(moved) to \(index)"
+        XCTAssertEqual(group.subviews.map(\.tag), plain.subviews.map(\.tag), message)
+        XCTAssertEqual(group.node.children.map(\.view), group.subviews, message)
+      }
+    }
+  }
+
   func testLeavesAViewOfUIKitInAGroupToItsConstraints() {
     let window = makeWindow()
     let column = HLinearLayout(.vertical)
@@ -213,6 +241,118 @@ final class HNativeViewTests: XCTestCase {
     XCTAssertEqual(last.bounds.height, last.intrinsicContentSize.height, accuracy: 1)
   }
 
+  func testLeavesOutABadgeOnceItsViewHasLeft() {
+    let frame = CGRect(x: 1, y: 2, width: 3, height: 4)
+    for clears in [true, false] {
+      let wrapper = HNativeView(makeLabel("text"))
+      wrapper.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+      let badge = UIView(frame: frame)
+      wrapper.addSubview(badge)
+      if clears {
+        wrapper.nativeView = nil
+        XCTAssertNil(wrapper.nativeView)
+        wrapper.layoutIfNeeded()
+        XCTAssertEqual(badge.frame, frame)
+      }
+      let other = makeLabel("other")
+      wrapper.nativeView = other
+      wrapper.layoutIfNeeded()
+      XCTAssertTrue(wrapper.nativeView === other)
+      XCTAssertEqual(other.frame, wrapper.bounds)
+      XCTAssertTrue(badge.superview === wrapper)
+      XCTAssertEqual(badge.frame, frame)
+      // The next one that is added is its view.
+      other.removeFromSuperview()
+      XCTAssertNil(wrapper.nativeView)
+      let last = makeLabel("last")
+      wrapper.addSubview(last)
+      XCTAssertTrue(wrapper.nativeView === last)
+    }
+
+    // One that is taken by the transition of the view next to it.
+    let window = makeWindow()
+    let wrapper = HNativeView(makeLabel("text"))
+    wrapper.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+    window.addSubview(wrapper)
+    let (badge, next) = (UIView(frame: frame), makeLabel("next"))
+    wrapper.addSubview(badge)
+    window.layoutIfNeeded()
+    let ended = expectation(description: "end")
+    UIView.transition(
+      from: wrapper.nativeView ?? UIView(), to: next, duration: 0.05,
+      options: .transitionCrossDissolve
+    ) { _ in ended.fulfill() }
+    wait(for: [ended], timeout: 10)
+    window.layoutIfNeeded()
+    XCTAssertTrue(wrapper.nativeView === next)
+    XCTAssertEqual(next.frame, wrapper.bounds)
+    XCTAssertEqual(badge.frame, frame)
+  }
+
+  func testLeavesItsFormerViewToTheNewOneThatTakesIt() {
+    class Card: UIView {
+      var content: UIView?
+      override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        if let content = content, superview != nil { addSubview(content) }
+      }
+    }
+    let label = makeLabel("text")
+    let wrapper = HNativeView(label)
+    let card = Card()
+    card.content = label
+    wrapper.nativeView = card
+    XCTAssertTrue(wrapper.nativeView === card)
+    XCTAssertTrue(label.superview === card)
+  }
+
+  /// What a group gives a view with none goes by the group.
+  func testGivesNoParamsToTheViewThatLeaves() {
+    let box = Box()
+    let wrapper = HNativeView(box)
+    XCTAssertNil(box.layoutParams)
+    wrapper.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+    wrapper.layoutIfNeeded()
+    XCTAssertEqual(box.frame, wrapper.bounds)
+    let column = HLinearLayout(.vertical)
+    column.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+    column.addView(box)
+    column.layoutIfNeeded()
+    XCTAssertEqual(box.frame.width, 300)
+    XCTAssertEqual(box.frame.height, 20 / scale, accuracy: 0.01)
+    // Those it has are its own.
+    let params = HLinearLayout.LayoutParams(width: 40, height: 50)
+    box.layoutParams = params
+    wrapper.nativeView = box
+    column.addView(box)
+    XCTAssertTrue(box.layoutParams === params)
+  }
+
+  func testHasTheViewOfAStubInItsPlace() {
+    let group = HFrameLayout(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    let (stub, banner) = (HViewStub { Box() }, UIView())
+    group.addView(Box())
+    group.addView(stub, HFrameLayout.LayoutParams(width: 50, height: 60))
+    group.addSubview(banner)
+    let view = stub.inflate()
+    XCTAssertEqual(group.subviews.firstIndex(of: view), 1)
+    XCTAssertTrue(group.subviews.last === banner)
+    XCTAssertTrue(group.getChildAt(1) === view)
+    XCTAssertEqual(view.layoutParams?.width, 50)
+
+    let inner = HViewStub { Box() }
+    let wrapper = HNativeView(inner)
+    wrapper.frame = CGRect(x: 0, y: 0, width: 100, height: 50)
+    let badge = UIView(frame: CGRect(x: 1, y: 2, width: 3, height: 4))
+    wrapper.addSubview(badge)
+    let made = inner.inflate()
+    wrapper.layoutIfNeeded()
+    XCTAssertTrue(wrapper.nativeView === made)
+    XCTAssertEqual(wrapper.subviews, [made, badge])
+    XCTAssertEqual(made.frame, wrapper.bounds)
+    XCTAssertEqual(badge.frame, CGRect(x: 1, y: 2, width: 3, height: 4))
+  }
+
   func testLetsGoOfItsView() {
     weak var label: UILabel?
     weak var wrapper: HNativeView?
@@ -292,6 +432,72 @@ final class HNativeViewTests: XCTestCase {
     wrapper.sizeToFit()
     wrapper.layoutIfNeeded()
     XCTAssertEqual(wrapper.nativeView?.frame, CGRect(x: 0, y: 0, width: 100, height: 90))
+  }
+
+  /// A label has its text in the middle of the room it gets.
+  func testHasTheBaselineOfAViewInItsMinimumSize() {
+    let row = HLinearLayout(.horizontal)
+    row.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+    let (label, other) = (makeLabel("text"), makeLabel("text"))
+    let wrapper = HNativeView(label)
+    wrapper.minimumHeight = pixels(100)
+    wrapper.setPadding(0, pixels(10), 0, 0)
+    let params = HLinearLayout.LayoutParams(width: wrap, height: wrap)
+    row.addView(wrapper, params)
+    row.addView(other, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    row.layoutIfNeeded()
+    XCTAssertEqual(wrapper.bounds.height, 100, accuracy: 0.01)
+    XCTAssertEqual(label.bounds.height, 90, accuracy: 0.01)
+    XCTAssertEqual(
+      other.wrapper.frame.midY, label.convert(label.bounds, to: row).midY, accuracy: 1)
+  }
+
+  func testPassesOnTheMarginsOfTheLayout() {
+    let window = makeWindow()
+    let (group, plain) = (HFrameLayout(), UIView())
+    for padding in [CGFloat(0), 15] {
+      var margins: [[UIEdgeInsets]] = []
+      for parent in [group, plain] {
+        parent.frame = CGRect(x: 0, y: 100, width: 300, height: 400)
+        parent.layoutMargins = UIEdgeInsets(top: 40, left: 41, bottom: 42, right: 43)
+        window.addSubview(parent)
+        let views = [UIView(), UIScrollView(), UIView()]
+        for (i, view) in views.enumerated() {
+          view.preservesSuperviewLayoutMargins = i < 2
+          if parent === group {
+            let wrapper = HNativeView(view)
+            wrapper.setPadding(pixels(padding), 0, 0, 0)
+            group.addView(wrapper, HFrameLayout.LayoutParams(width: match, height: match))
+          } else {
+            view.frame = CGRect(x: padding, y: 0, width: 300 - padding, height: 400)
+            plain.addSubview(view)
+          }
+        }
+        window.layoutIfNeeded()
+        margins.append(views.map(\.layoutMargins))
+        for view in parent.subviews { view.removeFromSuperview() }
+      }
+      XCTAssertEqual(margins[0], margins[1], "\(padding)")
+      XCTAssertEqual(margins[0][0].left, 41 - padding)
+    }
+  }
+
+  func testHasNoHeightForAnEmptyLabelInAStack() {
+    for axis in [NSLayoutConstraint.Axis.vertical, .horizontal] {
+      let (empty, label) = (makeLabel(""), makeLabel("text"))
+      let stack = UIStackView(arrangedSubviews: [HNativeView(empty), label])
+      stack.axis = axis
+      stack.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+      label.setContentHuggingPriority(.defaultLow - 1, for: axis)
+      stack.layoutIfNeeded()
+      XCTAssertEqual(label.frame, stack.bounds)
+      XCTAssertEqual(HNativeView(empty).intrinsicContentSize, empty.intrinsicContentSize)
+    }
+    XCTAssertEqual(
+      HNativeView(HView()).intrinsicContentSize.width, UIView.noIntrinsicMetric)
+    XCTAssertEqual(HNativeView(HFrameLayout()).intrinsicContentSize, .zero)
+    XCTAssertEqual(
+      HNativeView(frame: .zero).intrinsicContentSize.height, UIView.noIntrinsicMetric)
   }
 
   func testMeasuresItsViewAgainWhenItIsAsked() {

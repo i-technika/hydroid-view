@@ -21,6 +21,11 @@ public class HNativeView: HView {
   /// The one that is being added in place of the one this view has.
   private weak var incoming: UIView?
 
+  /// Those that were here as the app said which one its view is. They are never that by themselves.
+  private let others = NSHashTable<UIView>.weakObjects()
+
+  private var hadView = false
+
   /// Those that are being removed, and are still among the subviews.
   private var leaving: [HNode] = []
 
@@ -31,16 +36,26 @@ public class HNativeView: HView {
 
   public override init(frame: CGRect) {
     super.init(frame: frame)
-    autoresizesSubviews = false
+    setUp()
   }
 
   public required init?(coder: NSCoder) {
     super.init(coder: coder)
-    autoresizesSubviews = false
+    setUp()
   }
 
-  /// The view of UIKit. It is the first subview that is added, also by a storyboard, and once that
-  /// has left for another view the next one. Other subviews are not laid out.
+  private func setUp() {
+    autoresizesSubviews = false
+    // UIKit only passes on the margins of a view to those right in it. So this one has those of the
+    // layout, as far as they reach into it, and none of its own.
+    preservesSuperviewLayoutMargins = true
+    insetsLayoutMarginsFromSafeArea = false
+    layoutMargins = .zero
+  }
+
+  /// The view of UIKit. It is the first subview that is added, also by a storyboard. Once that has left
+  /// it is the last one that was added besides it, as by `UIView.transition(from:to:)`, or the next
+  /// one that is. Other subviews are not laid out, and those that are here as this is set never are.
   public var nativeView: UIView? {
     get {
       matchSubviewsIfNeeded()
@@ -49,6 +64,7 @@ public class HNativeView: HView {
     set {
       let former = nativeView
       if newValue === former { return }
+      for view in subviews where view.superview === self && view !== newValue { others.add(view) }
       if let view = newValue {
         incoming = view
         if let former = former {
@@ -58,7 +74,8 @@ public class HNativeView: HView {
         }
         incoming = nil
       }
-      former?.removeFromSuperview()
+      // The new one may have taken it already.
+      if former?.superview === self { former?.removeFromSuperview() }
     }
   }
 
@@ -80,6 +97,7 @@ public class HNativeView: HView {
       DispatchQueue.main.async { [node] in (node.view as? HNativeView)?.finishLeaving() }
     }
     leaving.append(subview.hydroidNode)
+    others.remove(subview)
     node.remove(subview.hydroidNode)
     matchSubviewsIfNeeded()
     HView.requestLayoutOfRoots(in: subview)
@@ -96,19 +114,24 @@ public class HNativeView: HView {
   /// UIKit does not tell of all that come and go, as of those in a storyboard.
   override func matchSubviewsIfNeeded() {
     if native != nil { return }
-    take(
-      subviews.first { view in
-        view.superview === self && !leaving.contains { $0.view === view }
-      })
+    // Nor does it tell of all that leave.
+    for view in others.allObjects where view.superview !== self { others.remove(view) }
+    let views = subviews.filter { view in
+      view.superview === self && !others.contains(view) && !leaving.contains { $0.view === view }
+    }
+    take(hadView ? views.last : views.first)
   }
 
   private func take(_ view: UIView?) {
     for child in node.children where view == nil || child.view !== view { node.remove(child) }
     guard let view = view, node.children.isEmpty else { return }
+    hadView = true
+    others.remove(view)
     let child = view.hydroidNode
     if child.layoutParams == nil {
-      child.layoutParams = HViewGroup.LayoutParams(
-        width: HViewGroup.LayoutParams.matchParent, height: HViewGroup.LayoutParams.matchParent)
+      child.giveParams(
+        HViewGroup.LayoutParams(
+          width: HViewGroup.LayoutParams.matchParent, height: HViewGroup.LayoutParams.matchParent))
     }
     node.insert(child, at: 0)
     // This view places it, and not constraints.
@@ -136,6 +159,21 @@ public class HNativeView: HView {
       HView.resolveSizeAndState(
         max(size.height, suggestedMinimumHeight), heightSpec,
         state << HView.measuredHeightStateShift))
+    // It fills this view then, and has its baseline elsewhere.
+    if let child = node.children.first,
+      suggestedMinimumWidth > size.width || suggestedMinimumHeight > size.height
+    {
+      child.measure(
+        HMeasureSpec(size: max(measuredWidth - horizontal, 0), mode: .exactly),
+        HMeasureSpec(size: max(measuredHeight - vertical, 0), mode: .exactly))
+    }
+  }
+
+  override func hasSizeOfNothing(along axis: NSLayoutConstraint.Axis) -> Bool {
+    guard let native = native else { return false }
+    if let view = native as? HView { return view.hasSizeOfNothing(along: axis) }
+    let size = native.intrinsicContentSize
+    return (axis == .horizontal ? size.width : size.height) != UIView.noIntrinsicMetric
   }
 
   public override func onLayout(

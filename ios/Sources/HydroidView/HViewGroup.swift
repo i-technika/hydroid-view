@@ -28,14 +28,24 @@ open class HViewGroup: HView {
     addSubview(view)
   }
 
-  /// Adds a view with `params`, or those it has, before the child at `index`.
+  /// Adds a view with `params`, or those it has, as the child at `index`. One that is in this view
+  /// already leaves its place first.
   public func insertView(_ view: HView, at index: Int, _ params: LayoutParams? = nil) {
     if let params = params { replaceParams(of: view, with: params) }
-    if let next = getChildAt(index), next !== view {
+    let others = node.children.filter { $0 !== view.node }
+    if others.indices.contains(index), let next = others[index].view {
       insertSubview(view, belowSubview: next)
     } else {
       addSubview(view)
     }
+  }
+
+  /// Adds a view with `params` in the place of `stub`, also among the subviews that are no children.
+  func replace(_ stub: HViewStub, with view: HView, _ params: LayoutParams?) {
+    if let params = params { replaceParams(of: view, with: params) }
+    let index = subviews.firstIndex(of: stub) ?? subviews.count
+    stub.removeFromSuperview()
+    insertSubview(view, at: index)
   }
 
   /// How many children there are. There may be more `subviews`.
@@ -151,13 +161,24 @@ open class HViewGroup: HView {
   private func noteOther(_ subview: UIView) {
     lastSubview = nil
     let other = type(of: subview)
-    let name = NSStringFromClass(other)
-    if name.hasPrefix("_") || !HViewGroup.otherClasses.insert(ObjectIdentifier(other)).inserted {
+    if HViewGroup.isInternal(other)
+      || !HViewGroup.otherClasses.insert(ObjectIdentifier(other)).inserted
+    {
       return
     }
     NSLog(
-      "%@ was added to %@, which only lays out an HView. Put it in an HNativeView.", name,
-      NSStringFromClass(type(of: self)))
+      "%@ was added to %@, which only lays out an HView. Put it in an HNativeView.",
+      NSStringFromClass(other), NSStringFromClass(type(of: self)))
+  }
+
+  /// Whether it is one of UIKit itself that no app adds. A class of an app may have such a name too,
+  /// just as it is private or in another type.
+  static func isInternal(_ other: AnyClass) -> Bool {
+    let name = NSStringFromClass(other)
+    if name.hasPrefix("_Tt") {
+      return Bundle(for: other).bundleIdentifier?.hasPrefix("com.apple.") == true
+    }
+    return name.hasPrefix("_")
   }
 
   open override func willRemoveSubview(_ subview: UIView) {

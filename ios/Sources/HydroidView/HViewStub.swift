@@ -49,9 +49,9 @@ open class HViewStub: HView {
     let index = parent.subviews.firstIndex(of: self) ?? parent.subviews.count
     let params = node.layoutParams
     if let group = parent as? HViewGroup {
-      let index = group.indexOfChild(self)
-      removeFromSuperview()
-      group.insertView(view, at: index, params)
+      group.replace(self, with: view, params)
+    } else if let wrapper = parent as? HNativeView, wrapper.nativeView === self {
+      wrapper.nativeView = view
     } else if let stack = parent as? UIStackView,
       let place = stack.arrangedSubviews.firstIndex(of: self)
     {

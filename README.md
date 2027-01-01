@@ -44,7 +44,7 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   not place it, so that it can lie over the others by its frame or by constraints. There is a line
   in the log for the first one of each class.
 - In a storyboard, put the view of UIKit in a view with the class `HNativeView`. That has the first
-  view in it as its own, and the next one once that has left. Set `layoutParams` in code.
+  view in it as its own. Set `layoutParams` in code. Any other view in it is not laid out, as a badge.
 - A layout does not hear of a view of UIKit that wants another size, as a label with a new text.
   Call `requestLayout()` on the `HNativeView` then, also if the label is in a card or a
   `UIStackView` in that. An `HView` does that by itself. A layout does see to it when the text size
@@ -118,7 +118,8 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   than that where there are more than 100 of them. If there is only one it has half a hundredth less
   than you gave it, so that it gives way before what is next to it. None of them, even if it is the only one, has
   more than 999.8, and no other view there more than 999.85, so that a required one gives way to the
-  width as well. They have their own again once the view leaves the layout.
+  width as well. They have their own again once the view leaves its `HNativeView`, or the layout if
+  it is an `HView`.
 - Do not have two texts that wrap their lines share the width of a horizontal `UIStackView` in a
   layout if one of them is in a view of its own, as in a card. The last lines of one may be cut, as
   the layout gives it another width than UIKit has measured it for. Use an `HLinearLayout` in place
