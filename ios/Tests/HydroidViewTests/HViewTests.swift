@@ -1046,6 +1046,73 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// One that is given its size is not measured, but UIKit has its labels give way as well.
+  func testEndsTheLayoutOfLabelsInAViewOfAGivenSize() {
+    func makeColumn(_ row: UIView) -> UIView {
+      let column = UIStackView(arrangedSubviews: [row])
+      column.axis = .vertical
+      return column
+    }
+    func makeFilled(_ row: UIView) -> UIView {
+      let card = UIView()
+      row.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(row)
+      NSLayoutConstraint.activate([
+        row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+        row.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+        row.topAnchor.constraint(equalTo: card.topAnchor),
+        row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+      ])
+      return card
+    }
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    window.isHidden = false
+    let kinds: [(String, (UIView) -> UIView)] = [("column", makeColumn), ("card", makeFilled)]
+    for (kind, make) in kinds {
+      for height in [Int32(300 * UIScreen.main.scale), match] {
+        for width in stride(from: CGFloat(200), through: 230, by: 1) {
+          let labels = (0..<2).map { _ -> UILabel in
+            let label = CountedLabel()
+            label.text = "words words words"
+            label.font = .systemFont(ofSize: 17)
+            label.numberOfLines = 0
+            return label
+          }
+          let button = UIButton(type: .system)
+          button.setTitle("words", for: .normal)
+          let buttons = UIStackView(arrangedSubviews: [button])
+          buttons.axis = .vertical
+          buttons.alignment = .leading
+          let row = UIStackView(arrangedSubviews: [Box(40, 40)] + labels + [buttons])
+          row.spacing = 4
+          let native = make(row)
+          let group = HLinearLayout(.vertical)
+          group.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+          group.addView(native, HLinearLayout.LayoutParams(width: match, height: height))
+          window.addSubview(group)
+          for text in ["words words words", "words words", "words words words words"] {
+            CountedLabel.asks = 0
+            labels[0].text = text
+            native.requestLayoutAround()
+            window.layoutIfNeeded()
+            runMainQueue()
+            window.layoutIfNeeded()
+            XCTAssertLessThan(
+              CountedLabel.asks, CountedLabel.most, "\(kind), \(height), \(width), \(text)")
+          }
+          let resistance = labels.map {
+            $0.contentCompressionResistancePriority(for: .horizontal).rawValue
+          }
+          XCTAssertEqual(resistance, [750, 749.99], "\(kind), \(height), \(width)")
+          native.removeFromSuperview()
+          XCTAssertEqual(
+            labels[0].contentCompressionResistancePriority(for: .horizontal), .defaultHigh)
+          group.removeFromSuperview()
+        }
+      }
+    }
+  }
+
   /// With two labels that resisted just as much, the stack kept the height of a line less for some.
   func testHasTheLinesOfALabelNextToAnotherInAStackAfterItsWidth() {
     let words = "many words in a text of a few lines that wrap here and there as they come along"
