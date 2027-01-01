@@ -161,12 +161,6 @@ public class HNativeView: HView {
     if isRequested { super.requestLayout() }
   }
 
-  /// Also measures the view again, which does not tell when it wants another size.
-  public override func setNeedsLayout() {
-    super.setNeedsLayout()
-    if !HNode.isLayingOut(self) { requestLayoutOfContent() }
-  }
-
   /// Has the view measured in the next layout, whatever size it had for the same room.
   func forceLayout() {
     for node in [node] + node.children {

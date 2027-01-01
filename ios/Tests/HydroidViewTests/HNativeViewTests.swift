@@ -304,7 +304,6 @@ final class HNativeViewTests: XCTestCase {
     row.layoutIfNeeded()
     let asks: [(String, () -> Void)] = [
       ("requestLayout", { label.wrapper.requestLayout() }),
-      ("setNeedsLayout", { label.wrapper.setNeedsLayout() }),
       ("the layout", { row.setNeedsLayout() }),
     ]
     for (name, ask) in asks {
