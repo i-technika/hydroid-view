@@ -26,7 +26,7 @@ open class HGridLayout: HViewGroup {
     updateDefaultGap()
   }
 
-  public enum Orientation: Int32 {
+  public enum Orientation: Int32, Sendable {
     case horizontal = 0
     case vertical = 1
   }
@@ -59,7 +59,7 @@ open class HGridLayout: HViewGroup {
   }
 
   /// What the alignments line up.
-  public enum AlignmentMode: Int32 {
+  public enum AlignmentMode: Int32, Sendable {
     case bounds = 0
     /// The subviews with their margins.
     case margins = 1
@@ -83,7 +83,7 @@ open class HGridLayout: HViewGroup {
   }
 
   /// Where a view goes in its cells.
-  public enum Alignment: Int32 {
+  public enum Alignment: Int32, Sendable {
     /// At the start of a column and on the baseline of a row. A view with a weight fills its cells.
     case undefined = 0
     case leading = 1
@@ -104,7 +104,7 @@ open class HGridLayout: HViewGroup {
   }
 
   /// `GridLayout.Spec`: the rows or the columns of a subview.
-  public struct Spec: Equatable {
+  public struct Spec: Equatable, Sendable {
     /// The first of them, or nil for those after the subview before.
     public var start: Int32?
     /// How many there are.

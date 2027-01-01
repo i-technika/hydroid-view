@@ -56,7 +56,7 @@ open class HBarrier: HConstraintHelper {
   override class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_BARRIER }
 
   /// The side, with the values of `Barrier`.
-  public enum Side: Int32 {
+  public enum Side: Int32, Sendable {
     case left = 0
     case right = 1
     case top = 2
@@ -93,7 +93,7 @@ open class HFlow: HConstraintHelper {
   public typealias Orientation = HConstraintLayout.Orientation
   public typealias ChainStyle = HConstraintLayout.ChainStyle
 
-  public enum WrapMode: Int32 {
+  public enum WrapMode: Int32, Sendable {
     /// All in one line.
     case none = 0
     /// Each line is a chain.
@@ -104,13 +104,13 @@ open class HFlow: HConstraintHelper {
     case chainNew = 3
   }
 
-  public enum HorizontalAlign: Int32 {
+  public enum HorizontalAlign: Int32, Sendable {
     case start = 0
     case end = 1
     case center = 2
   }
 
-  public enum VerticalAlign: Int32 {
+  public enum VerticalAlign: Int32, Sendable {
     case top = 0
     case bottom = 1
     case center = 2

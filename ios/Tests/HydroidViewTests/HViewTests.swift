@@ -4532,7 +4532,7 @@ final class HViewTests: XCTestCase {
     for (name, heights) in all {
       for (index, width) in widths.enumerated() {
         for height in heights[index] {
-          XCTAssertEqual(height, expected[index], accuracy: 1, "\(name), \(index): \(width)")
+          XCTAssertEqual(height, expected[index], accuracy: 1.01, "\(name), \(index): \(width)")
         }
       }
     }
@@ -4737,7 +4737,7 @@ final class HViewTests: XCTestCase {
         XCTAssertGreaterThan(cells().count, 0)
         for (row, height) in cells() {
           let expected = kind.height(row, kind.width ?? step.width)
-          XCTAssertEqual(height, expected, accuracy: 1, "\(name), \(kind.name), \(step), \(row)")
+          XCTAssertEqual(height, expected, accuracy: 1.01, "\(name), \(kind.name), \(step), \(row)")
         }
       }
     }

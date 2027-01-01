@@ -4,7 +4,7 @@ import UIKit
 private var nodeKey: UInt8 = 0
 
 /// What a parent does with a view, with the values of `android.view.View`.
-public enum HVisibility: Int32 {
+public enum HVisibility: Int32, Sendable {
   case visible = 0
   /// Not on the screen, but in the layout.
   case invisible = 4
@@ -38,7 +38,8 @@ extension HView {
     }
   }
 
-  /// The number other views know this one by, or `HView.noId`. `tag` is not used for it.
+  /// The number other views know this one by, or `HView.noId`. It has to be greater than 0, which is
+  /// no view, as in Android, or the parent in an `HConstraintLayout`. `tag` is not used for it.
   public var viewId: Int32 {
     get { node[HYDROID_VIEW_ID] }
     set { node[HYDROID_VIEW_ID] = newValue }
