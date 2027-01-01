@@ -164,11 +164,11 @@ final class HNativeViewTests: XCTestCase {
 
   /// The layout places it all the same, as if it was so before.
   func testPlacesAViewThatIsLeftToConstraintsAfterItWasAdded() {
-    func constrain(_ view: UIView) {
+    func constrain(_ view: UIView, _ width: CGFloat, _ height: CGFloat) {
       view.translatesAutoresizingMaskIntoConstraints = false
       NSLayoutConstraint.activate([
-        view.widthAnchor.constraint(equalToConstant: 50),
-        view.heightAnchor.constraint(equalToConstant: 50),
+        view.widthAnchor.constraint(equalToConstant: width),
+        view.heightAnchor.constraint(equalToConstant: height),
       ])
     }
     func makeCard() -> UIView {
@@ -186,15 +186,15 @@ final class HNativeViewTests: XCTestCase {
     }
     let image = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).image { _ in }
     let kinds: [(String, () -> UIView, (UIView) -> Void)] = [
-      ("view", { UIView() }, constrain),
-      ("image", { UIImageView(image: image) }, constrain),
+      ("view", { UIView() }, { constrain($0, 50, 50) }),
+      ("image", { UIImageView(image: image) }, { constrain($0, 50, 50) }),
       ("card", makeCard, { $0.translatesAutoresizingMaskIntoConstraints = false }),
-      ("layout", { Box() }, { $0.translatesAutoresizingMaskIntoConstraints = false }),
+      ("layout", { Box() }, { [scale] in constrain($0, 30 / scale, 20 / scale) }),
     ]
     let window = makeWindow()
     for (name, make, change) in kinds {
-      // Before it is added, after that, and after it was laid out.
-      let frames = ["before", "after", "later"].map { time -> [CGRect] in
+      // Before it is added, after that, and after it was laid out, with a request and with none.
+      let frames = ["before", "after", "later", "unasked"].map { time -> [CGRect] in
         let inner = HLinearLayout(.vertical)
         let outer = HLinearLayout(.vertical)
         outer.frame = window.bounds
@@ -205,8 +205,11 @@ final class HNativeViewTests: XCTestCase {
         let params = HLinearLayout.LayoutParams(width: wrap, height: wrap)
         params.leftMargin = pixels(10)
         params.topMargin = pixels(20)
-        if time == "before" { change(view) }
+        if time == "before" || time == "unasked" { change(view) }
+        // It has the size from the start then, as no layout hears of another one.
+        if time == "unasked" { view.translatesAutoresizingMaskIntoConstraints = true }
         inner.addView(view, params)
+        (view.superview as? HNativeView)?.setPadding(pixels(3), pixels(4), 0, 0)
         let next = Box()
         inner.addView(next)
         if time == "after" { change(view) }
@@ -214,15 +217,18 @@ final class HNativeViewTests: XCTestCase {
         if time == "later" {
           change(view)
           view.requestLayoutAround()
-          window.layoutIfNeeded()
+        } else if time == "unasked" {
+          view.translatesAutoresizingMaskIntoConstraints = false
         }
+        window.layoutIfNeeded()
         outer.removeFromSuperview()
         return [view.frameInLayout, next.frame]
       }
-      XCTAssertEqual(frames[0][0].minX, 10, accuracy: 0.5, name)
-      XCTAssertEqual(frames[0][0].minY, 20, accuracy: 0.5, name)
-      XCTAssertEqual(frames[1], frames[0], name)
-      XCTAssertEqual(frames[2], frames[0], name)
+      let padding = name == "layout" ? CGPoint.zero : CGPoint(x: 3, y: 4)
+      XCTAssertEqual(frames[0][0].minX, 10 + padding.x, accuracy: 0.01, name)
+      XCTAssertEqual(frames[0][0].minY, 20 + padding.y, accuracy: 0.01, name)
+      XCTAssertEqual(frames[0][1].minY, frames[0][0].maxY, accuracy: 0.01, name)
+      for other in frames.dropFirst() { XCTAssertEqual(other, frames[0], name) }
     }
   }
 
