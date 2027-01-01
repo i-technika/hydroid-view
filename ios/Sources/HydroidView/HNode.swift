@@ -31,8 +31,8 @@ final class HNode {
   private var insetsAsMeasured: [UIEdgeInsets]?
   /// How often those only grew since it was new.
   private var growths = 0
-  /// Whether it is to be measured with all of the safe area next.
-  private var isToHaveAllRoom = false
+  /// How much further it is to reach as it is measured next, to have all of the safe area there.
+  private var reach: UIEdgeInsets?
 
   /// What was hidden in the stacks of the view as `noteHiddenInStacks()` last looked.
   private var hiddenInStacks: Set<ObjectIdentifier> = []
@@ -229,7 +229,7 @@ final class HNode {
   private func didArrive() {
     isNew = true
     growths = 0
-    isToHaveAllRoom = false
+    reach = nil
     noteOriginalSize()
     // The app may have given that of one another size on the way.
     if view is HNativeView { for child in children { child.didArrive() } }
@@ -326,6 +326,10 @@ final class HNode {
       view.onMeasure(width, height)
     } else if let view = view {
       noteOriginalSize()
+      // Before it or the view around it is in its place.
+      if former != nil || insetsAsMeasured != nil {
+        insetsAsMeasured = HNode.insetsOfPlace(of: view)
+      }
       let size = measureNative(view, width, height)
       hydroid_view_set_measured_dimension(handle, size.width, size.height)
     } else {
@@ -367,7 +371,6 @@ final class HNode {
     // Not the frame, which is not to be set on a view with a transform.
     if let start = formerStart(of: view) {
       former = nil
-      insetsAsMeasured = HNode.insetsOfPlace(of: view)
       // Right from all that room, not by way of no size, which is what that is there to avoid. So an
       // animation of SwiftUI, which nothing tells of, does not begin with it but with the place.
       UIView.performWithoutAnimation {
@@ -387,10 +390,16 @@ final class HNode {
 
   private static let room = CGSize(width: 10_000, height: 10_000)
 
-  /// Whether the view, or the one in this `HNativeView`, is to be measured with all of the safe area.
-  var wantsAllRoom: Bool {
-    isToHaveAllRoom || (view is HNativeView && children.first?.wantsAllRoom == true)
+  /// That of the view, or of the one in this `HNativeView`.
+  private var reachOfContent: UIEdgeInsets? {
+    reach ?? (view is HNativeView ? children.first?.reachOfContent : nil)
   }
+
+  /// Whether the view, or the one in this `HNativeView`, is to be measured with all of the safe area.
+  var wantsAllRoom: Bool { reachOfContent != nil }
+
+  /// It was laid out with that.
+  func endReach() { reach = nil }
 
   /// Those in this view that are views of UIKit with constraints in them and have not got a place yet,
   /// or are to have all of the safe area. Each comes after the `HNativeView` it is in if that is to be
@@ -404,7 +413,7 @@ final class HNode {
         let isNewAround = child.isNew && view.bounds.size == .zero
         return isNewAround || child.wantsAllRoom ? [child] + inner : inner
       }
-      if child.isToHaveAllRoom { return [child] }
+      if child.reach != nil { return [child] }
       guard child.isNew, let view = child.view, view.bounds.size == .zero, !view.subviews.isEmpty,
         HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
       else { return [] }
@@ -424,12 +433,13 @@ final class HNode {
   /// is in has. A new one of those has no size yet, and is in the middle of the layout for that time,
   /// so that there is none of both. That is how UIKit begins as well, and it only has what it reaches
   /// into in its place then. With all of it from the start it could be higher just for that, and so
-  /// reach into it. Only one that is to have all of it is in an `HNativeView` with the same room.
+  /// reach into it. Only one that is to have all of it reaches far below its place, or wherever it got
+  /// more, as does the `HNativeView` it is in.
   func giveRoom() {
-    let hasAll = wantsAllRoom
-    isToHaveAllRoom = false
-    guard let view = view, UIView.inheritedAnimationDuration == 0 else { return }
-    if hasAll {
+    let reach = reachOfContent
+    guard let view = view, UIView.inheritedAnimationDuration == 0, reach == nil || former == nil
+    else { return }
+    if reach != nil {
       // It was measured for the same width before.
       var node: HNode? = self
       while let current = node {
@@ -443,8 +453,16 @@ final class HNode {
     former = (view.bounds, view.center, HNode.contentInsets(of: view), ofApp)
     UIView.performWithoutAnimation {
       let isAround = view is HNativeView
-      if hasAll || !isAround { view.bounds.size = HNode.room }
-      if let outer = view.superview, hasAll ? outer.bounds.size == HNode.room : isAround {
+      if let reach = reach {
+        let (width, height) = (reach.left + reach.right, reach.top + reach.bottom)
+        view.bounds.size.width += width
+        view.bounds.size.height += height
+        let anchor = view.layer.anchorPoint
+        view.center.x += width * anchor.x - (isAround ? reach.left : 0)
+        view.center.y += height * anchor.y - (isAround ? reach.top : 0)
+      } else if !isAround {
+        view.bounds.size = HNode.room
+      } else if let outer = view.superview {
         view.center = CGPoint(x: outer.bounds.midX, y: outer.bounds.midY)
       }
     }
@@ -524,7 +542,14 @@ final class HNode {
     if isMore {
       growths += 1
       // One that ends a pixel below the edge would get a pixel more each time.
-      if growths == 2 { isToHaveAllRoom = true }
+      if growths == 2 {
+        func length(_ side: KeyPath<UIEdgeInsets, CGFloat>) -> CGFloat {
+          zip(new, old).contains { $0[keyPath: side] > $1[keyPath: side] } ? HNode.room.height : 0
+        }
+        reach = UIEdgeInsets(
+          top: length(\.top), left: length(\.left), bottom: length(\.bottom),
+          right: length(\.right))
+      }
     }
     return isMore
   }
