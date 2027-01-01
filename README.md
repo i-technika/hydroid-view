@@ -108,14 +108,15 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
 - Where a collection view layout gives cells the height of the highest one next to them, with
   `.uniformAcrossSiblings(estimate:)`, UIKit may not listen to a cell when its content changes, the
   highest one included. Call `performBatchUpdates(_:)` of the collection view after the change.
-- Give a view next to a label that wraps its lines, as an icon, a higher horizontal compression
-  resistance than the label. With the same one UIKit may take the room from either, and there may be
+- Give a view next to two or more labels that wrap their lines, as an icon, a higher horizontal
+  compression resistance than the labels. With the same one UIKit may take the room from either, and there may be
   room left under the label.
 - Where a view in a layout has views in it that wrap their lines, a `UILabel`, a `UITextView` that
   does not scroll or an `HView` with such a text in it, the layout has no two of them resist
   horizontal compression just as much, as UIKit may never come to an end with that. In the order of
   `subviews`, each has a hundredth less than the one before it if they have the same, or even less
-  than that where there are more than 100 of them. None of them, even if it is the only one, has
+  than that where there are more than 100 of them. If there is only one it has half a hundredth less
+  than you gave it, so that it gives way before what is next to it. None of them, even if it is the only one, has
   more than 999.8, and no other view there more than 999.85, so that a required one gives way to the
   width as well. They have their own again once the view leaves the layout.
 - Do not have two texts that wrap their lines share the width of a horizontal `UIStackView` in a
