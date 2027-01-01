@@ -1,5 +1,5 @@
 /// Where something goes in a larger space, with the bits of `android.view.Gravity`.
-public struct HGravity: OptionSet {
+public struct HGravity: OptionSet, Sendable {
   public let rawValue: Int32
 
   public init(rawValue: Int32) {

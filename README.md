@@ -75,6 +75,10 @@ Here `wrapContent` is `HViewGroup.LayoutParams.wrapContent`.
   know its width, and has the height of lines that do not wrap. It corrects that at once. Set
   `preferredMaxLayoutWidth`, as on a `UILabel`, to have the height from the start, as for
   `systemLayoutSizeFitting`.
+- In SwiftUI a layout with a long text may get wider than the screen, as a `UILabel` does there. Call
+  `setContentCompressionResistancePriority(.defaultLow, for: .horizontal)` on it in `makeUIView` of
+  the `UIViewRepresentable`, or on iOS 16 or later return its `sizeThatFits(_:)` in
+  `sizeThatFits(_:uiView:context:)`.
 - `sizeThatFits(_:)` has the height a layout needs for the width, as that of a `UILabel`. If there is
   something in it whose height goes by its width, it is no wider than that, even if something else in
   it has no room. That is each text that may have more than one line, even if it has only one now, and

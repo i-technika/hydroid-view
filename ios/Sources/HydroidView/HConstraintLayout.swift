@@ -30,13 +30,13 @@ open class HConstraintLayout: HViewGroup {
   }
 
   /// Of a line: a vertical one has a horizontal position.
-  public enum Orientation: Int32 {
+  public enum Orientation: Int32, Sendable {
     case horizontal = 0
     case vertical = 1
   }
 
   /// Where the views of a chain are.
-  public enum ChainStyle: Int32 {
+  public enum ChainStyle: Int32, Sendable {
     /// With the same space before, between and after them.
     case spread = 0
     /// With the same space between them, and none before and after.
@@ -46,7 +46,7 @@ open class HConstraintLayout: HViewGroup {
   }
 
   /// How large a subview of size `matchConstraint` is.
-  public enum MatchConstraint: Int32 {
+  public enum MatchConstraint: Int32, Sendable {
     /// What its connections leave.
     case spread = 0
     /// As large as it wants, but no more than its connections leave.
@@ -56,7 +56,7 @@ open class HConstraintLayout: HViewGroup {
   }
 
   /// In which directions a subview counts for the size of a layout that wraps its content.
-  public enum WrapBehavior: Int32 {
+  public enum WrapBehavior: Int32, Sendable {
     case included = 0
     case horizontalOnly = 1
     case verticalOnly = 2
