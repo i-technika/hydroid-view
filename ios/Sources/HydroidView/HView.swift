@@ -577,7 +577,9 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
-    for view in viewsWithRoom { view.endReach() }
+    for view in viewsWithRoom {
+      view.endReach(asksAgain: !translatesAutoresizingMaskIntoConstraints)
+    }
     let placed = viewsWithRoom.filter { !($0.view is HView) }
     if !placed.isEmpty { newViews = (newViews.nodes + placed, 0) }
     takeRoom()

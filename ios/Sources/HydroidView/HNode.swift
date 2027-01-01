@@ -398,8 +398,13 @@ final class HNode {
   /// Whether the view, or the one in this `HNativeView`, is to be measured with all of the safe area.
   var wantsAllRoom: Bool { reachOfContent != nil }
 
-  /// It was laid out with that.
-  func endReach() { reach = nil }
+  /// It was laid out with that. It may have had too little height for it where constraints go by the
+  /// size of the layout, as that was asked for before, so it is to be asked for again then.
+  func endReach(asksAgain: Bool) {
+    if reach == nil { return }
+    reach = nil
+    if asksAgain { view?.requestHydroidLayout() }
+  }
 
   /// Those in this view that are views of UIKit with constraints in them and have not got a place yet,
   /// or are to have all of the safe area. Each comes after the `HNativeView` it is in if that is to be
