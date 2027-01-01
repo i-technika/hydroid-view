@@ -488,20 +488,22 @@ open class HView: UIView {
   }
 
   /// Those that were new in the last layout that was not for their safe area, and how often they were
-  /// measured again for that since.
+  /// measured again for that since, other than for only more of it.
   private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
 
   /// One that is measured again for the safe area in its place may have those below it move, and they
   /// may have another one then. That may not end where the height of one has it go from one to the
-  /// other.
+  /// other. Where one only gets more of it each time, it ends with all of it. One that ends a pixel
+  /// below the edge gets a pixel more each time, as it is as much higher then.
   private func noteSafeAreas() {
     // UIKit only gives one the safe area of where the view around it now is as that is laid out. iOS
     // 18 does so after this layout, and then nothing has it measured again.
     for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
-    if newViews.rounds < 10 && newViews.nodes.filter({ $0.noteSafeArea() }).count > 0 {
-      newViews.rounds += 1
-    } else {
+    let changes = newViews.rounds < 10 ? newViews.nodes.compactMap { $0.noteSafeArea() } : []
+    if changes.isEmpty {
       newViews = ([], 0)
+    } else if changes.contains(false) {
+      newViews.rounds += 1
     }
   }
 

@@ -1533,6 +1533,46 @@ final class HViewTests: XCTestCase {
     }
   }
 
+  /// The margins are as much higher as it is below the edge, and it is as much further below it then.
+  func testHasAllOfTheSafeAreaForANewViewThatIsJustBelowItsEdge() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let scale = window.screen.scale
+    let edge = 900 - controller.view.safeAreaInsets.bottom
+    func place(at top: CGFloat) -> CGRect {
+      let card = UIView()
+      _ = makeCard(makeLabel("words"), in: card, guide: card.layoutMarginsGuide)
+      let group = HLinearLayout(.vertical)
+      let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+      params.topMargin = Int32((top * scale).rounded())
+      group.addView(card, params)
+      group.frame = controller.view.bounds
+      controller.view.addSubview(group)
+      window.layoutIfNeeded()
+      let first = card.frameInLayout
+      for _ in 0..<4 {
+        card.requestLayoutAround()
+        window.layoutIfNeeded()
+      }
+      XCTAssertEqual(first, card.frameInLayout, "at \(top)")
+      group.removeFromSuperview()
+      return first
+    }
+    let height = place(at: 200).height
+    for pixels in [-3, -1, 0] as [CGFloat] {
+      let card = place(at: edge - height + pixels / scale)
+      XCTAssertEqual(card.height, height, accuracy: 0.01, "\(pixels) pixels below the edge")
+    }
+    for pixels in [1, 2, 3, 10, 50] as [CGFloat] {
+      let card = place(at: edge - height + pixels / scale)
+      XCTAssertEqual(card.maxY, 900, accuracy: 0.01, "\(pixels) pixels below the edge")
+    }
+  }
+
   /// What resists as a required one may not fit in the width. The lines wrap for that anyway.
   func testHasTheLinesOfATextNextToWhatDoesNotFit() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))

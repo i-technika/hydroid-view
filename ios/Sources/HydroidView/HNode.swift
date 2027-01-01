@@ -442,14 +442,15 @@ final class HNode {
   }
 
   /// Measures the view again if it has another safe area in its place than it was measured with, and
-  /// returns whether it did.
-  func noteSafeArea() -> Bool {
-    guard let insets = insetsAsMeasured, let view = view, parent != nil,
-      view.safeAreaInsets != insets
-    else { return false }
-    insetsAsMeasured = view.safeAreaInsets
+  /// returns whether that is only more of it than before, or nil if it is the same.
+  func noteSafeArea() -> Bool? {
+    guard let old = insetsAsMeasured, let view = view, parent != nil, view.safeAreaInsets != old
+    else { return nil }
+    let new = view.safeAreaInsets
+    insetsAsMeasured = new
     view.requestHydroidLayout()
-    return true
+    return new.top >= old.top && new.left >= old.left && new.bottom >= old.bottom
+      && new.right >= old.right
   }
 
   private func measureNative(
