@@ -16,7 +16,7 @@ public class HNativeView: HView {
   private var native: UIView? { held?.superview === self ? held : nil }
 
   /// The one that is being added in place of `held`.
-  private weak var next: UIView?
+  private weak var incoming: UIView?
 
   /// Those that are being removed, and are still among the subviews.
   private var leaving: [HNode] = []
@@ -47,13 +47,13 @@ public class HNativeView: HView {
       let former = nativeView
       if newValue === former { return }
       if let view = newValue {
-        next = view
+        incoming = view
         if let former = former {
           insertSubview(view, aboveSubview: former)
         } else {
           addSubview(view)
         }
-        next = nil
+        incoming = nil
       }
       former?.removeFromSuperview()
     }
@@ -65,7 +65,7 @@ public class HNativeView: HView {
     super.didAddSubview(subview)
     leaving.removeAll { $0.view === subview }
     // One that moves itself on its way in may come here again, or be in another view already.
-    if subview === next && subview.superview === self { take(subview) }
+    if subview === incoming && subview.superview === self { take(subview) }
     matchSubviewsIfNeeded()
     HView.requestLayoutOfRoots(in: subview)
   }
