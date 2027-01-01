@@ -1,0 +1,11 @@
+hydroid-view contains code ported from the Android Open Source Project
+(https://android.googlesource.com/platform/frameworks/base, branch android17-qpr2-release),
+which is licensed under the Apache License, Version 2.0. The text of the license is in LICENSE.
+Each file that has such code says so at its top.
+
+Copyright (C) 2006-2011 The Android Open Source Project
+
+It also contains code ported from ConstraintLayout 2.2.2 (androidx.constraintlayout), which is
+licensed under the Apache License, Version 2.0 as well.
+
+Copyright (C) 2015-2021 The Android Open Source Project
