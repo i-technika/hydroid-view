@@ -32,7 +32,7 @@ final class HNode {
   /// The same for the first measure since they were compared with those of its place. The layout may
   /// have been asked for its height with these.
   private var insetsAsFirstMeasured: [UIEdgeInsets]?
-  /// How often those only grew since it was new.
+  /// How often those only grew since a view was new in the layout.
   private var growths = 0
   /// How much larger than it wants to be it is, so that it reaches into all of the safe area, until it
   /// has the insets or for a few layouts.
@@ -232,12 +232,21 @@ final class HNode {
   /// The view has come to a group, and not only to another place in it.
   private func didArrive() {
     isNew = true
-    growths = 0
-    excess = nil
     insetsAsFirstMeasured = nil
+    forgetExcess()
     noteOriginalSize()
     // The app may have given that of one another size on the way.
     if view is HNativeView { for child in children { child.didArrive() } }
+  }
+
+  /// It may come with the view around it, and keep a size that was for its former place.
+  private func forgetExcess() {
+    growths = 0
+    if hasExcess {
+      excess = nil
+      view?.requestHydroidLayout()
+    }
+    for child in children { child.forgetExcess() }
   }
 
   private func noteOriginalSize() {
@@ -396,8 +405,8 @@ final class HNode {
 
   private static let room = CGSize(width: 10_000, height: 10_000)
 
-  /// Those in this view that are views of UIKit with constraints in them and have not got a place yet.
-  /// Each comes after the `HNativeView` it is in if that is new as well.
+  /// Those in this view that are views of UIKit which may go by their safe area and have not got a
+  /// place yet. Each comes after the `HNativeView` it is in if that is new as well.
   var newViews: [HNode] {
     children.flatMap { child -> [HNode] in
       if child[HYDROID_VIEW_VISIBILITY] == HVisibility.gone.rawValue { return [] }
@@ -406,12 +415,26 @@ final class HNode {
         guard !inner.isEmpty, let view = child.view as? HNativeView else { return inner }
         return child.isNew && view.bounds.size == .zero ? [child] + inner : inner
       }
-      guard child.isNew, let view = child.view, view.bounds.size == .zero, !view.subviews.isEmpty,
-        HNode.lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
-      else { return [] }
-      view.updateConstraintsIfNeeded()
-      return view.constraints.isEmpty ? [] : [child]
+      guard child.isNew, let view = child.view else { return [] }
+      return HNode.wantsRoom(view) || HNode.mayGoByInsets(view) ? [child] : []
     }
+  }
+
+  /// Whether it has no size yet, and constraints in it.
+  private static func wantsRoom(_ view: UIView) -> Bool {
+    guard view.bounds.size == .zero, !view.subviews.isEmpty,
+      lastOverride(of: #selector(UIView.sizeThatFits(_:)), in: view) == UIView.self
+    else { return false }
+    view.updateConstraintsIfNeeded()
+    return !view.constraints.isEmpty
+  }
+
+  /// Whether its size may go by its safe area or its margins. That of a control or a plain view of
+  /// UIKit does not, but that of a `UIListContentView` does.
+  private static func mayGoByInsets(_ view: UIView) -> Bool {
+    if !isOfUIKit(type(of: view)) { return true }
+    if view is UILabel || view is UIImageView || view is UIControl { return false }
+    return type(of: view) != UIView.self || !view.subviews.isEmpty
   }
 
   /// Gives a new view more room than it wants for as long as it is measured, so that no label wraps
@@ -431,6 +454,10 @@ final class HNode {
     if UIView.inheritedAnimationDuration > 0 {
       // It is to be measured again all the same if it has others in its place.
       insetsAsMeasured = HNode.insetsOfPlace(of: view)
+      return
+    }
+    if !(view is HNativeView) && !HNode.wantsRoom(view) {
+      if insetsAsMeasured == nil { insetsAsMeasured = HNode.insetsOfPlace(of: view) }
       return
     }
     let ofApp = (view as? UIScrollView)?.contentInset ?? .zero
@@ -509,6 +536,15 @@ final class HNode {
   /// Whether it is larger than it wants to be, which `noteSafeArea()` ends.
   var hasExcess: Bool { excess != nil }
 
+  /// A view is new in the layout, which may move this one.
+  func forgetGrowths() { growths = 0 }
+
+  /// Whether it has other insets now than it was last measured with.
+  var hasOtherInsets: Bool {
+    guard let last = insetsAsMeasured, let view = view, parent != nil else { return false }
+    return last != HNode.insetsOfPlace(of: view)
+  }
+
   /// What UIKit gives the view for the place it has. Its other margins are its own.
   private static func insetsOfPlace(of view: UIView) -> [UIEdgeInsets] {
     view.preservesSuperviewLayoutMargins
@@ -528,8 +564,11 @@ final class HNode {
     view.requestHydroidLayout()
     if let excess = excess {
       // The layout only has the height for it in the next one, or in that after it on iOS 26.
-      let isOver = HNode.isAsMuch(new, as: excess.insets) || excess.layouts == 2
+      let hasAll = HNode.isAsMuch(new, as: excess.insets)
+      let isOver = hasAll || excess.layouts == 2
       self.excess = isOver ? nil : (excess.size, excess.insets, excess.layouts + 1)
+      // It may have that much more again if it still grows.
+      if isOver { growths = hasAll ? 0 : 1 }
       return true
     }
     if HNode.isAsMuch(new, as: old) {
@@ -650,7 +689,8 @@ final class HNode {
       if view.constraints.isEmpty { return ownSize() }
     }
 
-    orderResistance(of: HNode.viewsWithResistance(in: view))
+    let views = HNode.viewsWithResistance(in: view)
+    orderResistance(of: views)
 
     // One laid out by constraints, or with an intrinsic size. What is required in it may need more
     // than the width. It has the height that its lines have in that width all the same.
@@ -671,19 +711,19 @@ final class HNode {
       }
     }
     // What is next to one, such as a switch, often resists just as much, and either could give way
-    // then. The label does, as its lines can wrap, but not before the next one that can wrap too. They
+    // then. The text does, as its lines can wrap, but not before the next one that can wrap too. They
     // do not have less all the time, as more of their last lines are cut then, where UIKit lays them
     // out in another width than they were measured for. One that is the only one has, and still
     // gets less here: without a change UIKit may say the height of a single line for a new text.
-    let labels = HNode.labelsThatWrap(in: view)
-    let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
-    for (label, priority) in zip(labels, resistance) {
-      label.setContentCompressionResistancePriority(
+    let texts = views.filter { $0.wraps && !($0.view is HView) }.map { $0.view }
+    let resistance = texts.map { $0.contentCompressionResistancePriority(for: .horizontal) }
+    for (text, priority) in zip(texts, resistance) {
+      text.setContentCompressionResistancePriority(
         UILayoutPriority(max(priority.rawValue - resistanceStep / 2, 1)), for: .horizontal)
     }
     defer {
-      for (label, priority) in zip(labels, resistance) {
-        label.setContentCompressionResistancePriority(priority, for: .horizontal)
+      for (text, priority) in zip(texts, resistance) {
+        text.setContentCompressionResistancePriority(priority, for: .horizontal)
       }
     }
     let forLabels = sizeForWrappedLabels(of: view, width: width, isExact: isWidthExact) {
