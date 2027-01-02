@@ -21,14 +21,27 @@ private class WideButton: UIButton {
   }
 }
 
-/// Has its child elsewhere after each layout, as an app may.
+/// Has its child elsewhere after each layout, as an app may: at each of these in turn.
 private class MovingLayout: HLinearLayout {
-  var top: CGFloat = 0
+  var tops: [CGFloat] = []
   var layouts = 0
   override func layoutSubviews() {
     super.layoutSubviews()
     layouts += 1
-    if layouts < 500 { subviews.first?.frame.origin.y = top }
+    if layouts < 500 && !tops.isEmpty {
+      subviews.first?.frame.origin.y = tops[layouts % tops.count]
+    }
+  }
+}
+
+/// Does something after one of its layouts.
+private class ActingLayout: HLinearLayout {
+  var layouts = 0
+  var actions: [Int: () -> Void] = [:]
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    layouts += 1
+    actions.removeValue(forKey: layouts)?()
   }
 }
 
@@ -617,25 +630,212 @@ final class HNativeViewTests: XCTestCase {
     }
   }
 
-  func testComesToAnEndWhereAnAppMovesANewView() {
+  /// A view that fills a window with a safe area at the top and at the bottom.
+  private func makeScreen() -> (window: UIWindow, view: UIView, edge: CGFloat) {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     let controller = UIViewController()
     window.rootViewController = controller
     window.isHidden = false
     controller.additionalSafeAreaInsets = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
     window.layoutIfNeeded()
-    for (from, to) in [(0, 200), (300, 0), (0, 800), (700, 790)] as [(CGFloat, CGFloat)] {
+    return (window, controller.view, 900 - controller.view.safeAreaInsets.bottom)
+  }
+
+  func testComesToAnEndWhereAnAppMovesANewView() {
+    let (window, root, _) = makeScreen()
+    let moves: [(CGFloat, [CGFloat])] = [
+      (0, [200]), (300, [0]), (0, [800]), (700, [790]), (0, [200, 37]), (300, [0, 337]),
+      (0, [800, 37]), (700, [790, 737]),
+    ]
+    for (from, tops) in moves {
       for preserves in [false, true] {
         let group = MovingLayout(.vertical)
-        group.top = to
+        group.tops = tops
         let params = HLinearLayout.LayoutParams(width: match, height: wrap)
         params.topMargin = pixels(from)
         group.addView(makeMarginCard("words", preserves: preserves), params)
-        group.frame = controller.view.bounds
-        controller.view.addSubview(group)
+        group.frame = root.bounds
+        root.addSubview(group)
         window.layoutIfNeeded()
-        XCTAssertLessThan(group.layouts, 100, "\(from) to \(to), \(preserves)")
+        XCTAssertLessThan(group.layouts, 100, "\(from) to \(tops), \(preserves)")
         group.removeFromSuperview()
+      }
+    }
+  }
+
+  /// And not that for where the layout has it.
+  func testHasTheHeightForWhereAnAppMovesANewView() {
+    let (window, root, _) = makeScreen()
+    for (from, to) in [(0, 200), (300, 0)] as [(CGFloat, CGFloat)] {
+      for preserves in [false, true] {
+        let group = MovingLayout(.vertical)
+        group.tops = [to]
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(from)
+        let card = makeMarginCard("words", preserves: preserves)
+        group.addView(card, params)
+        group.frame = root.bounds
+        root.addSubview(group)
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        window.layoutIfNeeded()
+        let same = makeMarginCard("words", preserves: preserves)
+        add(same, to: root, below: root.topAnchor, by: to)
+        window.layoutIfNeeded()
+        XCTAssertEqual(
+          card.frame.height, same.frame.height, accuracy: 0.5, "\(from) to \(to), \(preserves)")
+        group.removeFromSuperview()
+        same.removeFromSuperview()
+      }
+    }
+  }
+
+  /// It has its margins and the safe area around its text, and no constraints that say so.
+  func testHasTheHeightOfAListContentInItsPlace() {
+    guard #available(iOS 14, *) else { return }
+    let (window, root, edge) = makeScreen()
+    var configuration = UIListContentConfiguration.cell()
+    for text in ["words", "many words in a text of a few lines, or so, in a list or elsewhere"] {
+      configuration.text = text
+      for top in [0, 300, edge - 30] {
+        let content = UIListContentView(configuration: configuration)
+        let group = HLinearLayout(.vertical)
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(top)
+        group.addView(content, params)
+        group.frame = root.bounds
+        root.addSubview(group)
+        window.layoutIfNeeded()
+        let height = content.bounds.height
+        for _ in 1...2 {
+          content.requestLayoutAround()
+          window.layoutIfNeeded()
+        }
+        XCTAssertEqual(height, content.bounds.height, accuracy: 0.5, "\(text) at \(top)")
+        group.removeFromSuperview()
+      }
+    }
+  }
+
+  /// It has more of the safe area as it gets higher for that, and has to have it at once each time.
+  func testHasAllOfTheSafeAreaWhereItComesToTheEdgeAgain() {
+    let (window, root, edge) = makeScreen()
+    for over in [1, 6, 30] as [Int32] {
+      for times in 0...3 {
+        let (group, above) = (HLinearLayout(.vertical), HView())
+        let card = makeMarginCard("words", preserves: false)
+        let params = HLinearLayout.LayoutParams(width: match, height: pixels(300))
+        group.addView(above, params)
+        group.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+        group.frame = root.bounds
+        root.addSubview(group)
+        window.layoutIfNeeded()
+        let height = card.bounds.height
+        func put(at top: Int32) {
+          params.height = top
+          above.layoutParams = params
+          // It is another new one that has them looked at again.
+          let new = makeMarginCard("more", preserves: false)
+          group.addView(new, HLinearLayout.LayoutParams(width: match, height: wrap))
+          window.layoutIfNeeded()
+          new.wrapper.removeFromSuperview()
+          window.layoutIfNeeded()
+        }
+        let top = pixels(edge - height) + over
+        for _ in 0..<times {
+          put(at: top + 9)
+          put(at: pixels(300))
+        }
+        put(at: top)
+        let all = min(height + root.safeAreaInsets.bottom, 900 - CGFloat(top) / scale)
+        XCTAssertEqual(card.bounds.height, all, accuracy: 0.5, "\(over) after \(times)")
+        group.removeFromSuperview()
+      }
+    }
+  }
+
+  /// It is larger than it wants to be for a few layouts there, which is not to go with it.
+  func testHasItsHeightWhereItGoesToWithTheLayoutAroundIt() {
+    let (window, root, edge) = makeScreen()
+    for isLate in [false, true] {
+      for count in 1...6 {
+        let (group, second) = (ActingLayout(.vertical), HLinearLayout(.vertical))
+        second.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+        root.addSubview(second)
+        let other = makeMarginCard("words", preserves: false)
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(300)
+        second.addView(other, params)
+        window.layoutIfNeeded()
+        let height = other.bounds.height
+        let inner = HLinearLayout(.vertical)
+        let card = makeMarginCard("words", preserves: false)
+        inner.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+        let atTheEdge = HLinearLayout.LayoutParams(width: match, height: wrap)
+        atTheEdge.topMargin = pixels(edge - height) + 1
+        group.addView(inner, atTheEdge)
+        group.frame = root.bounds
+        root.addSubview(group)
+        let last = HLinearLayout.LayoutParams(width: match, height: wrap)
+        group.actions[count] = {
+          if isLate { inner.removeFromSuperview() } else { second.addView(inner, last) }
+        }
+        window.layoutIfNeeded()
+        if inner.superview !== second { second.addView(inner, last) }
+        for _ in 1...3 {
+          card.requestLayoutAround()
+          window.layoutIfNeeded()
+        }
+        XCTAssertEqual(
+          card.bounds.height, height, accuracy: 0.5, "after layout \(count), \(isLate)")
+        group.removeFromSuperview()
+        second.removeFromSuperview()
+      }
+    }
+  }
+
+  /// iOS 18 does not give those that are there already the safe area of their new place by itself.
+  func testHasNoneOfTheSafeAreaOnceOthersComeBelowIt() {
+    let (window, root, edge) = makeScreen()
+    let (scroll, group) = (UIScrollView(frame: root.bounds), HLinearLayout(.vertical))
+    scroll.contentInsetAdjustmentBehavior = .never
+    root.addSubview(scroll)
+    add(group, to: scroll, below: scroll.topAnchor)
+    group.bottomAnchor.constraint(equalTo: scroll.bottomAnchor).isActive = true
+    group.widthAnchor.constraint(equalToConstant: 400).isActive = true
+    var cards: [UIView] = []
+    for count in 1...40 {
+      let card = makeMarginCard("words", preserves: false)
+      cards.append(card)
+      group.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      window.layoutIfNeeded()
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.002))
+      window.layoutIfNeeded()
+      let free = cards.filter { $0.frameInLayout.minY > 100 && $0.frameInLayout.maxY < edge }
+      let heights = Set(free.map { $0.bounds.height.rounded() })
+      XCTAssertLessThanOrEqual(heights.count, 1, "\(count): \(heights)")
+    }
+  }
+
+  /// One in no group is a layout of its own.
+  func testLaysOutAViewThatGoesByTheSafeAreaInNoGroup() {
+    let (window, root, _) = makeScreen()
+    for preserves in [false, true] {
+      for hasFrame in [false, true] {
+        let card = makeMarginCard("words", preserves: preserves)
+        let wrapper = HNativeView(card)
+        if hasFrame {
+          wrapper.frame = CGRect(x: 0, y: 0, width: 400, height: 200)
+          root.addSubview(wrapper)
+        } else {
+          add(wrapper, to: root, below: root.topAnchor)
+        }
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+        window.layoutIfNeeded()
+        XCTAssertEqual(card.frame, wrapper.bounds)
+        XCTAssertGreaterThan(card.bounds.height, root.safeAreaInsets.top)
+        wrapper.removeFromSuperview()
       }
     }
   }
@@ -764,6 +964,30 @@ final class HNativeViewTests: XCTestCase {
           label.bounds.height, label.sizeThatFits(size).height - 1, "\(name) \(from) \(to)")
         column.removeFromSuperview()
       }
+    }
+  }
+
+  func testHasTheHeightOfANewTextInATextView() {
+    let window = makeWindow()
+    for (from, to) in [(1, 6), (9, 6), (6, 12)] {
+      let (text, icon) = (UITextView(), UIView())
+      text.isScrollEnabled = false
+      text.font = .systemFont(ofSize: 17)
+      text.text = Array(repeating: "words", count: from).joined(separator: " ")
+      icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+      let column = HLinearLayout(.vertical)
+      column.addView(
+        UIStackView(arrangedSubviews: [icon, text]),
+        HLinearLayout.LayoutParams(width: pixels(150), height: wrap))
+      add(column, to: window, below: window.topAnchor)
+      window.layoutIfNeeded()
+      text.text = Array(repeating: "words", count: to).joined(separator: " ")
+      text.requestLayoutAround()
+      window.layoutIfNeeded()
+      let size = CGSize(width: text.bounds.width, height: .greatestFiniteMagnitude)
+      XCTAssertGreaterThanOrEqual(
+        text.bounds.height, text.sizeThatFits(size).height - 1, "\(from) \(to)")
+      column.removeFromSuperview()
     }
   }
 
