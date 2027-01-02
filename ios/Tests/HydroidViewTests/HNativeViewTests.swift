@@ -711,6 +711,62 @@ final class HNativeViewTests: XCTestCase {
     }
   }
 
+  /// UIKit said the height of a single line for the new text, in a stack or a card of a known width.
+  func testHasTheHeightOfANewTextInAStackOfAKnownWidth() {
+    func makeEffect(_ label: UILabel) -> UIView {
+      let effect = UIVisualEffectView(effect: UIBlurEffect(style: .light))
+      let card = UIView()
+      for (view, outer) in [(label, effect.contentView), (effect, card)] as [(UIView, UIView)] {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        outer.addSubview(view)
+        NSLayoutConstraint.activate([
+          view.leadingAnchor.constraint(equalTo: outer.leadingAnchor),
+          view.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
+          view.topAnchor.constraint(equalTo: outer.topAnchor),
+          view.bottomAnchor.constraint(equalTo: outer.bottomAnchor),
+        ])
+      }
+      return card
+    }
+    func makeStack(_ axis: NSLayoutConstraint.Axis, _ views: [UIView]) -> UIStackView {
+      let stack = UIStackView(arrangedSubviews: views)
+      stack.axis = axis
+      return stack
+    }
+    let button = UIButton(type: .system)
+    button.setTitle("words", for: .normal)
+    let shapes: [(String, (UILabel) -> UIView)] = [
+      ("row", { makeStack(.horizontal, [$0, button]) }),
+      ("column", { makeStack(.vertical, [$0, button]) }),
+      ("row in a column", { makeStack(.vertical, [makeStack(.horizontal, [$0, button])]) }),
+      ("effect in a card", { makeEffect($0) }),
+    ]
+    let window = makeWindow()
+    for (name, make) in shapes {
+      for (from, to) in [(9, 6), (1, 6), (6, 12)] {
+        let label = makeLabel(Array(repeating: "words", count: from).joined(separator: " "))
+        let column = HLinearLayout(.vertical)
+        column.addView(make(label), HLinearLayout.LayoutParams(width: pixels(150), height: wrap))
+        column.translatesAutoresizingMaskIntoConstraints = false
+        window.addSubview(column)
+        NSLayoutConstraint.activate([
+          column.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+          column.topAnchor.constraint(equalTo: window.topAnchor),
+          column.widthAnchor.constraint(equalToConstant: 300),
+        ])
+        window.layoutIfNeeded()
+        label.text = Array(repeating: "words", count: to).joined(separator: " ")
+        label.requestLayoutAround()
+        window.layoutIfNeeded()
+        let size = CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
+        XCTAssertGreaterThan(label.bounds.height, 30, "\(name) \(from) \(to)")
+        XCTAssertGreaterThanOrEqual(
+          label.bounds.height, label.sizeThatFits(size).height - 1, "\(name) \(from) \(to)")
+        column.removeFromSuperview()
+      }
+    }
+  }
+
   func testWorksInViewsOfUIKit() {
     let window = makeWindow()
     let text = String(repeating: "many words ", count: 20)

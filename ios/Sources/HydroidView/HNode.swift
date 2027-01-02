@@ -47,8 +47,8 @@ final class HNode {
   /// The views in this one that have another resistance than the app gave them.
   private var yielding: [Yielding] = []
 
-  /// How much less each that wraps its lines has than the one before, if they have the same, or 0 if
-  /// there is only one.
+  /// How much less each that wraps its lines has than the one before, if they have the same. Half of
+  /// that if there is only one.
   private var resistanceStep: Float = 0
 
   /// The view has this itself, so that it is known if the view goes from one node to another.
@@ -671,10 +671,11 @@ final class HNode {
       }
     }
     // What is next to one, such as a switch, often resists just as much, and either could give way
-    // then. The label does, as its lines can wrap, but not before the next one that can wrap too. One
-    // that is the only one has less anyway. The others do not, as more of their last lines are cut
-    // then, where UIKit lays them out in another width than they were measured for.
-    let labels = resistanceStep > 0 ? HNode.labelsThatWrap(in: view) : []
+    // then. The label does, as its lines can wrap, but not before the next one that can wrap too. They
+    // do not have less all the time, as more of their last lines are cut then, where UIKit lays them
+    // out in another width than they were measured for. One that is the only one has, and still
+    // gets less here: without a change UIKit may say the height of a single line for a new text.
+    let labels = HNode.labelsThatWrap(in: view)
     let resistance = labels.map { $0.contentCompressionResistancePriority(for: .horizontal) }
     for (label, priority) in zip(labels, resistance) {
       label.setContentCompressionResistancePriority(
@@ -712,7 +713,7 @@ final class HNode {
     // Less than one in all, as the app may have given another view that much less.
     let count = views.filter { $0.wraps }.count
     let steps = Float(max(100, count + 1))
-    resistanceStep = count > 1 ? 1 / steps : 0
+    resistanceStep = (count > 1 ? 1 : 0.5) / steps
     for (view, wraps) in views {
       let now = view.contentCompressionResistancePriority(for: .horizontal)
       let last = Yielding.of(view)
