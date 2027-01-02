@@ -20,6 +20,11 @@ final class HNode {
   private var placedSize: CGSize?
   /// It has not got its place in the group yet, so any size it has is its own.
   private var isNew = false
+  /// It has come to another place since the last layout, with the view around it or as that is no
+  /// longer gone, and may have another safe area there.
+  private var hasOtherPlace = false
+  /// Whether it was gone as the core last told of it.
+  private var wasGone = false
   /// What it had before `giveRoom()`, until it gets its place.
   private var former: (bounds: CGRect, center: CGPoint, insets: UIEdgeInsets, ofApp: UIEdgeInsets)?
   /// Its center in that room.
@@ -162,7 +167,11 @@ final class HNode {
     get_baseline: { context in HNode.from(context)?.baseline ?? -1 },
     on_visibility_changed: { context in
       guard let node = HNode.from(context) else { return }
-      node.view?.isHidden = node[HYDROID_VIEW_VISIBILITY] != HVisibility.visible.rawValue
+      let visibility = node[HYDROID_VIEW_VISIBILITY]
+      node.view?.isHidden = visibility != HVisibility.visible.rawValue
+      let isGone = visibility == HVisibility.gone.rawValue
+      if node.wasGone && !isGone { node.forgetPlace() }
+      node.wasGone = isGone
     },
     on_frame_changed: { context in HNode.from(context)?.applyFrame() },
     on_root_layout_requested: { context in
@@ -241,14 +250,25 @@ final class HNode {
 
   /// It comes to another place, by itself or with the view around it, or was gone until now. It may
   /// still have the safe area of its former one, and a size that was for that.
-  func forgetPlace() {
+  private func forgetPlace() {
     growths = 0
     if hasExcess {
       excess = nil
       view?.requestHydroidLayout()
     }
-    if !(view is HView) { isNew = true }
+    if insetsAsMeasured != nil { hasOtherPlace = true }
     for child in children { child.forgetPlace() }
+  }
+
+  /// Whether a view in this one has come to another place since this was last asked. One that is gone
+  /// is yet to come to it.
+  func noteOtherPlaces() -> Bool {
+    var hasAny = hasOtherPlace
+    hasOtherPlace = false
+    for child in children where child[HYDROID_VIEW_VISIBILITY] != HVisibility.gone.rawValue {
+      if child.noteOtherPlaces() { hasAny = true }
+    }
+    return hasAny
   }
 
   private func noteOriginalSize() {
@@ -432,13 +452,14 @@ final class HNode {
   }
 
   /// Whether its size may go by its safe area or its margins. That of a control or a plain view of
-  /// UIKit does not, but that of a `UIListContentView` does. One that scrolls has its content go by
-  /// them, and a long text would have its first lines under the bars if it was measured again at once.
+  /// UIKit does not, but that of a `UIListContentView` does. A long text in a `UITextView` would have
+  /// its first lines under the bars if it was measured again at once.
   private static func mayGoByInsets(_ view: UIView) -> Bool {
-    if view is UIScrollView { return false }
-    if !isOfUIKit(type(of: view)) { return true }
-    if view is UILabel || view is UIImageView || view is UIControl { return false }
-    return type(of: view) != UIView.self || !view.subviews.isEmpty
+    if view is UITextView { return false }
+    let kind: UIView.Type = type(of: view)
+    if !isOfUIKit(kind) { return true }
+    if kind == UIView.self || kind == UIControl.self { return !view.subviews.isEmpty }
+    return !(view is UILabel || view is UIImageView || view is UIControl)
   }
 
   /// Gives a new view more room than it wants for as long as it is measured, so that no label wraps
