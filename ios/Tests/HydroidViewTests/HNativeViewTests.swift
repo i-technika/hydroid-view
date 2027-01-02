@@ -21,16 +21,32 @@ private class WideButton: UIButton {
   }
 }
 
-/// Has its child elsewhere after each layout, as an app may: at each of these in turn.
+/// Has its first child, or this one, elsewhere after each layout, as an app may: at each of these in
+/// turn.
 private class MovingLayout: HLinearLayout {
   var tops: [CGFloat] = []
+  var moving: UIView?
   var layouts = 0
   override func layoutSubviews() {
     super.layoutSubviews()
     layouts += 1
     if layouts < 500 && !tops.isEmpty {
-      subviews.first?.frame.origin.y = tops[layouts % tops.count]
+      (moving ?? subviews.first)?.frame.origin.y = tops[layouts % tops.count]
     }
+  }
+}
+
+/// Is as high as all of its rows with the safe area around them.
+private class WholeTable: UITableView, UITableViewDataSource {
+  override var intrinsicContentSize: CGSize {
+    layoutIfNeeded()
+    let insets = adjustedContentInset
+    return CGSize(
+      width: UIView.noIntrinsicMetric, height: contentSize.height + insets.top + insets.bottom)
+  }
+  func tableView(_ table: UITableView, numberOfRowsInSection section: Int) -> Int { 3 }
+  func tableView(_ table: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+    UITableViewCell()
   }
 }
 
@@ -669,6 +685,41 @@ final class HNativeViewTests: XCTestCase {
     }
   }
 
+  /// The core has nothing to lay out in a layout that comes back to where it was.
+  func testComesToAnEndWithViewsThatCameToAnotherPlace() {
+    let (window, root, _) = makeScreen()
+    for how in ["gone", "again", "elsewhere"] {
+      for (from, tops) in [(0, [200, 37]), (300, [0, 337]), (0, [200])] as [(CGFloat, [CGFloat])] {
+        let (group, page) = (MovingLayout(.vertical), HLinearLayout(.vertical))
+        let (inner, other) = (HLinearLayout(.vertical), HLinearLayout(.vertical))
+        let full = HLinearLayout.LayoutParams(width: match, height: wrap)
+        inner.addView(makeMarginCard("words", preserves: false), full)
+        page.addView(inner, HLinearLayout.LayoutParams(width: match, height: wrap))
+        group.addView(other, HLinearLayout.LayoutParams(width: match, height: wrap))
+        group.addView(page, HLinearLayout.LayoutParams(width: match, height: wrap))
+        group.frame = root.bounds
+        root.addSubview(group)
+        window.layoutIfNeeded()
+        if how == "gone" { page.visibility = .gone } else { page.removeFromSuperview() }
+        window.layoutIfNeeded()
+        switch how {
+        case "gone": page.visibility = .visible
+        case "again": group.addView(page, HLinearLayout.LayoutParams(width: match, height: wrap))
+        default: other.addView(page, HLinearLayout.LayoutParams(width: match, height: wrap))
+        }
+        window.layoutIfNeeded()
+        let card = makeMarginCard("words", preserves: false)
+        let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+        params.topMargin = pixels(from)
+        group.addView(card, params)
+        (group.moving, group.tops, group.layouts) = (card.wrapper, tops, 0)
+        window.layoutIfNeeded()
+        XCTAssertLessThan(group.layouts, 100, "\(how), \(from) to \(tops)")
+        group.removeFromSuperview()
+      }
+    }
+  }
+
   /// And not that for where the layout has it.
   func testHasTheHeightForWhereAnAppMovesANewView() {
     let (window, root, _) = makeScreen()
@@ -824,6 +875,93 @@ final class HNativeViewTests: XCTestCase {
     for _ in 1...2 {
       XCTAssertGreaterThan(put(at: edge - height + 1), height + 10)
       XCTAssertEqual(put(at: 300), height, accuracy: 0.5)
+    }
+  }
+
+  /// An `HGroup` has others visible by way of the core, and not by their `visibility`.
+  func testHasTheHeightForItsPlaceOnceAGroupShowsIt() {
+    let (window, root, edge) = makeScreen()
+    for isControl in [false, true] {
+      let (group, layout) = (HLinearLayout(.vertical), HConstraintLayout())
+      let (page, helper) = (HLinearLayout(.vertical), HGroup())
+      var card = makeMarginCard("words", preserves: false)
+      if isControl {
+        let control = UIControl()
+        add(card, to: control, below: control.topAnchor)
+        card.bottomAnchor.constraint(equalTo: control.bottomAnchor).isActive = true
+        card = control
+      }
+      page.viewId = HView.generateViewId()
+      page.addView(card, HLinearLayout.LayoutParams(width: match, height: wrap))
+      layout.addView(page, HConstraintLayout.LayoutParams(width: match, height: wrap))
+      layout.addView(helper, HConstraintLayout.LayoutParams(width: wrap, height: wrap))
+      helper.referencedIds = [page.viewId]
+      let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+      group.addView(layout, params)
+      group.frame = root.bounds
+      root.addSubview(group)
+      func put(at top: CGFloat) -> CGFloat {
+        params.topMargin = pixels(top)
+        layout.layoutParams = params
+        helper.visibility = .visible
+        window.layoutIfNeeded()
+        let height = card.bounds.height
+        helper.visibility = .gone
+        window.layoutIfNeeded()
+        return height
+      }
+      let height = put(at: 300)
+      for _ in 1...2 {
+        XCTAssertGreaterThan(put(at: edge - height + 1), height + 10, "\(isControl)")
+        XCTAssertEqual(put(at: 300), height, accuracy: 0.5, "\(isControl)")
+      }
+      group.removeFromSuperview()
+    }
+  }
+
+  /// Only a new one has a size of its own, and not one that is there again.
+  func testHasTheSizeItCameWithOnceItIsNoLongerGone() {
+    let (window, root, _) = makeScreen()
+    let (group, page) = (HLinearLayout(.vertical), HLinearLayout(.vertical))
+    let view = UIView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
+    page.addView(view, HLinearLayout.LayoutParams(width: wrap, height: wrap))
+    group.addView(page, HLinearLayout.LayoutParams(width: match, height: wrap))
+    group.frame = root.bounds
+    root.addSubview(group)
+    window.layoutIfNeeded()
+    for outer in [view.wrapper, page] {
+      view.bounds.size = CGSize(width: 90, height: 90)
+      outer.visibility = .gone
+      window.layoutIfNeeded()
+      outer.visibility = .visible
+      view.requestLayoutAround()
+      window.layoutIfNeeded()
+      XCTAssertEqual(view.bounds.size, CGSize(width: 50, height: 50))
+    }
+  }
+
+  func testHasTheHeightOfAWholeTableInItsPlace() {
+    let (window, root, edge) = makeScreen()
+    for top in [0, 300, edge - 30] {
+      let (group, table) = (HLinearLayout(.vertical), WholeTable())
+      table.dataSource = table
+      table.contentInsetAdjustmentBehavior = .always
+      let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+      params.topMargin = pixels(top)
+      group.addView(table, params)
+      group.frame = root.bounds
+      root.addSubview(group)
+      window.layoutIfNeeded()
+      runMainQueue()
+      window.layoutIfNeeded()
+      let height = table.bounds.height
+      for _ in 1...3 {
+        table.requestLayoutAround()
+        window.layoutIfNeeded()
+      }
+      XCTAssertEqual(height, table.bounds.height, accuracy: 0.5, "at \(top)")
+      XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 0.5)
+      group.removeFromSuperview()
     }
   }
 
