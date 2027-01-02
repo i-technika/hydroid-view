@@ -51,6 +51,12 @@ final class HNativeViewTests: XCTestCase {
 
   private func pixels(_ points: CGFloat) -> Int32 { Int32((points * scale).rounded()) }
 
+  private func runMainQueue() {
+    let done = expectation(description: "The main queue")
+    DispatchQueue.main.async { done.fulfill() }
+    wait(for: [done], timeout: 60)
+  }
+
   private func makeLabel(_ text: String) -> UILabel {
     let label = UILabel()
     label.text = text
@@ -677,7 +683,7 @@ final class HNativeViewTests: XCTestCase {
         group.frame = root.bounds
         root.addSubview(group)
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        runMainQueue()
         window.layoutIfNeeded()
         let same = makeMarginCard("words", preserves: preserves)
         add(same, to: root, below: root.topAnchor, by: to)
@@ -859,7 +865,7 @@ final class HNativeViewTests: XCTestCase {
           add(wrapper, to: root, below: root.topAnchor)
         }
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+        runMainQueue()
         window.layoutIfNeeded()
         XCTAssertEqual(card.frame, wrapper.bounds)
         XCTAssertGreaterThan(card.bounds.height, root.safeAreaInsets.top)
