@@ -494,30 +494,54 @@ open class HView: UIView {
   /// Whether none of them has another safe area than it was measured with.
   private var hasSettled = false
 
+  /// How often they got another one after a layout, and whether they did since the last.
+  private var lateInsets = (count: 0, isNoted: false)
+
+  /// Whether this is the last layout for them, where the others did not come to an end.
+  private var isLastForInsets = false
+
+  private func startNoting(_ nodes: [HNode]) {
+    for node in nodes { node.forgetGrowths() }
+    newViews = (nodes, 0)
+    lateInsets.count = 0
+    isLastForInsets = false
+  }
+
   /// One that is measured again for the safe area in its place may have those below it move, and they
   /// may have another one then. That may not end where the height of one has it go from one to the
   /// other, or where the app moves it after each layout.
   ///
   /// They may still get another one in the same event, as this view may only have the height for what
-  /// they need in the next layout, in a scroll view.
+  /// they need in the next layout, in a scroll view. An app may also move one after the layout. It is
+  /// measured with what it has at the end of the event then, and not for where this view has it.
   private func noteSafeAreas() {
-    // UIKit only gives one the safe area of where the view around it now is as that is laid out. iOS
-    // 18 does so after this layout, and then nothing has it measured again.
-    for new in newViews.nodes { new.view?.superview?.layoutIfNeeded() }
-    let changes = newViews.nodes.filter { newViews.rounds < 10 || $0.hasExcess }
+    // One may have gone to another layout since, which sees to it then.
+    newViews.nodes.removeAll { $0.view.map { HNode.root(of: $0) } !== self }
+    for new in newViews.nodes { new.updateInsets() }
+    let changes = newViews.nodes
+      .filter { !isLastForInsets && (newViews.rounds < 10 || $0.hasExcess) }
       .filter { $0.noteSafeArea() }
     if !changes.isEmpty { newViews.rounds += 1 }
     hasSettled = changes.isEmpty
     if !hasSettled || newViews.nodes.isEmpty { return }
     DispatchQueue.main.async { [weak self] in
-      if let self = self, self.hasSettled { self.newViews = ([], 0) }
+      guard let self = self, self.hasSettled else { return }
+      let others = self.isLastForInsets ? [] : self.newViews.nodes.filter { $0.hasOtherInsets }
+      if others.isEmpty { return self.startNoting([]) }
+      self.isLastForInsets = true
+      self.hasSettled = false
+      for node in others { node.view?.requestHydroidLayout() }
     }
   }
 
   /// UIKit may only give one the margins of the layout after the layout, and nothing has it measured
   /// again then.
   func noteNewInsets() {
-    if !isInLayoutSubviews && !newViews.nodes.isEmpty { super.setNeedsLayout() }
+    if isInLayoutSubviews || newViews.nodes.isEmpty || isLastForInsets { return }
+    // That does not end either where the app moves one to another place after each layout.
+    if lateInsets.isNoted || lateInsets.count == 20 { return }
+    lateInsets = (lateInsets.count + 1, true)
+    super.setNeedsLayout()
   }
 
   private var isInLayoutSubviews = false
@@ -525,6 +549,7 @@ open class HView: UIView {
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    lateInsets.isNoted = false
     isInLayoutSubviews = true
     defer { isInLayoutSubviews = false }
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
@@ -579,7 +604,7 @@ open class HView: UIView {
       }
     }
     // A new one may have moved the others.
-    if !viewsWithRoom.isEmpty { newViews = (node.viewsWithInsets, 0) }
+    if !viewsWithRoom.isEmpty { startNoting(node.viewsWithInsets) }
     takeRoom()
     noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {

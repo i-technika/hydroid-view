@@ -27,8 +27,9 @@ extension HView {
     set {
       let stub = self as? HViewStub
       if let stub = stub, stub.passOn(newValue) { return }
-      let wasHidden = isHidden
+      let (wasHidden, wasGone) = (isHidden, visibility == .gone)
       node[HYDROID_VIEW_VISIBILITY] = newValue.rawValue
+      if wasGone && newValue != .gone { node.forgetPlace() }
       // The app may have set this one on its own, and an HGuideline is gone whatever is set.
       isHidden = visibility != .visible
       if let stub = stub, newValue != .gone { stub.inflate() }
