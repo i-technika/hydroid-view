@@ -432,8 +432,10 @@ final class HNode {
   }
 
   /// Whether its size may go by its safe area or its margins. That of a control or a plain view of
-  /// UIKit does not, but that of a `UIListContentView` does.
+  /// UIKit does not, but that of a `UIListContentView` does. One that scrolls has its content go by
+  /// them, and a long text would have its first lines under the bars if it was measured again at once.
   private static func mayGoByInsets(_ view: UIView) -> Bool {
+    if view is UIScrollView { return false }
     if !isOfUIKit(type(of: view)) { return true }
     if view is UILabel || view is UIImageView || view is UIControl { return false }
     return type(of: view) != UIView.self || !view.subviews.isEmpty
