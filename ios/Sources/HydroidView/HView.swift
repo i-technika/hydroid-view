@@ -604,7 +604,7 @@ open class HView: UIView {
       }
     }
     // A new one may have moved the others.
-    if !viewsWithRoom.isEmpty { startNoting(node.viewsWithInsets) }
+    if node.noteOtherPlaces() || !viewsWithRoom.isEmpty { startNoting(node.viewsWithInsets) }
     takeRoom()
     noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {
