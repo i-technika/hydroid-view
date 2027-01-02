@@ -3,7 +3,8 @@ import UIKit
 
 /// `android.view.View` as a `UIView`. It works wherever a view of UIKit does:
 ///
-/// - In an `HViewGroup`, which measures it and puts it in its place.
+/// - In an `HViewGroup`, which measures it and puts it in its place. All children of one are `HView`s,
+///   and an `HNativeView` is one for any other view.
 /// - In any other view, by its frame or by constraints. It then measures and lays out itself, and
 ///   everything in it, for the size it gets. Its size for constraints and `sizeThatFits(_:)` is what
 ///   it measures as.
@@ -12,6 +13,12 @@ import UIKit
 open class HView: UIView {
   /// What the core has for this class.
   class var kind: hydroid_view_kind { HYDROID_VIEW_KIND_VIEW }
+
+  /// Whether it lays out what the core has as its children.
+  var isGroup: Bool { false }
+
+  /// Whether a subview is one of those.
+  func places(_ subview: UIView) -> Bool { false }
 
   private(set) lazy var node = HNode(view: self, kind: type(of: self).kind)
 
@@ -196,7 +203,7 @@ open class HView: UIView {
   private var hasWidth = true
 
   /// Whether no `HViewGroup` lays out this view, so it has to do it itself.
-  private var isLayoutRoot: Bool { !(superview is HViewGroup) }
+  private var isLayoutRoot: Bool { !isInHydroidGroup }
 
   /// The layout of this view is running, or another one was asked for during it.
   private enum Pass { case running, runningAndRequested }
@@ -402,8 +409,8 @@ open class HView: UIView {
     if HNode.lastOverride(of: getter, in: self) != HView.self {
       // One of the app may have another height, and may get that from the one here.
       sizeForSizer = CGSize(
-        width: intrinsicSide(node.measuredWidth) / scale,
-        height: intrinsicSide(node.measuredHeight) / scale)
+        width: intrinsicSide(node.measuredWidth, .horizontal) / scale,
+        height: intrinsicSide(node.measuredHeight, .vertical) / scale)
       let height = intrinsicContentSize.height
       sizeForSizer = nil
       leavesHeightToConstraints = height < 0
@@ -441,10 +448,10 @@ open class HView: UIView {
     return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
   }
 
-  private var enclosingGroup: HViewGroup? {
+  private var enclosingGroup: HView? {
     var outer = superview
     while let view = outer {
-      if let group = view as? HViewGroup { return group }
+      if let group = view as? HView, group.isGroup { return group }
       outer = view.superview
     }
     return nil
@@ -480,24 +487,71 @@ open class HView: UIView {
     viewsWithRoom = []
   }
 
-  /// Those that were new in the last layout that was not for their safe area, and how often they were
-  /// measured again for that since.
+  /// Those that go by their safe area, after a layout with a new one of them that was not for that,
+  /// and how often they were measured again for it since.
   private var newViews: (nodes: [HNode], rounds: Int) = ([], 0)
+
+  /// Whether none of them has another safe area than it was measured with.
+  private var hasSettled = false
+
+  /// How often they got another one after a layout, and whether they did since the last.
+  private var lateInsets = (count: 0, isNoted: false)
+
+  /// Whether this is the last layout for them, where the others did not come to an end.
+  private var isLastForInsets = false
+
+  private func startNoting(_ nodes: [HNode]) {
+    for node in nodes { node.forgetGrowths() }
+    newViews = (nodes, 0)
+    lateInsets.count = 0
+    isLastForInsets = false
+  }
 
   /// One that is measured again for the safe area in its place may have those below it move, and they
   /// may have another one then. That may not end where the height of one has it go from one to the
-  /// other.
+  /// other, or where the app moves it after each layout.
+  ///
+  /// They may still get another one in the same event, as this view may only have the height for what
+  /// they need in the next layout, in a scroll view. An app may also move one after the layout. It is
+  /// measured with what it has at the end of the event then, and not for where this view has it.
   private func noteSafeAreas() {
-    if newViews.rounds < 10 && newViews.nodes.filter({ $0.noteSafeArea() }).count > 0 {
-      newViews.rounds += 1
-    } else {
-      newViews = ([], 0)
+    // One may have gone to another layout since, which sees to it then.
+    newViews.nodes.removeAll { $0.view.map { HNode.root(of: $0) } !== self }
+    for new in newViews.nodes { new.updateInsets() }
+    let changes = newViews.nodes
+      .filter { !isLastForInsets && (newViews.rounds < 10 || $0.hasExcess) }
+      .filter { $0.noteSafeArea() }
+    if !changes.isEmpty { newViews.rounds += 1 }
+    hasSettled = changes.isEmpty
+    if !hasSettled || newViews.nodes.isEmpty { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.hasSettled else { return }
+      let others = self.isLastForInsets ? [] : self.newViews.nodes.filter { $0.hasOtherInsets }
+      if others.isEmpty { return self.startNoting([]) }
+      self.isLastForInsets = true
+      self.hasSettled = false
+      for node in others { node.view?.requestHydroidLayout() }
     }
   }
+
+  /// UIKit may only give one the margins of the layout after the layout, and nothing has it measured
+  /// again then.
+  func noteNewInsets() {
+    if isInLayoutSubviews || newViews.nodes.isEmpty || isLastForInsets { return }
+    // That does not end either where the app moves one to another place after each layout.
+    if lateInsets.isNoted || lateInsets.count == 20 { return }
+    lateInsets = (lateInsets.count + 1, true)
+    super.setNeedsLayout()
+  }
+
+  private var isInLayoutSubviews = false
 
   open override func layoutSubviews() {
     super.layoutSubviews()
     guard isLayoutRoot else { return }
+    lateInsets.isNoted = false
+    isInLayoutSubviews = true
+    defer { isInLayoutSubviews = false }
     // Nothing tells this view that one it is in has gone to or from a cell in the same window.
     let hadSizer = hasSizer
     updateSizer()
@@ -549,7 +603,8 @@ open class HView: UIView {
         requestLayoutOfEnclosingGroup()
       }
     }
-    if !viewsWithRoom.isEmpty { newViews = (newViews.nodes + viewsWithRoom, 0) }
+    // A new one may have moved the others.
+    if node.noteOtherPlaces() || !viewsWithRoom.isEmpty { startNoting(node.viewsWithInsets) }
     takeRoom()
     noteSafeAreas()
     if isLayoutRtl != wasLaidOutRtl {
@@ -658,14 +713,17 @@ open class HView: UIView {
       height = last.height
     }
     return CGSize(
-      width: intrinsicSide(width) / scale,
+      width: intrinsicSide(width, .horizontal) / scale,
       height: hasSizer && !isFittingAlone
-        ? UIView.noIntrinsicMetric : intrinsicSide(height) / scale)
+        ? UIView.noIntrinsicMetric : intrinsicSide(height, .vertical) / scale)
   }
 
-  /// A view with nothing in it leaves its size to the constraints.
-  private func intrinsicSide(_ pixels: Int32) -> CGFloat {
-    pixels == 0 && !(self is HViewGroup)
+  /// Whether the view is as large as it wants even where that is nothing, and does not leave its size
+  /// to the constraints then.
+  func hasSizeOfNothing(along axis: NSLayoutConstraint.Axis) -> Bool { self is HViewGroup }
+
+  private func intrinsicSide(_ pixels: Int32, _ axis: NSLayoutConstraint.Axis) -> CGFloat {
+    pixels == 0 && !hasSizeOfNothing(along: axis)
       ? UIView.noIntrinsicMetric * pixelScale : CGFloat(pixels)
   }
 
@@ -725,26 +783,42 @@ open class HView: UIView {
     }
   }
 
+  /// Has the view measured and laid out again. It calls this itself where it knows of a change, which
+  /// it does not for what a class of the app has in it.
+  public func requestLayout() {
+    // One that is no group may have stacks in it all the same, of which it does not know.
+    if !isGroup && !HNode.isLayingOut(self) {
+      for subview in subviews where HNode.hasStacks(subview) { subview.noteHiddenInStacks() }
+    }
+    requestHydroidLayout()
+  }
+
   /// What is in this view may want another size, and not tell of it.
   func requestLayoutOfContent() { requestLayout() }
+
+  /// Before each measure, for one that has the core know of its subviews.
+  func matchSubviewsIfNeeded() {}
 }
 
 extension UIView {
-  /// The view of UIKit this one is in may be in an `HViewGroup`, and have a new size as well. So may
+  /// The view of UIKit this one is in may be in an `HNativeView`, and have a new size as well. So may
   /// an `HView` that is no group, but has a size by what is in it. Returns whether there is one.
   @discardableResult
   func requestLayoutOfEnclosingGroup() -> Bool {
     var inner: UIView = self
     while let outer = inner.superview {
-      if outer is HView {
-        let view = outer is HViewGroup ? inner : outer
+      if let around = outer as? HView {
+        let isChild = around.places(inner)
+        // What is only over its children does not count for its size.
+        if around.isGroup && !isChild { return false }
+        let view = isChild ? inner : outer
         // As that one is measured it would forget it for the root, but not for the groups in
         // between. Those would not tell the root of the next one then.
         let isPlacing = (HNode.root(of: view) as? HView)?.isPlacing == true
         if isPlacing || !HNode.isLayingOut(view) {
           // It does not know of the stacks in it.
           if view !== inner { inner.noteHiddenInStacks() }
-          view.requestLayout()
+          view.requestHydroidLayout()
         }
         return true
       }

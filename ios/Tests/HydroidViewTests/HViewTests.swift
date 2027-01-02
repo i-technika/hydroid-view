@@ -141,7 +141,7 @@ private class Stairs: HViewGroup {
   override func onMeasure(_ widthSpec: HMeasureSpec, _ heightSpec: HMeasureSpec) {
     var width: Int32 = 0
     var height: Int32 = 0
-    for child in subviews {
+    for child in (0..<childCount).compactMap(getChildAt) {
       measureChildWithMargins(child, widthSpec, widthUsed: 0, heightSpec, heightUsed: 0)
       width += child.measuredWidth + ((child.layoutParams as? Step)?.extra ?? 0)
       height += child.measuredHeight
@@ -154,7 +154,7 @@ private class Stairs: HViewGroup {
   ) {
     var x: Int32 = 0
     var y: Int32 = 0
-    for child in subviews {
+    for child in (0..<childCount).compactMap(getChildAt) {
       x += (child.layoutParams as? Step)?.extra ?? 0
       child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
       x += child.measuredWidth
@@ -219,6 +219,22 @@ private class MovingNative: UIView {
 
   override func didMoveToSuperview() {
     super.didMoveToSuperview()
+    moves?.next()
+  }
+}
+
+private class MovingWrapper: HNativeView {
+  var moves: Moves?
+
+  override func didAddSubview(_ subview: UIView) {
+    moves?.next()
+    super.didAddSubview(subview)
+    moves?.next()
+  }
+
+  override func willRemoveSubview(_ subview: UIView) {
+    moves?.next()
+    super.willRemoveSubview(subview)
     moves?.next()
   }
 }
@@ -568,6 +584,15 @@ private class WatchedColumn: HLinearLayout {
   }
 }
 
+private class CountingLayout: HLinearLayout {
+  private(set) var layouts = 0
+
+  override func layoutSubviews() {
+    layouts += 1
+    super.layoutSubviews()
+  }
+}
+
 /// As high as a label in it.
 private class Holder: HView {
   let label: UILabel
@@ -793,12 +818,13 @@ final class HViewTests: XCTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     let expected = points(x, y, width, height)
+    let frame = view.frameInLayout
     for (actual, side) in [
-      (view.frame.minX, expected.minX), (view.frame.minY, expected.minY),
-      (view.frame.width, expected.width), (view.frame.height, expected.height),
+      (frame.minX, expected.minX), (frame.minY, expected.minY),
+      (frame.width, expected.width), (frame.height, expected.height),
     ] {
       XCTAssertEqual(
-        actual, side, accuracy: 0.001, "\(view.frame) is not \(expected)", file: file, line: line)
+        actual, side, accuracy: 0.001, "\(frame) is not \(expected)", file: file, line: line)
     }
   }
 
@@ -826,7 +852,7 @@ final class HViewTests: XCTestCase {
     let label = makeLabel("Hydroid")
     let box = Box(50, 60)
     let line = UIView()
-    column.addSubview(label)
+    column.addView(label)
     column.addView(box, HLinearLayout.LayoutParams(width: wrap, height: 0, weight: 1))
     column.addView(line, HLinearLayout.LayoutParams(width: match, height: 2))
     column.layoutIfNeeded()
@@ -845,14 +871,14 @@ final class HViewTests: XCTestCase {
     row.frame = points(0, 0, 900, 300)
     let label = makeLabel("a")
     let box = Box(10, 10)
-    row.addSubview(label)
+    row.addView(label)
     row.addSubview(box)
     row.layoutIfNeeded()
     let before = box.frame.minX
     XCTAssertGreaterThan(before, 0)
 
     label.text = "a longer text"
-    label.requestLayout()
+    label.requestLayoutAround()
     row.layoutIfNeeded()
     let after = box.frame.minX
     XCTAssertGreaterThan(after, before)
@@ -1064,7 +1090,7 @@ final class HViewTests: XCTestCase {
         window.addSubview(group)
         window.layoutIfNeeded()
         for time in 0..<3 {
-          stack.requestLayout()
+          stack.requestLayoutAround()
           window.layoutIfNeeded()
           // A word may not fit in less.
           if label.bounds.width < 40 { continue }
@@ -1122,7 +1148,7 @@ final class HViewTests: XCTestCase {
         window.layoutIfNeeded()
         XCTAssertLessThan(Counted.measures, 200, "\(width), \(part)")
         second.isHidden = true
-        row.requestLayout()
+        row.requestLayoutAround()
       }
       screen.removeFromSuperview()
     }
@@ -1236,7 +1262,7 @@ final class HViewTests: XCTestCase {
       group.addView(plain, HLinearLayout.LayoutParams(width: wrap, height: wrap))
       let hidden = makeCard(makeLabel("words"))
       group.addView(hidden, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-      hidden.visibility = .gone
+      hidden.wrapper.visibility = .gone
       window.addSubview(group)
       // These ask for the size of the group before it is laid out.
       if way == "sizeThatFits" {
@@ -1263,7 +1289,7 @@ final class HViewTests: XCTestCase {
       // It has its place now.
       let size = card.bounds.size
       card.sizes = []
-      card.requestLayout()
+      card.requestLayoutAround()
       window.layoutIfNeeded()
       XCTAssertEqual(Set(card.sizes.map { $0.width }), [size.width])
     }
@@ -1334,7 +1360,7 @@ final class HViewTests: XCTestCase {
     let group = Measures()
     for card in cards { group.addView(card, HFrameLayout.LayoutParams(width: wrap, height: wrap)) }
     group.onMeasured = {
-      cards[1].visibility = .gone
+      cards[1].wrapper.visibility = .gone
       cards[2].removeFromSuperview()
       window.addSubview(cards[2])
     }
@@ -1480,19 +1506,19 @@ final class HViewTests: XCTestCase {
         group.frame = controller.view.bounds
         controller.view.addSubview(group)
         window.layoutIfNeeded()
-        let first = card.frame
-        card.requestLayout()
+        let first = card.frameInLayout
+        card.requestLayoutAround()
         window.layoutIfNeeded()
-        XCTAssertEqual(first, card.frame, "\(name) at \(top)")
+        XCTAssertEqual(first, card.frameInLayout, "\(name) at \(top)")
         XCTAssertEqual(first.minY, CGFloat(top), accuracy: 0.5)
         // Neither does one that comes later.
         let later = make()
         group.addView(later, HLinearLayout.LayoutParams(width: match, height: wrap))
         window.layoutIfNeeded()
-        let place = later.frame
-        later.requestLayout()
+        let place = later.frameInLayout
+        later.requestLayoutAround()
         window.layoutIfNeeded()
-        XCTAssertEqual(place, later.frame, "\(name) after one at \(top)")
+        XCTAssertEqual(place, later.frameInLayout, "\(name) after one at \(top)")
         group.removeFromSuperview()
       }
       // Those at the end are in the safe area as long as the others are too high.
@@ -1505,15 +1531,75 @@ final class HViewTests: XCTestCase {
         group.frame = controller.view.bounds
         controller.view.addSubview(group)
         window.layoutIfNeeded()
-        let first = cards.map { $0.frame }
+        let first = cards.map { $0.frameInLayout }
         for _ in 0..<4 {
-          for card in cards { card.requestLayout() }
+          for card in cards { card.requestLayoutAround() }
           window.layoutIfNeeded()
         }
-        XCTAssertEqual(first, cards.map { $0.frame }, "\(count) with \(name)")
+        XCTAssertEqual(first, cards.map { $0.frameInLayout }, "\(count) with \(name)")
         group.removeFromSuperview()
       }
     }
+  }
+
+  /// The margins are as much higher as it is below the edge, and it is as much further below it then.
+  func testHasAllOfTheSafeAreaForANewViewThatIsJustBelowItsEdge() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+    let controller = UIViewController()
+    window.rootViewController = controller
+    window.isHidden = false
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 40, right: 0)
+    window.layoutIfNeeded()
+    let scale = window.screen.scale
+    let edge = 900 - controller.view.safeAreaInsets.bottom
+    var mostLayouts = 0
+    func place(at top: CGFloat, inScrollView: Bool = false) -> CGRect {
+      let card = UIView()
+      _ = makeCard(makeLabel("words"), in: card, guide: card.layoutMarginsGuide)
+      let group = CountingLayout(.vertical)
+      let params = HLinearLayout.LayoutParams(width: match, height: wrap)
+      params.topMargin = Int32((top * scale).rounded())
+      group.addView(card, params)
+      let scroll = UIScrollView(frame: controller.view.bounds)
+      if inScrollView {
+        scroll.contentInsetAdjustmentBehavior = .never
+        controller.view.addSubview(scroll)
+        fill(scroll, with: group)
+        group.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
+      } else {
+        group.frame = controller.view.bounds
+        controller.view.addSubview(group)
+      }
+      window.layoutIfNeeded()
+      mostLayouts = max(mostLayouts, group.layouts)
+      let first = card.frameInLayout
+      for _ in 0..<4 {
+        card.requestLayoutAround()
+        window.layoutIfNeeded()
+      }
+      XCTAssertEqual(first, card.frameInLayout, "at \(top), \(inScrollView)")
+      group.removeFromSuperview()
+      scroll.removeFromSuperview()
+      return first
+    }
+    let height = place(at: 200).height
+    for pixels in [-3, -1, 0] as [CGFloat] {
+      let card = place(at: edge - height + pixels / scale)
+      XCTAssertEqual(card.height, height, accuracy: 0.01, "\(pixels) pixels below the edge")
+      let free = place(at: edge - height + pixels / scale, inScrollView: true)
+      XCTAssertEqual(
+        free.height, height, accuracy: 0.01, "\(pixels) pixels below in a scroll view")
+    }
+    for pixels in [1, 2, 3, 10, 50] as [CGFloat] {
+      let top = edge - height + pixels / scale
+      let card = place(at: top)
+      XCTAssertEqual(card.maxY, 900, accuracy: 0.01, "\(pixels) pixels below the edge")
+      // Nothing limits its height there.
+      let free = place(at: top, inScrollView: true)
+      XCTAssertEqual(
+        free.height, height + 900 - edge, accuracy: 0.5, "\(pixels) pixels below in a scroll view")
+    }
+    XCTAssertLessThan(mostLayouts, 16)
   }
 
   /// What resists as a required one may not fit in the width. The lines wrap for that anyway.
@@ -1576,7 +1662,7 @@ final class HViewTests: XCTestCase {
           XCTAssertGreaterThan(
             text.bounds.height, text.sizeThatFits(room).height - 1, "\(params), \(width), \(time)")
           XCTAssertLessThanOrEqual(card.bounds.width, width + 0.5)
-          card.requestLayout()
+          card.requestLayoutAround()
         }
         group.removeFromSuperview()
       }
@@ -1593,7 +1679,7 @@ final class HViewTests: XCTestCase {
     group.frame = CGRect(x: 0, y: 0, width: 200, height: 800)
     group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
     func layOut() {
-      stack.requestLayout()
+      stack.requestLayoutAround()
       group.layoutIfNeeded()
     }
     for _ in 0..<3 {
@@ -1630,6 +1716,59 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(title.contentCompressionResistancePriority(for: .horizontal), .required)
   }
 
+  /// It is to give way to what is next to it in the layout as well. Those of the others tell them
+  /// apart already, and more of their lines would be cut.
+  func testHasTheOnlyLabelInAViewResistLessThanWhatIsNextToIt() {
+    let labels = [makeLabel("many words"), makeLabel("many words")]
+    func resistance() -> [Float] {
+      labels.map { $0.contentCompressionResistancePriority(for: .horizontal).rawValue }
+    }
+    let stack = UIStackView(arrangedSubviews: [labels[0], UISwitch()])
+    let group = HLinearLayout(.vertical)
+    group.frame = CGRect(x: 0, y: 0, width: 200, height: 800)
+    group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+    for _ in 0..<2 {
+      stack.requestLayoutAround()
+      group.layoutIfNeeded()
+      XCTAssertEqual(resistance(), [749.995, 750])
+    }
+    stack.addArrangedSubview(labels[1])
+    stack.requestLayoutAround()
+    group.layoutIfNeeded()
+    XCTAssertEqual(resistance(), [750, 749.99])
+    labels[0].removeFromSuperview()
+    stack.requestLayoutAround()
+    group.layoutIfNeeded()
+    XCTAssertEqual(resistance(), [750, 749.995])
+    labels[1].setContentCompressionResistancePriority(.required, for: .horizontal)
+    stack.requestLayoutAround()
+    group.layoutIfNeeded()
+    XCTAssertEqual(resistance(), [750, 999.795])
+    stack.removeFromSuperview()
+    XCTAssertEqual(resistance(), [750, 1000])
+  }
+
+  /// UIKit takes 0 for a label, but not for a constraint.
+  func testMeasuresALabelThatDoesNotResistAtAll() {
+    for value in [Float(0), 0.5, 1] {
+      let label = makeLabel(String(repeating: "many words ", count: 12))
+      label.setContentCompressionResistancePriority(UILayoutPriority(value), for: .horizontal)
+      let stack = UIStackView(arrangedSubviews: [label])
+      let group = HLinearLayout(.vertical)
+      group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
+      for width in [300, 200, 400] as [CGFloat] {
+        group.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+        stack.requestLayoutAround()
+        group.layoutIfNeeded()
+        let height = label.sizeThatFits(CGSize(width: width, height: 0)).height
+        XCTAssertEqual(stack.bounds.height, height, accuracy: 1, "\(value), \(width)")
+      }
+      stack.removeFromSuperview()
+      XCTAssertEqual(
+        label.contentCompressionResistancePriority(for: .horizontal).rawValue, value)
+    }
+  }
+
   /// The app may have given another view one less, which is to give way before all of them.
   func testHasManyLabelsResistWithinOne() {
     let labels = (0..<150).map { _ in makeLabel("many words") }
@@ -1639,7 +1778,7 @@ final class HViewTests: XCTestCase {
     group.frame = CGRect(x: 0, y: 0, width: 200, height: 8000)
     group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
     for _ in 0..<2 {
-      stack.requestLayout()
+      stack.requestLayoutAround()
       group.layoutIfNeeded()
       let all = labels.map { $0.contentCompressionResistancePriority(for: .horizontal).rawValue }
       XCTAssertEqual(all.first, 750)
@@ -1668,12 +1807,13 @@ final class HViewTests: XCTestCase {
     group.layoutIfNeeded()
     XCTAssertEqual(resistance(), [750, 749.99, 750, 749.99])
     func layOut() {
-      for stack in [first, second] { stack.requestLayout() }
+      for stack in [first, second] { stack.requestLayoutAround() }
       group.layoutIfNeeded()
     }
     first.addArrangedSubview(labels[3])
     layOut()
-    XCTAssertEqual(resistance(), [750, 749.99, 750, 749.98])
+    // The third one is the only one in its stack now.
+    XCTAssertEqual(resistance(), [750, 749.99, 749.995, 749.98])
     second.addArrangedSubview(labels[0])
     layOut()
     XCTAssertEqual(resistance(), [749.99, 750, 750, 749.99])
@@ -1704,12 +1844,12 @@ final class HViewTests: XCTestCase {
     group.frame = CGRect(x: 0, y: 0, width: 300, height: 800)
     group.addView(stack, HLinearLayout.LayoutParams(width: match, height: wrap))
     for _ in 0..<3 {
-      stack.requestLayout()
+      stack.requestLayoutAround()
       group.layoutIfNeeded()
       XCTAssertEqual(resistance(), [750, 749.99, 750, 750, 749.98])
     }
     // It has none then.
-    text.visibility = .gone
+    text.wrapper.visibility = .gone
     group.layoutIfNeeded()
     XCTAssertEqual(resistance(), [750, 750, 750, 750, 749.99])
     stack.removeFromSuperview()
@@ -1757,7 +1897,7 @@ final class HViewTests: XCTestCase {
             let name = "\(kind) in a \(container), \(isFirst ? "first" : "last"), \(width)"
             for (index, room) in ([300, 300, 500, 500, 300, 200, 500] as [CGFloat]).enumerated() {
               group.frame = CGRect(x: 0, y: 0, width: room, height: 800)
-              native.requestLayout()
+              native.requestLayoutAround()
               group.layoutIfNeeded()
               // UIKit alone chooses one of them the first time, when the label has no width yet.
               if index == 0 { continue }
@@ -1767,6 +1907,8 @@ final class HViewTests: XCTestCase {
               let height = label.sizeThatFits(CGSize(width: label.bounds.width, height: 0)).height
               XCTAssertEqual(native.bounds.height, height, accuracy: 1, "\(name), \(index)")
             }
+            // The label gives way in the layout as well as when it is measured.
+            native.removeFromSuperview()
             let resistance = label.contentCompressionResistancePriority(for: .horizontal)
             XCTAssertEqual(resistance, .defaultHigh, name)
           }
@@ -1815,14 +1957,14 @@ final class HViewTests: XCTestCase {
         put(card.view, in: group, before.1)
         group.frame.size.width = after.1
         card.label.text = words(after.0)
-        card.view.requestLayout()
+        card.view.requestLayoutAround()
         group.layoutIfNeeded()
 
         let fresh = kind.make(words(after.0))
         let freshGroup = layout()
         put(fresh.view, in: freshGroup, after.1)
         let message = "\(name), \(inWindow), \(kind.name), \(before), \(after)"
-        XCTAssertEqual(card.view.frame, fresh.view.frame, message)
+        XCTAssertEqual(card.view.frameInLayout, fresh.view.frameInLayout, message)
         XCTAssertEqual(card.label.frame, fresh.label.frame, message)
         if kind.preferred > 0 {
           XCTAssertEqual(card.label.preferredMaxLayoutWidth, kind.preferred, message)
@@ -1904,7 +2046,7 @@ final class HViewTests: XCTestCase {
             for (view, isHidden) in zip(views, step) where view.isHidden != isHidden {
               view.isHidden = isHidden
             }
-            native.requestLayout()
+            native.requestLayoutAround()
             host.layoutIfNeeded()
           }
           if let duration = duration {
@@ -1918,7 +2060,7 @@ final class HViewTests: XCTestCase {
           fresh.host.layoutIfNeeded()
           let message =
             "\(kind), \(width), \(isByFrame), \(String(describing: duration)), \(steps), \(index)"
-          XCTAssertEqual(native.frame, fresh.native.frame, message)
+          XCTAssertEqual(native.frameInLayout, fresh.native.frameInLayout, message)
           XCTAssertFalse(column.wasMeasuredInItsMeasure, message)
           fresh.host.removeFromSuperview()
         }
@@ -1988,7 +2130,7 @@ final class HViewTests: XCTestCase {
           let before = made.native.bounds.height
           func update() {
             change(made.label)
-            made.label.requestLayout()
+            made.label.requestLayoutAround()
             made.host.layoutIfNeeded()
           }
           if let duration = duration {
@@ -2000,7 +2142,7 @@ final class HViewTests: XCTestCase {
           window.addSubview(fresh.host)
           fresh.host.layoutIfNeeded()
           XCTAssertNotEqual(made.native.bounds.height, before, message)
-          XCTAssertEqual(made.native.frame, fresh.native.frame, message)
+          XCTAssertEqual(made.native.frameInLayout, fresh.native.frameInLayout, message)
           for each in [made, fresh] { each.host.removeFromSuperview() }
         }
       }
@@ -2058,10 +2200,20 @@ final class HViewTests: XCTestCase {
         "text",
         {
           $0.text = String(repeating: "word ", count: 40)
-          $0.requestLayout()
+          $0.requestLayoutAround()
         }
       ),
-      ("gone", { $0.visibility = .gone }),
+      (
+        "gone",
+        {
+          if let wrapper = $0.superview as? HNativeView {
+            wrapper.visibility = .gone
+          } else {
+            $0.isHidden = true
+            $0.requestLayoutAround()
+          }
+        }
+      ),
     ]
     for (kind, make) in kinds {
       for (name, change) in changes {
@@ -2094,7 +2246,8 @@ final class HViewTests: XCTestCase {
   func testHearsOfTheVisibilityOfAViewInAStack() {
     let label = makeLabel("word")
     let box = Box(30, 30)
-    let stack = UIStackView(arrangedSubviews: [label, box])
+    let wrapped = HNativeView(makeLabel("word"))
+    let stack = UIStackView(arrangedSubviews: [label, box, wrapped])
     stack.axis = .vertical
     let column = HLinearLayout(.vertical)
     column.frame = CGRect(x: 0, y: 0, width: 200, height: 900)
@@ -2104,16 +2257,22 @@ final class HViewTests: XCTestCase {
     window.addSubview(column)
     column.layoutIfNeeded()
     let height = stack.bounds.height
-    label.visibility = .gone
+    wrapped.visibility = .gone
+    column.layoutIfNeeded()
+    XCTAssertLessThan(stack.bounds.height, height - 10)
+    label.isHidden = true
+    label.requestLayoutAround()
     column.layoutIfNeeded()
     XCTAssertEqual(stack.bounds.height, box.intrinsicContentSize.height, accuracy: 0.1)
-    label.visibility = .visible
+    label.isHidden = false
+    label.requestLayoutAround()
+    wrapped.visibility = .visible
     column.layoutIfNeeded()
     XCTAssertEqual(stack.bounds.height, height)
     // It has this one already, but the stack has left out the view since.
-    for view in [label, box] {
+    for view in [box, wrapped] {
       view.isHidden = true
-      stack.requestLayout()
+      stack.requestLayoutAround()
       column.layoutIfNeeded()
       XCTAssertLessThan(stack.bounds.height, height)
       view.visibility = .visible
@@ -2124,11 +2283,11 @@ final class HViewTests: XCTestCase {
     let inner = HLinearLayout(.vertical)
     inner.addView(makeLabel("word"), HLinearLayout.LayoutParams(width: wrap, height: wrap))
     stack.addArrangedSubview(inner)
-    stack.requestLayout()
+    stack.requestLayoutAround()
     column.layoutIfNeeded()
     let most = stack.bounds.height
     XCTAssertGreaterThan(most, height)
-    for view in [label, inner] {
+    for view in [wrapped, inner] {
       view.visibility = .invisible
       column.layoutIfNeeded()
       XCTAssertLessThan(stack.bounds.height, most)
@@ -2141,7 +2300,7 @@ final class HViewTests: XCTestCase {
   func testHasRoomForWhatAStubInAStackMakes() {
     let stub = HViewStub()
     let label = makeLabel("word")
-    stub.makeView = { label }
+    stub.makeView = { HNativeView(label) }
     let box = Box(30, 30)
     let stack = UIStackView(arrangedSubviews: [stub, box])
     stack.axis = .vertical
@@ -2174,7 +2333,7 @@ final class HViewTests: XCTestCase {
       CATransaction.flush()
       UIView.animate(withDuration: 4) {
         views[0].isHidden = true
-        native.requestLayout()
+        native.requestLayoutAround()
         host.layoutIfNeeded()
       }
       CATransaction.flush()
@@ -2207,7 +2366,7 @@ final class HViewTests: XCTestCase {
         { made, _ in
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
             UIView.performWithoutAnimation { made.host.layoutIfNeeded() }
           }
           return made.host
@@ -2217,11 +2376,11 @@ final class HViewTests: XCTestCase {
         "shown and laid out after one that takes no time", false,
         { made, _ in
           made.views[1].isHidden = true
-          made.native.requestLayout()
+          made.native.requestLayoutAround()
           made.host.layoutIfNeeded()
           UIView.animate(withDuration: 0) {
             made.views[1].isHidden = false
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
           }
           return made.host
         }
@@ -2232,12 +2391,12 @@ final class HViewTests: XCTestCase {
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
             UIView.performWithoutAnimation {
-              made.native.requestLayout()
+              made.native.requestLayoutAround()
               made.host.layoutIfNeeded()
             }
           }
           RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-          made.native.requestLayout()
+          made.native.requestLayoutAround()
           return made.host
         }
       ),
@@ -2247,7 +2406,7 @@ final class HViewTests: XCTestCase {
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
             other.column.addView(made.native)
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
             other.host.layoutIfNeeded()
           }
           return other.host
@@ -2268,7 +2427,7 @@ final class HViewTests: XCTestCase {
         "asked before", true,
         { made, _ in
           UIView.animate(withDuration: 0.05) {
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
             made.views[1].isHidden = true
             made.host.layoutIfNeeded()
           }
@@ -2281,7 +2440,7 @@ final class HViewTests: XCTestCase {
           made.views[1].isHidden = true
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = false
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
             made.host.layoutIfNeeded()
           }
           return made.host
@@ -2291,12 +2450,12 @@ final class HViewTests: XCTestCase {
         "hidden after it was shown without asking", true,
         { made, _ in
           made.views[1].isHidden = true
-          made.native.requestLayout()
+          made.native.requestLayoutAround()
           made.host.layoutIfNeeded()
           made.views[1].isHidden = false
           UIView.animate(withDuration: 0.05) {
             made.views[1].isHidden = true
-            made.native.requestLayout()
+            made.native.requestLayoutAround()
             made.host.layoutIfNeeded()
           }
           return made.host
@@ -2315,7 +2474,9 @@ final class HViewTests: XCTestCase {
             each.host.layoutIfNeeded()
           }
           change(first, other).layoutIfNeeded()
-          XCTAssertEqual(first.native.frame, fresh.native.frame, "\(kind), \(isByFrame), \(name)")
+          XCTAssertEqual(
+            first.native.frameInLayout, fresh.native.frameInLayout,
+            "\(kind), \(isByFrame), \(name)")
           for each in made { each.host.removeFromSuperview() }
         }
       }
@@ -2369,7 +2530,7 @@ final class HViewTests: XCTestCase {
             host,
             {
               views[1].isHidden = isHiding
-              native.requestLayout()
+              native.requestLayoutAround()
               host.layoutIfNeeded()
             }, { ended.fulfill() })
           wait(for: [ended], timeout: 3)
@@ -2419,7 +2580,7 @@ final class HViewTests: XCTestCase {
     }
     let asks: [(String, (Made) -> Void)] = [
       ("itself", { $0.inner.requestLayout() }),
-      ("the card", { $0.card.requestLayout() }),
+      ("the card", { $0.card.requestLayoutAround() }),
       (
         "with another view",
         { made in
@@ -2445,7 +2606,7 @@ final class HViewTests: XCTestCase {
           UIView.animate(withDuration: duration) {
             made.other.isHidden = true
             made.inner.requestLayout()
-            made.card.requestLayout()
+            made.card.requestLayoutAround()
             made.host.layoutIfNeeded()
           }
           made.inner.ask = nil
@@ -2490,7 +2651,7 @@ final class HViewTests: XCTestCase {
               }
               asking.ask = {
                 if button.isHidden != isHiding { button.isHidden = isHiding }
-                first.native.requestLayout()
+                first.native.requestLayoutAround()
               }
               UIView.animate(withDuration: 0.05) {
                 asking.requestLayout()
@@ -2500,7 +2661,7 @@ final class HViewTests: XCTestCase {
               asking.ask = nil
               RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
               XCTAssertEqual(
-                first.native.frame, fresh.native.frame,
+                first.native.frameInLayout, fresh.native.frameInLayout,
                 "\(isInSameWindow), \(isByFrame), \(isHiding), \(isTurnedBack), \(isLaidOutAfter)")
               for each in made { each.host.removeFromSuperview() }
               asking.removeFromSuperview()
@@ -2515,7 +2676,6 @@ final class HViewTests: XCTestCase {
   func testMeasuresALayoutInAStackThatGetsAndLosesViews() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
     window.isHidden = false
-    // Not an HView, which leaves its group by itself.
     func box() -> UIView {
       let view = UIView()
       view.heightAnchor.constraint(equalToConstant: 10).isActive = true
@@ -2544,7 +2704,7 @@ final class HViewTests: XCTestCase {
           UIView.animate(withDuration: duration) {
             made.inner.subviews.last?.removeFromSuperview()
             made.inner.addView(box())
-            if isRequested { made.card.requestLayout() }
+            if isRequested { made.card.requestLayoutAround() }
             made.host.layoutIfNeeded()
           }
           let message = "\(duration), \(isRequested), \(times)"
@@ -2593,17 +2753,18 @@ final class HViewTests: XCTestCase {
           }
           if isAgain {
             button.isHidden = isHiding
-            first.native.requestLayout()
+            first.native.requestLayoutAround()
             first.host.layoutIfNeeded()
             button.isHidden = !isHiding
           }
           UIView.animate(withDuration: 0.05) {
             button.isHidden = isHiding
-            first.native.requestLayout()
+            first.native.requestLayoutAround()
           }
           RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
           XCTAssertEqual(
-            first.native.frame, fresh.native.frame, "\(isByFrame), \(isHiding), \(isAgain)")
+            first.native.frameInLayout, fresh.native.frameInLayout,
+            "\(isByFrame), \(isHiding), \(isAgain)")
           for each in made { each.host.removeFromSuperview() }
         }
       }
@@ -2618,72 +2779,74 @@ final class HViewTests: XCTestCase {
     assertFrame(plain, 0, 0, 70, 80)
   }
 
-  /// Whatever is read or set on the view before.
+  /// Whatever the `HNativeView` was asked or told before.
   func testKeepsTheSizeAPlainViewHasAsItIsAdded() {
-    let sized: [(String, (UIView, CGRect) -> Void)] = [
+    let sized: [(String, (UIView, CGRect) -> HNativeView)] = [
       (
         "frame first",
         {
           $0.frame = $1
-          $0.viewId = 5
+          return HNativeView($0)
         }
       ),
       (
-        "viewId first",
+        "in the other first",
         {
-          $0.viewId = 5
+          let wrapper = HNativeView($0)
           $0.frame = $1
-        }
-      ),
-      (
-        "visibility read first",
-        {
-          _ = $0.visibility
-          $0.frame = $1
-        }
-      ),
-      (
-        "visibility set first",
-        {
-          $0.visibility = .visible
-          $0.frame = $1
+          return wrapper
         }
       ),
       (
         "params first",
         {
-          $0.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+          let wrapper = HNativeView(frame: .zero)
+          wrapper.viewId = 5
+          wrapper.visibility = .visible
+          wrapper.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
           $0.frame = $1
+          wrapper.nativeView = $0
+          return wrapper
+        }
+      ),
+      (
+        "other room first",
+        {
+          $0.frame = $1
+          let wrapper = HNativeView($0)
+          wrapper.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+          wrapper.layoutIfNeeded()
+          return wrapper
         }
       ),
     ]
     for (name, prepare) in sized {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
       let plain = UIView()
-      prepare(plain, points(5, 5, 70, 80))
-      if plain.layoutParams == nil {
-        plain.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
-      }
-      group.addSubview(plain)
+      group.addView(
+        prepare(plain, points(5, 5, 70, 80)),
+        HFrameLayout.LayoutParams(width: wrap, height: wrap))
       group.layoutIfNeeded()
-      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), name)
+      XCTAssertEqual(plain.frameInLayout, points(0, 0, 70, 80), name)
     }
   }
 
   func testTakesTheSizeAPlainViewIsGivenBetweenGroups() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let plain = UIView(frame: points(0, 0, 70, 80))
-    group.addView(plain, HFrameLayout.LayoutParams(width: match, height: match))
+    let wrapper = HNativeView(plain)
+    group.addView(wrapper, HFrameLayout.LayoutParams(width: match, height: match))
     group.layoutIfNeeded()
     assertFrame(plain, 0, 0, 900, 900)
     // It has the size it came with first, and not that of the group.
     plain.removeFromSuperview()
-    group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    wrapper.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+    wrapper.nativeView = plain
     group.layoutIfNeeded()
     assertFrame(plain, 0, 0, 70, 80)
     plain.removeFromSuperview()
     plain.frame = points(0, 0, 100, 110)
-    group.addSubview(plain)
+    wrapper.nativeView = plain
     group.layoutIfNeeded()
     assertFrame(plain, 0, 0, 100, 110)
   }
@@ -2691,15 +2854,16 @@ final class HViewTests: XCTestCase {
   func testTakesTheSizeOfItsLastLayoutThatAPlainViewIsGivenAgain() {
     let group = HFrameLayout(frame: points(0, 0, 900, 900))
     let plain = UIView(frame: points(0, 0, 70, 80))
-    group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+    let wrapper = HNativeView(plain)
+    group.addView(wrapper, HFrameLayout.LayoutParams(width: wrap, height: wrap))
     group.layoutIfNeeded()
     for size in [CGRect.zero, points(0, 0, 100, 110)] {
       plain.removeFromSuperview()
       plain.frame = size
-      group.addSubview(plain)
+      wrapper.nativeView = plain
       plain.frame = points(0, 0, 70, 80)
       group.layoutIfNeeded()
-      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "\(size)")
+      XCTAssertEqual(plain.frameInLayout, points(0, 0, 70, 80), "\(size)")
     }
   }
 
@@ -2707,18 +2871,17 @@ final class HViewTests: XCTestCase {
     for reorders in [false, true] {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
       let plain = UIView()
-      let other = UIView()
       group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
-      group.addSubview(other)
+      group.addView(UIView())
       plain.frame = points(0, 0, 70, 80)
-      if reorders { group.bringSubviewToFront(plain) }
+      if reorders { group.bringSubviewToFront(plain.wrapper) }
       group.layoutIfNeeded()
-      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "reorders: \(reorders)")
+      XCTAssertEqual(plain.frameInLayout, points(0, 0, 70, 80), "reorders: \(reorders)")
     }
   }
 
   func testKeepsTheSizeOfAPlainViewThatOnlyChangesItsPlaceInTheOrder() {
-    let reorders: [(HFrameLayout, UIView, UIView) -> Void] = [
+    let reorders: [(HFrameLayout, HView, HView) -> Void] = [
       { group, plain, _ in group.sendSubviewToBack(plain) },
       { group, _, other in group.bringSubviewToFront(other) },
       { group, _, _ in group.exchangeSubview(at: 0, withSubviewAt: 1) },
@@ -2730,17 +2893,17 @@ final class HViewTests: XCTestCase {
     for (index, reorder) in reorders.enumerated() {
       let group = HFrameLayout(frame: points(0, 0, 900, 900))
       let plain = UIView(frame: points(0, 0, 70, 80))
-      let other = UIView()
+      let other = HNativeView(UIView())
       // The core takes out the later one to change the order.
-      group.addSubview(other)
+      group.addView(other)
       group.addView(plain, HFrameLayout.LayoutParams(width: wrap, height: wrap))
       group.layoutIfNeeded()
       // As in an animation.
       plain.bounds.size = points(0, 0, 100, 110).size
-      reorder(group, plain, other)
+      reorder(group, plain.wrapper, other)
       group.setNeedsLayout()
       group.layoutIfNeeded()
-      XCTAssertEqual(plain.frame, points(0, 0, 70, 80), "\(index)")
+      XCTAssertEqual(plain.frameInLayout, points(0, 0, 70, 80), "\(index)")
     }
   }
 
@@ -2751,10 +2914,11 @@ final class HViewTests: XCTestCase {
     column.addView(progress, params)
     let width = column.intrinsicContentSize.width
     column.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
-    progress.layoutParams = HLinearLayout.LayoutParams(width: match, height: Int32(20 * scale))
+    progress.wrapper.layoutParams = HLinearLayout.LayoutParams(
+      width: match, height: Int32(20 * scale))
     column.layoutIfNeeded()
     XCTAssertEqual(progress.bounds.width, 300)
-    progress.removeFromSuperview()
+    progress.wrapper.removeFromSuperview()
     column.addView(progress, params)
     XCTAssertEqual(column.intrinsicContentSize.width, width)
   }
@@ -2773,7 +2937,7 @@ final class HViewTests: XCTestCase {
       XCTAssertLessThan(size.width, 2000, "\(type(of: widget))")
       XCTAssertLessThan(size.height, 2000, "\(type(of: widget))")
     }
-    XCTAssertEqual(widgets[0].measuredWidth, Int32(70 * scale))
+    XCTAssertEqual(widgets[0].wrapper.measuredWidth, Int32(70 * scale))
 
     let column = HLinearLayout(.vertical)
     column.frame = points(0, 0, 900, 900)
@@ -2798,7 +2962,7 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(button.bounds.size, CGSize(width: 123, height: 45))
 
     label.text = String(repeating: "many words ", count: 10)
-    label.requestLayout()
+    label.requestLayoutAround()
     group.layoutIfNeeded()
     let reference = PaddedLabel()
     reference.text = label.text
@@ -2811,7 +2975,7 @@ final class HViewTests: XCTestCase {
     XCTAssertEqual(label.bounds.height, expected.height, accuracy: 1)
 
     label.text = "text"
-    label.requestLayout()
+    label.requestLayoutAround()
     group.layoutIfNeeded()
     XCTAssertEqual(label.bounds.width, one.width, accuracy: 1)
     XCTAssertEqual(label.bounds.height, one.height, accuracy: 1)
@@ -2851,7 +3015,7 @@ final class HViewTests: XCTestCase {
 
     let long = String(repeating: "many words ", count: 10)
     label.text = long
-    label.requestLayout()
+    label.requestLayoutAround()
     group.layoutIfNeeded()
     plainLabel.text = long
     plainLabel.numberOfLines = 0
@@ -2867,8 +3031,8 @@ final class HViewTests: XCTestCase {
     let closing = ClosingTextView()
     for view in [plain, text, closing] { view.text = long }
     let group = HLinearLayout(.vertical)
-    group.addSubview(text)
-    group.addSubview(closing)
+    group.addView(text)
+    group.addView(closing)
     // The text has the height of the content for the width before by then.
     for width: CGFloat in [300, 100] {
       group.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
@@ -2878,7 +3042,7 @@ final class HViewTests: XCTestCase {
       XCTAssertEqual(closing.bounds.height, wanted, accuracy: 1)
     }
     closing.isClosed = true
-    closing.requestLayout()
+    closing.requestLayoutAround()
     group.layoutIfNeeded()
     XCTAssertEqual(closing.bounds.height, 0)
   }
@@ -2922,7 +3086,7 @@ final class HViewTests: XCTestCase {
     group.layoutIfNeeded()
     for view in [plain, line, late] {
       assertFrame(view, 0, 0, 900, 900)
-      view.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
+      view.wrapper.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
     }
     group.layoutIfNeeded()
     assertFrame(plain, 0, 0, 60, 40)
@@ -3125,12 +3289,12 @@ final class HViewTests: XCTestCase {
     row.frame = points(0, 0, 900, 900)
     let small = makeLabel("small", size: 12)
     let large = makeLabel("large", size: 40)
-    row.addSubview(small)
-    row.addSubview(large)
+    row.addView(small)
+    row.addView(large)
     row.layoutIfNeeded()
-    let smallBaseline = small.frame.minY + small.font.ascender
-    let largeBaseline = large.frame.minY + large.font.ascender
-    XCTAssertGreaterThan(small.frame.minY, 0)
+    let smallBaseline = small.frameInLayout.minY + small.font.ascender
+    let largeBaseline = large.frameInLayout.minY + large.font.ascender
+    XCTAssertGreaterThan(small.frameInLayout.minY, 0)
     XCTAssertEqual(smallBaseline, largeBaseline, accuracy: 1)
   }
 
@@ -3194,7 +3358,8 @@ final class HViewTests: XCTestCase {
       // The title may be higher than its text, which is in the middle of it.
       let textTop = row.convert(title.bounds, from: title).midY - title.font.lineHeight / 2
       XCTAssertEqual(
-        textTop + title.font.ascender, label.frame.minY + label.font.ascender, accuracy: 1, name)
+        textTop + title.font.ascender, label.frameInLayout.minY + label.font.ascender, accuracy: 1,
+        name)
     }
   }
 
@@ -3219,7 +3384,7 @@ final class HViewTests: XCTestCase {
     let title = try XCTUnwrap(button.titleLabel)
     XCTAssertGreaterThan(title.bounds.height, 2 * title.font.lineHeight)
     let frame = row.convert(title.bounds, from: title)
-    XCTAssertEqual(frame.minY, label.frame.minY, accuracy: 1)
+    XCTAssertEqual(frame.minY, label.frameInLayout.minY, accuracy: 1)
   }
 
   func testMovesTheTitleOfAButtonInAnAnimation() throws {
@@ -3236,7 +3401,8 @@ final class HViewTests: XCTestCase {
     window.layoutIfNeeded()
     let title = try XCTUnwrap(button.titleLabel)
     title.layer.removeAllAnimations()
-    button.layoutParams = HLinearLayout.LayoutParams(width: Int32(300 * scale), height: height)
+    button.wrapper.layoutParams = HLinearLayout.LayoutParams(
+      width: Int32(300 * scale), height: height)
     UIView.animate(withDuration: 1) { window.layoutIfNeeded() }
     XCTAssertEqual(button.bounds.width, 300)
     XCTAssertEqual(title.layer.animationKeys()?.contains("position"), true)
@@ -3264,7 +3430,7 @@ final class HViewTests: XCTestCase {
     let title = try XCTUnwrap(button.titleLabel)
     let textTop = row.convert(title.bounds, from: title).midY - title.font.lineHeight / 2
     XCTAssertEqual(
-      textTop + title.font.ascender, label.frame.minY + label.font.ascender, accuracy: 1)
+      textTop + title.font.ascender, label.frameInLayout.minY + label.font.ascender, accuracy: 1)
   }
 
   /// The button is given a size to find its baseline, in the middle of a measure.
@@ -3319,7 +3485,7 @@ final class HViewTests: XCTestCase {
     let column = HLinearLayout(.vertical)
     let label = makeLabel("one line")
     let box = HView()
-    column.addSubview(label)
+    column.addView(label)
     column.addSubview(box)
     let stack = UIStackView(arrangedSubviews: [column])
     func fitting() -> CGSize { stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize) }
@@ -3327,7 +3493,7 @@ final class HViewTests: XCTestCase {
     let before = fitting()
     XCTAssertGreaterThan(before.height, 0)
     label.text = "three\nlines\nof text"
-    label.requestLayout()
+    label.requestLayoutAround()
     let withLines = fitting()
     XCTAssertGreaterThan(withLines.height, before.height * 2)
 
@@ -3382,7 +3548,7 @@ final class HViewTests: XCTestCase {
     let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 2000))
     let column = HLinearLayout(.vertical)
     let label = makeLabel(String(repeating: "many words ", count: 20))
-    column.addSubview(label)
+    column.addView(label)
     column.translatesAutoresizingMaskIntoConstraints = false
     host.addSubview(column)
     NSLayoutConstraint.activate([
@@ -3610,7 +3776,7 @@ final class HViewTests: XCTestCase {
       add(picture, at: 1)
       let host = ActingHost()
       _ = placeByItsHeight(group, lines: 1.5, in: host)
-      let ask = { [unowned group] in group.subviews[0].requestLayout() }
+      let ask = { [unowned group] in group.subviews[0].requestLayoutAround() }
       switch way {
       case .onSizeChanged: picture.action = ask
       case .onMeasure: group.action = ask
@@ -3802,13 +3968,13 @@ final class HViewTests: XCTestCase {
     var wrong: [Int] = []
     for number in 0..<1300 {
       label.text = String(repeating: "many words ", count: 1 + number % 7)
-      label.requestLayout()
+      label.requestLayoutAround()
       let height = card.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
       let expected = label.sizeThatFits(CGSize(width: 10_000, height: 0)).height
       if abs(height - expected) > 0.6 { wrong.append(number) }
       // Two lines, so that the heights are not all the same.
       label.text = "many\nwords" + String(repeating: " many", count: number % 5)
-      label.requestLayout()
+      label.requestLayoutAround()
       let two = card.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
       if abs(two - label.sizeThatFits(CGSize(width: 10_000, height: 0)).height) > 0.6 {
         wrong.append(number)
@@ -4075,10 +4241,10 @@ final class HViewTests: XCTestCase {
       makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
     }
     func setText(_ text: String, of column: UIView) {
-      let label = column.subviews[0] as! UILabel
+      let label = column.content(at: 0) as! UILabel
       if label.text == text { return }
       label.text = text
-      label.requestLayout()
+      label.requestLayoutAround()
     }
     func makeStack(
       _ axis: NSLayoutConstraint.Axis, _ views: [UIView]
@@ -4127,7 +4293,7 @@ final class HViewTests: XCTestCase {
             },
             show: { column, row in
               setText(text(row), of: column)
-              setText(text(row), of: (column.subviews[1] as! UIStackView).arrangedSubviews[0])
+              setText(text(row), of: (column.content(at: 1) as! UIStackView).arrangedSubviews[0])
             }, height: { height(text($0), $1) * 2 }))
       }
     }
@@ -4152,9 +4318,9 @@ final class HViewTests: XCTestCase {
             return column
           },
           show: { column, row in
-            let card = column.subviews[0]
+            let card = column.content(at: 0)
             (card.subviews[0] as! UILabel).text = ownText(row)
-            card.requestLayout()
+            card.requestLayoutAround()
           }, height: { height(ownText($0), $1 - 20) }))
     }
     return kinds
@@ -4382,7 +4548,7 @@ final class HViewTests: XCTestCase {
           return XCTFail("\(name), \(row)")
         }
         label.text = isWide ? "many words of text" : text
-        label.requestLayout()
+        label.requestLayoutAround()
         cell(row)?.invalidateIntrinsicContentSize()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
         if isWide {
@@ -4700,12 +4866,12 @@ final class HViewTests: XCTestCase {
 
   func testHasTheHeightThatFitsALongerText() throws {
     let column = makeColumn("one")
-    let label = try XCTUnwrap(column.subviews[0] as? UILabel)
+    let label = try XCTUnwrap(column.content(at: 0) as? UILabel)
     column.frame.size = column.sizeThatFits(CGSize(width: 150, height: 0))
     column.frame.size.width = 150
     column.layoutIfNeeded()
     label.text = String(repeating: "many words ", count: 20)
-    label.requestLayout()
+    label.requestLayoutAround()
     let expected = label.sizeThatFits(CGSize(width: 150, height: 1))
     column.sizeToFit()
     XCTAssertEqual(column.bounds.height, expected.height, accuracy: 1)
@@ -4830,19 +4996,19 @@ final class HViewTests: XCTestCase {
       let least = CGSize(width: 100, height: 0)
       for isGone in [false, true] {
         let (column, title, more) = make()
-        if isGone { more.visibility = .gone }
+        if isGone { more.wrapper.visibility = .gone }
         _ = column.sizeThatFits(least)
         change(column, title, more)
         let (fresh, freshTitle, freshMore) = make()
-        if isGone { freshMore.visibility = .gone }
+        if isGone { freshMore.wrapper.visibility = .gone }
         change(fresh, freshTitle, freshMore)
         let expected = fresh.sizeThatFits(least)
         XCTAssertGreaterThan(expected.width, 150, name)
         XCTAssertEqual(column.sizeThatFits(least), expected, "\(name), \(isGone)")
       }
     }
-    check("visible") { _, _, more in more.visibility = .visible }
-    check("gone") { _, _, more in more.visibility = .gone }
+    check("visible") { _, _, more in more.wrapper.visibility = .visible }
+    check("gone") { _, _, more in more.wrapper.visibility = .gone }
     check("removed") { _, _, more in more.removeFromSuperview() }
     check("padding") { column, _, _ in column.setPadding(30, 30, 30, 30) }
     check("horizontal") { column, _, _ in column.orientation = .horizontal }
@@ -4856,7 +5022,7 @@ final class HViewTests: XCTestCase {
     let text = makeLabel(String(repeating: "many words ", count: 6))
     inner.addView(title, HLinearLayout.LayoutParams(width: wrap, height: wrap))
     inner.addView(text, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-    text.visibility = .gone
+    text.wrapper.visibility = .gone
     let card = UIView()
     fill(card, with: inner)
     let outer = HLinearLayout(.vertical)
@@ -4888,9 +5054,9 @@ final class HViewTests: XCTestCase {
   /// The layout is not measured again for what is gone in it, so nothing tells of its height. The
   /// picture itself has the same one for each width, and only the layout keeps its proportions.
   func testKeepsAPictureInItsWidthAsWhatIsGoneAsks() {
-    let changes: [(String, (UILabel, UILabel) -> Void)] = [
+    let changes: [(String, (HView, UILabel) -> Void)] = [
       ("gone", { label, _ in label.visibility = .gone }), ("id", { label, _ in label.viewId += 1 }),
-      ("in a group", { _, inner in inner.requestLayout() }),
+      ("in a group", { _, inner in inner.requestLayoutAround() }),
     ]
     for (name, change) in changes {
       let layout = HConstraintLayout()
@@ -4901,12 +5067,12 @@ final class HViewTests: XCTestCase {
       let picture = Icon()
       picture.size = CGSize(width: 1200, height: 800)
       layout.addView(picture, params)
-      let label = makeLabel("one")
+      let label = HNativeView(makeLabel("one"))
       label.viewId = 100
       let group = HLinearLayout(.vertical)
       let inner = makeLabel("one")
       group.addView(inner, HLinearLayout.LayoutParams(width: wrap, height: wrap))
-      for view in [label, group] {
+      for view in [label, group] as [HView] {
         layout.addView(view, HConstraintLayout.LayoutParams(width: wrap, height: wrap))
         view.visibility = .gone
       }
@@ -4950,21 +5116,22 @@ final class HViewTests: XCTestCase {
     }
     let relative = HRelativeLayout()
     add("relative", relative) { labels in
-      labels[0].viewId = HView.generateViewId()
-      relative.addView(labels[0], HRelativeLayout.LayoutParams(width: wrap, height: wrap))
+      let first = HNativeView(labels[0])
+      first.viewId = HView.generateViewId()
+      relative.addView(first, HRelativeLayout.LayoutParams(width: wrap, height: wrap))
       let next = HRelativeLayout.LayoutParams(width: wrap, height: wrap)
-      next.addRule(.endOf, labels[0].viewId)
+      next.addRule(.endOf, first.viewId)
       relative.addView(labels[1], next)
     }
     let grid = HGridLayout()
     add("grid", grid) { labels in
       grid.columnCount = 2
-      labels.forEach(grid.addSubview)
+      for label in labels { grid.addView(label) }
     }
     let table = HTableLayout()
     add("table", table) { labels in
       let row = HTableRow()
-      labels.forEach(row.addSubview)
+      for label in labels { row.addView(label) }
       table.addSubview(row)
       // As in Android it would have no width at all where there is no limit.
       table.setColumnShrinkable(1, labels[1].numberOfLines != 1)
@@ -4972,17 +5139,18 @@ final class HViewTests: XCTestCase {
     let constraint = HConstraintLayout()
     add("constraint", constraint) { labels in
       typealias Params = HConstraintLayout.LayoutParams
-      for label in labels { label.viewId = HView.generateViewId() }
+      let views = labels.map { HNativeView($0) }
+      for view in views { view.viewId = HView.generateViewId() }
       let first = Params(width: wrap, height: wrap)
       first.startToStart = Params.parentId
       first.topToTop = Params.parentId
-      constraint.addView(labels[0], first)
+      constraint.addView(views[0], first)
       let next = Params(width: wrap, height: wrap)
       next.constrainedWidth = true
-      next.startToEnd = labels[0].viewId
+      next.startToEnd = views[0].viewId
       next.endToEnd = Params.parentId
       next.topToTop = Params.parentId
-      constraint.addView(labels[1], next)
+      constraint.addView(views[1], next)
     }
     let frame = HFrameLayout()
     add("stack", frame) { labels in
@@ -5004,7 +5172,7 @@ final class HViewTests: XCTestCase {
     row.frame.size.width = 300
     for (count, width) in [(1, 300), (20, 300), (40, 300), (40, 200), (20, 300)] {
       label.text = String(repeating: "many words ", count: count)
-      label.requestLayout()
+      label.requestLayoutAround()
       table.frame.size.width = CGFloat(width)
       row.frame.size.width = CGFloat(width)
       row.sizeToFit()
@@ -5023,7 +5191,7 @@ final class HViewTests: XCTestCase {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
       let screen = UIViewController()
       let item = HLinearLayout(.horizontal)
-      item.addSubview(makeLabel("it"))
+      item.addView(makeLabel("it"))
       screen.navigationItem.titleView = row
       screen.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: item)
       window.rootViewController = UINavigationController(rootViewController: screen)
@@ -5239,12 +5407,12 @@ final class HViewTests: XCTestCase {
       let box = try XCTUnwrap(column.subviews.first)
       assertFrame(box, 0, 0, 60, 30)
       column.wanted = (90, 45)
-      box.requestLayout()
+      box.requestLayoutAround()
       window.layoutIfNeeded()
       assertFrame(column, 0, 0, 90, 45)
       _ = column.sizeThatFits(.zero)
       column.wanted = (40, 20)
-      try XCTUnwrap(column.subviews.first).requestLayout()
+      try XCTUnwrap(column.subviews.first).requestLayoutAround()
       window.layoutIfNeeded()
       assertFrame(column, 0, 0, 40, 20)
       XCTAssertLessThan(column.count, 200, message)
@@ -5274,7 +5442,7 @@ final class HViewTests: XCTestCase {
       window.isHidden = false
       for (text, width) in [(short, CGFloat(200)), (long, 200), (long, 300), (short, 200)] {
         label.text = text
-        effect.requestLayout()
+        effect.requestLayoutAround()
         column.frame = CGRect(x: 0, y: 0, width: width, height: 900)
         column.layoutIfNeeded()
         let expected = makeLabel(text).sizeThatFits(CGSize(width: width, height: 0)).height
@@ -5517,7 +5685,7 @@ final class HViewTests: XCTestCase {
     for isBefore in [true, false] {
       for place in 0..<3 {
         let row = HLinearLayout(.horizontal)
-        row.addSubview(UIView())
+        row.addSubview(HNativeView(UIView()))
         row.addSubview(HView())
         let moving = Moving()
         var isMoved = false
@@ -5555,7 +5723,7 @@ final class HViewTests: XCTestCase {
 
   func testAddsAViewWithParamsAfterTheOthers() {
     let row = HLinearLayout(.horizontal)
-    let views = [HView(), UIView(), HView()]
+    let views = [HView(), HNativeView(UIView()), HView()]
     for view in views { row.addView(view, HLinearLayout.LayoutParams(width: 1, height: 2)) }
     XCTAssertEqual(row.subviews, views)
     // One that is there already comes to the front.
@@ -5571,7 +5739,7 @@ final class HViewTests: XCTestCase {
     for place in [nil, 0, 1] {
       for adds in 0..<4 {
         let row = HLinearLayout(.horizontal)
-        row.addSubview(UIView())
+        row.addSubview(HNativeView(UIView()))
         row.addSubview(HView())
         func change(_ moving: UIView) {
           switch adds {
@@ -5609,22 +5777,34 @@ final class HViewTests: XCTestCase {
         let moves = Moves()
         let groups = [MovingGroup(), MovingGroup()]
         for group in groups { group.frame = points(0, 0, 90, 60) }
+        let wrappers = [MovingWrapper(frame: .zero), MovingWrapper(frame: .zero)]
         let view: UIView = isNative ? MovingNative() : Moving()
-        if let view = view as? MovingNative { view.moves = moves }
+        if let view = view as? MovingNative {
+          for (group, wrapper) in zip(groups, wrappers) { group.addView(wrapper) }
+          view.moves = moves
+        }
         if let view = view as? Moving {
           view.onWillMove = { moves.next() }
           view.onDidMove = { moves.next() }
         }
         groups[0].moves = moves
+        wrappers[0].moves = moves
+        let places: [UIView] = isNative ? wrappers : groups
         moves.left = Array(repeating: {}, count: step)
-        moves.left.append { groups[1].addSubview(view) }
-        groups[0].addSubview(view)
+        moves.left.append { places[1].addSubview(view) }
+        places[0].addSubview(view)
         XCTAssertTrue(moves.left.isEmpty)
         for group in groups {
           group.layoutIfNeeded()
           XCTAssertEqual(group.node.children.map(\.view), group.subviews, "\(isNative), \(step)")
         }
-        XCTAssertTrue(view.superview is MovingGroup)
+        for wrapper in wrappers where isNative {
+          // UIKit itself may have it in both.
+          let views = wrapper.subviews.filter { $0.superview === wrapper }
+          XCTAssertEqual(wrapper.node.children.map(\.view), views, "\(step)")
+          XCTAssertEqual(wrapper.nativeView, views.first, "\(step)")
+        }
+        XCTAssertTrue(places.contains { $0 === view.superview })
         assertFrame(view, 0, 0, 90, 60)
       }
     }
@@ -5634,21 +5814,21 @@ final class HViewTests: XCTestCase {
     for step in 0..<4 {
       for change in 0..<3 {
         let moves = Moves()
-        let row = MovingGroup()
-        row.frame = points(0, 0, 900, 90)
+        let row = HFrameLayout(frame: points(0, 0, 900, 90))
         row.addSubview(HView())
         let view = MovingNative(frame: points(0, 0, 30, 20))
-        view.layoutParams = HFrameLayout.LayoutParams(width: wrap, height: wrap)
-        (view.moves, row.moves) = (moves, moves)
+        let wrapper = MovingWrapper(frame: .zero)
+        row.addView(wrapper, HFrameLayout.LayoutParams(width: wrap, height: wrap))
+        (view.moves, wrapper.moves) = (moves, moves)
         moves.left = Array(repeating: {}, count: step)
         moves.left.append {
           switch change {
-          case 0: if view.superview === row { row.sendSubviewToBack(view) }
+          case 0: row.sendSubviewToBack(wrapper)
           case 1: row.insertSubview(HView(), at: 0)
           default: row.bringSubviewToFront(row.subviews[0])
           }
         }
-        row.addSubview(view)
+        wrapper.addSubview(view)
         XCTAssertTrue(moves.left.isEmpty)
         for _ in 0..<2 {
           row.layoutIfNeeded()
@@ -5674,21 +5854,28 @@ final class HViewTests: XCTestCase {
   }
 
   func testTakesAViewThatItHadOnlyOnItsWayBefore() {
-    for removes in [false, true] {
-      let row = HFrameLayout(frame: points(0, 0, 90, 60))
-      row.addSubview(HView())
-      let view = MovingNative()
-      let moves = Moves()
-      view.moves = moves
-      moves.left = [{ row.addSubview(view) }]
-      let other = UIView()
-      other.addSubview(view)
-      XCTAssertTrue(view.superview === other)
-      if removes { view.removeFromSuperview() }
-      row.addSubview(view)
-      row.layoutIfNeeded()
-      XCTAssertEqual(row.node.children.map(\.view), row.subviews)
-      assertFrame(view, 0, 0, 90, 60)
+    for isNative in [true, false] {
+      for removes in [false, true] {
+        let row = HFrameLayout(frame: points(0, 0, 90, 60))
+        row.addSubview(HView())
+        let wrapper = HNativeView(frame: .zero)
+        if isNative { row.addSubview(wrapper) }
+        let place: HView = isNative ? wrapper : row
+        let moves = Moves()
+        let view: UIView = isNative ? MovingNative() : Moving()
+        (view as? MovingNative)?.moves = moves
+        (view as? Moving)?.onWillMove = { moves.next() }
+        moves.left = [{ place.addSubview(view) }]
+        let other = UIView()
+        other.addSubview(view)
+        XCTAssertTrue(view.superview === other)
+        XCTAssertNil(wrapper.nativeView)
+        if removes { view.removeFromSuperview() }
+        place.addSubview(view)
+        row.layoutIfNeeded()
+        XCTAssertEqual(place.node.children.map(\.view), place.subviews)
+        assertFrame(view, 0, 0, 90, 60)
+      }
     }
   }
 
@@ -5699,14 +5886,14 @@ final class HViewTests: XCTestCase {
         let message = "native: \(isNative), replaces: \(replaces)"
         let row = Losing(.horizontal)
         row.frame = points(0, 0, 900, 90)
-        let views = (0..<3).map { _ in isNative ? UIView() : HView() }
+        let views = (0..<3).map { _ -> HView in isNative ? HNativeView(UIView()) : HView() }
         for view in views {
           row.addView(view, HLinearLayout.LayoutParams(width: 50, height: 30))
         }
         row.layoutIfNeeded()
         assertFrame(views[2], 100, 0, 50, 30)
 
-        let new = UIView()
+        let new = HNativeView(UIView())
         new.layoutParams = HLinearLayout.LayoutParams(width: 20, height: 30)
         let left: CGFloat = replaces ? 20 : 0
         row.onRemove = {
@@ -5740,7 +5927,9 @@ final class HViewTests: XCTestCase {
     for round in 0..<1000 {
       let moves = Moves()
       let groups = [MovingGroup(), MovingGroup()]
-      let places: [UIView] = [groups[0], groups[1], UIView()]
+      let wrappers = [MovingWrapper(frame: .zero), MovingWrapper(frame: .zero)]
+      for (group, wrapper) in zip(groups, wrappers) { group.addView(wrapper) }
+      let places: [UIView] = [groups[0], groups[1], wrappers[0], wrappers[1], UIView()]
       let natives = [MovingNative(), MovingNative()]
       let others = [Moving(), Moving()]
       let views: [UIView] = natives + others
@@ -5756,6 +5945,7 @@ final class HViewTests: XCTestCase {
       }
       for _ in 0..<4 { move() }
       for group in groups { group.moves = moves }
+      for wrapper in wrappers { wrapper.moves = moves }
       for view in natives { view.moves = moves }
       for view in others {
         view.onWillMove = { moves.next() }
@@ -5771,8 +5961,13 @@ final class HViewTests: XCTestCase {
           if round % 2 == 1 { group.requestLayout() }
           group.layoutIfNeeded()
           // UIKit itself may have one in two of them after that.
-          let subviews = group.subviews.filter { $0.superview === group }
+          let subviews = group.subviews.filter { $0.superview === group && $0 is HView }
           XCTAssertEqual(group.node.children.map(\.view), subviews, "round \(round)")
+        }
+        for wrapper in wrappers {
+          let views = [wrapper.nativeView].compactMap { $0 }
+          XCTAssertEqual(wrapper.node.children.map(\.view), views, "round \(round)")
+          XCTAssertTrue(views.allSatisfy { $0.superview === wrapper }, "round \(round)")
         }
       }
     }
@@ -5783,19 +5978,19 @@ final class HViewTests: XCTestCase {
     row.frame = points(0, 0, 900, 90)
     let label = makeLabel("text")
     let box = Box(10, 10)
-    row.addSubview(label)
+    row.addView(label)
     row.addSubview(box)
-    label.visibility = .gone
+    label.wrapper.visibility = .gone
     row.layoutIfNeeded()
-    XCTAssertTrue(label.isHidden)
+    XCTAssertTrue(label.wrapper.isHidden)
     assertFrame(box, 0, 0, 10, 10)
 
-    label.visibility = .invisible
+    label.wrapper.visibility = .invisible
     row.layoutIfNeeded()
-    XCTAssertTrue(label.isHidden)
+    XCTAssertTrue(label.wrapper.isHidden)
     XCTAssertGreaterThan(box.frame.minX, 0)
-    label.visibility = .visible
-    XCTAssertFalse(label.isHidden)
+    label.wrapper.visibility = .visible
+    XCTAssertFalse(label.wrapper.isHidden)
   }
 
   func testMovesBetweenAnHViewGroupAndOthers() {
@@ -5833,7 +6028,7 @@ final class HViewTests: XCTestCase {
     autoreleasepool {
       let row = HLinearLayout(.horizontal)
       let label = makeLabel("text")
-      row.addSubview(label)
+      row.addView(label)
       row.addSubview(kept)
       row.layoutIfNeeded()
       group = row
@@ -5861,14 +6056,14 @@ final class HViewTests: XCTestCase {
       autoreleasepool {
         let box = Box(20, 10)
         let label = makeLabel("text")
-        for view in [box, acting, label] { group.addSubview(view) }
+        for view in [box, acting, label] { group.addView(view) }
         first = box
         last = label
       }
       acting.action = { [unowned acting] in
         autoreleasepool {
           first?.removeFromSuperview()
-          last?.removeFromSuperview()
+          last?.wrapper.removeFromSuperview()
           acting.layoutParams = group.generateDefaultLayoutParams()
         }
       }
@@ -6059,7 +6254,7 @@ final class HViewTests: XCTestCase {
   }
 
   func testConvertsTheParamsOfAnotherParent() throws {
-    let label = makeLabel("text")
+    let label = HNativeView(makeLabel("text"))
     let linear = HLinearLayout.LayoutParams(width: 5, height: 6, weight: 2)
     linear.setMargins(1, 2, 3, 4)
     label.layoutParams = linear

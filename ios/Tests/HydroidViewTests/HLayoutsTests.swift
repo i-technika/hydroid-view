@@ -20,8 +20,8 @@ final class HLayoutsTests: XCTestCase {
   private let scale = UIView().pixelScale
 
   /// A view of UIKit that keeps the size it has, in pixels.
-  private func box(_ width: CGFloat, _ height: CGFloat) -> UIView {
-    UIView(frame: CGRect(x: 0, y: 0, width: width / scale, height: height / scale))
+  private func box(_ width: CGFloat, _ height: CGFloat) -> HView {
+    HNativeView(UIView(frame: CGRect(x: 0, y: 0, width: width / scale, height: height / scale)))
   }
 
   private func setSize(_ view: UIView, _ width: CGFloat, _ height: CGFloat) {
@@ -104,14 +104,15 @@ final class HLayoutsTests: XCTestCase {
   func testFindsViewsById() {
     let layout = HFrameLayout()
     let card = UIView()
-    let label = UILabel()
+    let label = HNativeView(UILabel())
     label.viewId = 12
     card.addSubview(label)
-    layout.addSubview(card)
+    let wrapper = HNativeView(card)
+    layout.addSubview(wrapper)
     XCTAssertTrue(layout.findViewById(12) === label)
     XCTAssertNil(layout.findViewById(13))
     XCTAssertNil(layout.findViewById(HView.noId))
-    XCTAssertEqual(card.viewId, HView.noId)
+    XCTAssertEqual(wrapper.viewId, HView.noId)
     XCTAssertNotEqual(HView.generateViewId(), HView.generateViewId())
   }
 
@@ -246,10 +247,10 @@ final class HLayoutsTests: XCTestCase {
     let row = HLinearLayout(.horizontal)
     setSize(row, 100, 50)
     let last = box(10, 10)
-    let label = UILabel()
+    let label = HNativeView(UILabel())
     let stub = HViewStub { label }
     stub.inflatedId = 9
-    var inflated: UIView?
+    var inflated: HView?
     stub.onInflate = { inflated = $1 }
     row.addView(stub, HLinearLayout.LayoutParams(width: 30, height: 20))
     row.addSubview(last)
@@ -274,7 +275,7 @@ final class HLayoutsTests: XCTestCase {
   }
 
   func testInflatesInViewsOfUIKit() {
-    let label = UILabel()
+    let label = HNativeView(UILabel())
     let stack = UIStackView()
     let stub = HViewStub { label }
     stack.addArrangedSubview(UIView())
@@ -284,7 +285,7 @@ final class HLayoutsTests: XCTestCase {
     XCTAssertEqual(stack.arrangedSubviews.firstIndex(of: label), 1)
 
     let host = UIView()
-    let other = UILabel()
+    let other = HNativeView(UILabel())
     let plain = HViewStub { other }
     host.addSubview(plain)
     host.addSubview(UIView())
@@ -375,7 +376,7 @@ final class HLayoutsTests: XCTestCase {
 
   func testGivesViewsOtherIdsThanTheApp() {
     let layout = constraintLayout(200, 100)
-    let views = (1...3).map { id -> UIView in
+    let views = (1...3).map { id -> HView in
       let view = box(10, 10)
       view.viewId = Int32(id)
       layout.addView(view)

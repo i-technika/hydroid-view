@@ -34,13 +34,13 @@ open class HConstraintHelper: HView {
   }
 
   /// Adds a view, and gives it a `viewId` where it has none.
-  public func addView(_ view: UIView) {
+  public func addView(_ view: HView) {
     if view === self { return }
     if view.viewId == HView.noId { view.viewId = HView.generateViewId() }
     referencedIds.append(view.viewId)
   }
 
-  public func removeView(_ view: UIView) {
+  public func removeView(_ view: HView) {
     if let index = referencedIds.firstIndex(of: view.viewId) { referencedIds.remove(at: index) }
   }
 }

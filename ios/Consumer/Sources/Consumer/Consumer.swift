@@ -40,9 +40,11 @@ open class Staircase: HViewGroup {
     LayoutParams(params)
   }
 
-  private var steps: [(view: UIView, params: LayoutParams)] {
-    subviews.compactMap { view in
-      guard view.visibility != .gone, let params = view.layoutParams as? LayoutParams else {
+  private var steps: [(view: HView, params: LayoutParams)] {
+    (0..<childCount).compactMap { index in
+      guard let view = getChildAt(index), view.visibility != .gone,
+        let params = view.layoutParams as? LayoutParams
+      else {
         return nil
       }
       return (view, params)
@@ -107,7 +109,7 @@ public func makeScreen() -> UIView {
   row.setPadding(24, 24, 24, 24)
   row.gravity = [.centerVertical, .end]
   row.addView(
-    title,
+    HNativeView(title),
     HLinearLayout.LayoutParams(width: 0, height: HViewGroup.LayoutParams.wrapContent, weight: 1))
   layout.addView(row)
   layout.addView(Staircase())
